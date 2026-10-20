@@ -1,0 +1,224 @@
+{
+  "program_version": "2.9.1-capture-150-images-y-down-200-2026-08-26",
+  "result": "FAIL",
+  "y_test_result": "CIRCLE_COMPLETE_NEEDS_TUNING",
+  "flight_result": "COMPLETED",
+  "flight_reason": "Načrtovani kontinuirani 360° krog z yaw proti centru je bil dokončan.",
+  "abort_domain": null,
+  "controller": "circle_tracking_center_yaw",
+  "circle": {
+    "completed": true,
+    "progress_deg": 360.25535275182614,
+    "center_x": -0.8095214225886266,
+    "center_z": -2.048421071546699,
+    "radius_m": 0.5,
+    "rms_path_error_m": 0.01536870144299957,
+    "max_path_error_m": 0.02923889535260052,
+    "rms_radial_error_m": 0.015368701442999573,
+    "max_radial_error_m": 0.029238895352600713,
+    "rms_yaw_error_deg": 11.52842578751665,
+    "max_yaw_error_deg": 17.24059231367204
+  },
+  "gains": {
+    "kp_x": 0.5,
+    "kd_x": 0.34,
+    "kp_z": 0.5,
+    "kd_z": 0.34
+  },
+  "y_controller": {
+    "kp_y": 0.65,
+    "kd_y": 0.36,
+    "rc_per_effort_up": 170.0,
+    "rc_per_effort_down": 200.0,
+    "max_ud_up": 20,
+    "max_ud_down": 18,
+    "slew_rc_per_s": 60.0,
+    "integral": false,
+    "direction_guard": false,
+    "hard_min_ud": false
+  },
+  "y_all_active_metrics": {
+    "rms_eY_m": 0.028460966595573563,
+    "max_abs_eY_m": 0.052959908138621836,
+    "mean_eY_m": -0.021740730534282552,
+    "final_eY_m": -0.02341507781635621,
+    "rms_vY_mps": 0.02824125493750272,
+    "max_abs_vY_mps": 0.0652496474222786,
+    "final_vY_mps": -0.029792540977351706
+  },
+  "y_last_5s_metrics": {
+    "rms_eY_m": 0.02822131313823229,
+    "max_abs_eY_m": 0.05243717540394166,
+    "mean_eY_m": -0.023429579626430063,
+    "final_eY_m": -0.02341507781635621,
+    "rms_vY_mps": 0.029649960593257755,
+    "max_abs_vY_mps": 0.057275661356451596,
+    "final_vY_mps": -0.029792540977351706
+  },
+  "y_all_behavior_metrics": {
+    "time_fraction_within_10mm": 0.20213722868695055,
+    "time_fraction_within_20mm": 0.45072847712980063,
+    "time_fraction_within_30mm": 0.6270170812109785,
+    "ud_rms_rc": 4.883354406457446,
+    "ud_zero_fraction": 0.07512953367875648,
+    "ud_positive_fraction": 0.16062176165803108,
+    "ud_negative_fraction": 0.7642487046632125,
+    "zero_crossings_2mm_hysteresis": 3,
+    "estimated_oscillation_period_s": 9.759483800007729,
+    "vertical_slew_fraction": 0.015544041450777202
+  },
+  "y_last_5s_behavior_metrics": {
+    "time_fraction_within_10mm": 0.26990725438318874,
+    "time_fraction_within_20mm": 0.42981462361930467,
+    "time_fraction_within_30mm": 0.6400879333323397,
+    "ud_rms_rc": 6.198386886924694,
+    "ud_zero_fraction": 0.11,
+    "ud_positive_fraction": 0.13,
+    "ud_negative_fraction": 0.76,
+    "zero_crossings_2mm_hysteresis": 0,
+    "estimated_oscillation_period_s": null,
+    "vertical_slew_fraction": 0.06
+  },
+  "y_ud_saturation_fraction": 0.0,
+  "vertical_nonzero_command_count": 382,
+  "bias": {
+    "gamma_x": 0.04,
+    "gamma_z": 0.04,
+    "leak": 0.3,
+    "max_speed_mps": 0.008,
+    "max_abs_bx_mps": 0.0,
+    "max_abs_bz_mps": 0.0,
+    "final_bx_mps": 0.0,
+    "final_bz_mps": 0.0
+  },
+  "limits": {
+    "max_horizontal_speed_mps": 0.045,
+    "max_horizontal_rc": 15,
+    "horizontal_rc_slew": 60.0,
+    "circle_max_horizontal_speed_mps": 0.1,
+    "circle_max_horizontal_rc": 45,
+    "circle_horizontal_rc_slew": 100.0,
+    "max_air_displacement_m": 0.18
+  },
+  "reference": {
+    "ground_position": [
+      -1.3070907752538465,
+      1.00521696965719,
+      -1.9123756295626926
+    ],
+    "ground_yaw_deg": 7.721322608222381,
+    "air_position": [
+      -1.3044475642117588,
+      1.6930015195499768,
+      -1.9773709882389416
+    ],
+    "air_yaw_deg": 8.169392114060685,
+    "air_vertical_speed_mps": -0.005984041488811219,
+    "horizontal_range_m": 0.009858846664428711,
+    "vertical_range_m": 0.0047037601470947266,
+    "yaw_range_deg": 0.5097686335347191,
+    "stable_seconds": 1.4600118000089424
+  },
+  "active_duration_s": 19.427644900002633,
+  "all_active_metrics": {
+    "initial_eXZ_m": 0.01614310113899906,
+    "max_eXZ_m": 0.02923889535260052,
+    "mean_eXZ_m": 0.013767301022938945,
+    "rms_eXZ_m": 0.01536870144299957,
+    "final_eXZ_m": 0.0005613023017600553,
+    "rms_eX_m": 0.010387064320225228,
+    "rms_eZ_m": 0.011327218495798564,
+    "max_abs_eX_m": 0.021584548464544717,
+    "max_abs_eZ_m": 0.0262607333414695,
+    "max_vXZ_mps": 0.2042825181778101,
+    "mean_vXZ_mps": 0.15718416492329684,
+    "rms_vXZ_mps": 0.16173709364149524,
+    "final_vXZ_mps": 0.16731941819653587
+  },
+  "last_5s_metrics": {
+    "initial_eXZ_m": 0.007625113539209151,
+    "max_eXZ_m": 0.02923889535260052,
+    "mean_eXZ_m": 0.012038333847707338,
+    "rms_eXZ_m": 0.014547163680622107,
+    "final_eXZ_m": 0.0005613023017600553,
+    "rms_eX_m": 0.009846863076016598,
+    "rms_eZ_m": 0.010707906364597697,
+    "max_abs_eX_m": 0.020258278843759747,
+    "max_abs_eZ_m": 0.0262607333414695,
+    "max_vXZ_mps": 0.2042825181778101,
+    "mean_vXZ_mps": 0.16721687529248466,
+    "rms_vXZ_mps": 0.1678551932099566,
+    "final_vXZ_mps": 0.16731941819653587
+  },
+  "sustained_divergence": false,
+  "last_5s_eXZ_slope_mps": -0.0008137632965670306,
+  "horizontal_saturation_count": 0,
+  "horizontal_command_count": 397,
+  "horizontal_saturation_fraction": 0.0,
+  "horizontal_slew_count": 1,
+  "maximum_horizontal_rc": 26,
+  "y_behavior": {
+    "max_abs_error_m": 0.052959908138621836,
+    "max_upward_speed_mps": 0.057275661356451596,
+    "max_downward_speed_mps": 0.0652496474222786,
+    "max_up_rc": 4,
+    "max_down_rc": 18,
+    "recovery_count": 1
+  },
+  "yaw_behavior": {
+    "max_abs_error_deg": 17.24059231367204,
+    "max_abs_rate_deg_s": 37.52308172113984,
+    "active_commands": 385,
+    "max_rc": 49
+  },
+  "tracking": {
+    "valid_total": 4704,
+    "invalid_total": 0,
+    "valid_control": 2482,
+    "invalid_control": 0,
+    "pause_count": 0,
+    "paused_seconds": 0.0,
+    "max_valid_gap_s": 0.014351499994518235,
+    "max_control_gap_s": 0.012877900007879362,
+    "healthy": true
+  },
+  "takeoff": {
+    "sdk_seconds": 8.827637599999434,
+    "pose_samples": 1071,
+    "invalid_samples": 0,
+    "max_ground_radius_m": 0.0661477402144436,
+    "max_height_m": 0.9981871708152221
+  },
+  "landing": {
+    "acknowledged": true,
+    "pose_confirmed": true,
+    "attempts": 1
+  },
+  "telemetry": {
+    "h": 20,
+    "tof": 77,
+    "baro": 272.1,
+    "bat": 51
+  },
+  "capture": {
+    "base_directory": "C:\\Users\\lakfe\\Desktop\\JT_DJTELLO\\Slike",
+    "folder": "C:\\Users\\lakfe\\Desktop\\JT_DJTELLO\\Slike\\capture_20260826_172530",
+    "enabled_at_end": true,
+    "disable_reason": null,
+    "target_images": 150,
+    "minimum_desired": 120,
+    "capture_step_deg": 2.4,
+    "requested_capture_points": 150,
+    "buffered_frames": 150,
+    "missed_capture_points": 0,
+    "jpeg_written": 150,
+    "jpeg_write_failures": 0,
+    "buffer_memory_bytes": 311040000,
+    "circle_completed": true,
+    "circle_progress_deg": 360.25535275182614,
+    "flight_result": "COMPLETED",
+    "abort_reason": null,
+    "battery_start_percent": 54
+  },
+  "row_count": 386
+}
