@@ -4,6 +4,11 @@ drone:
   camera_quality: 1 # zahteva video bitrate 1..5; ta firmware ukaza ne podpira
   photo_quality: low # kompresija originalnega JPEG na dronu: high ali low
 
+capture:
+  mode: photo # photo = originalni JPEG; video_frame = PNG iz videotoka
+  count: 10
+  interval_seconds: 1.0
+
 wifi:
   enabled: true
   ssid: "TELLO-999B4A"

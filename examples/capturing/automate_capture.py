@@ -1,36 +1,44 @@
-"""Repeatable 10 high + 10 low ground capture; no takeoff or video preview."""
+"""Capture the configured photo or video-frame series without flight."""
 
 from datetime import datetime
 from pathlib import Path
 
 from drone_capture.automated_capture import capture_series
-from drone_capture.config import load_drone_config
+from drone_capture.config import load_capture_config, load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "config.yaml"
-OUTPUT_DIR = ROOT / "data" / "photos" / f"series_{datetime.now():%Y%m%d_%H%M%S}"
-PHOTOS_PER_QUALITY = 10
+OUTPUT_ROOT = ROOT / "data" / "photos"
 
 
 def main():
-    config = load_drone_config(CONFIG_PATH)
+    drone_config = load_drone_config(CONFIG_PATH)
+    capture_config = load_capture_config(CONFIG_PATH)
+    mode = capture_config["mode"]
+    session_dir = OUTPUT_ROOT / f"series_{datetime.now():%Y%m%d_%H%M%S_%f}_{mode}"
+    protocol = "native TelloPy" if mode == "photo" else "SDK video"
+    print(f"Način: {mode} ({protocol}); ta seja ne bo vzletela ali premikala drona.")
+    print("Pri menjavi photo/video_frame zapri program, izklopi/vklopi Tello in nato zaženi drug način.")
     with drone_wifi(CONFIG_PATH):
-        print("Zajem na tleh: 10 high + 10 low. Dron ne bo vzletel.")
-        with TelloDriver(**config) as drone:
-            results = capture_series(drone, OUTPUT_DIR,
-                                     qualities=("high", "low"),
-                                     count=PHOTOS_PER_QUALITY)
-    print(f"Shranjeno {len(results)} fotografij in metapodatki: {OUTPUT_DIR}")
+        with TelloDriver(**drone_config) as drone:
+            results = capture_series(
+                drone, session_dir,
+                mode=mode,
+                photo_quality=drone_config["photo_quality"],
+                count=capture_config["count"],
+                interval_seconds=capture_config["interval_seconds"],
+            )
+    print(f"Shranjeno {len(results)} posnetkov in capture_metadata.csv v {session_dir}")
 
 
 if __name__ == "__main__":
     try:
         main()
     except (KeyboardInterrupt, EOFError):
-        print("Serija prekinjena. Že shranjene fotografije in metapodatki ostanejo.")
+        print("Serija prekinjena. Že shranjeni posnetki in metapodatki ostanejo.")
     except Exception as exc:
         print(f"Napaka zajema: {exc}")
-        print("Preveri Wi-Fi Tella; po timeoutu zaženi primer znova za novo sejo.")
+        print("Po timeoutu foto povezave ali menjavi protokola izklopi/vklopi Tello pred ponovnim poskusom.")
         raise SystemExit(1)

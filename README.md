@@ -22,21 +22,27 @@ uv run --locked python examples/capturing/capture_statistics.py
 | check_drone_status.py | Povezava, baterija in telemetrija; brez vzleta |
 | drone_camera.py | Video; S shrani PNG, Q/Esc zapre; brez vzleta |
 | drone_photo.py | ENTER zajame originalni JPEG, Q + ENTER konča; brez vzleta |
+| automate_capture.py | Serija po izbranem načinu iz `config.yaml`; brez vzleta ali premikov |
+| capture_statistics.py | Rich primerjava ene izbrane seje; podpira oba načina zajema |
 | drone_hover.py | Dejanski vzlet, 2 s RC=0, pristanek |
 | drone_movement.py | Dejanski vzlet, 1 s majhen premik naprej, pristanek |
 
-Prva tri primera so uporabna za delo na tleh. Uvoz skripte ne odpira omrežnih
-povezav. Nastavitve trajanja in RC so na vrhu posameznega primera, brez argv/CLI.
+Prvi štirje primeri so uporabni za delo na tleh. Uvoz skripte ne odpira omrežnih
+povezav. Serijo nastavlja `config.yaml`; trajanje in RC letalnih primerov sta
+nastavljena v primerih. Primeri nimajo argv/CLI vmesnika.
 
-`automate_capture.py` zajame 10 fotografij high in 10 low v novo mapo pod
-`data/photos/series_.../`, skupaj z `capture_metadata.csv`; ne vzleti.
-`capture_statistics.py` s knjižnico questionary pokaže mape v `data/photos/`.
-S puščicami izberi sejo in potrdi z ENTER. Mape brez CSV so označene kot
-neizbirljive; Ctrl+C prekliče. Podprta sta `capture_metadata.csv` serijske seje
-in starejši `capture_metrics.csv` posameznih zajemov. Analizira samo izbrano mapo,
-ne meša vseh sej skupaj. Če ni meritev, izpiše navodilo namesto tracebacka.
-Indikatorji kontrasta/robov so opisni; niso dokaz boljše rekonstrukcije.
-Čas zajema/prenosa ni čas ekspozicije.
+`automate_capture.py` bere `capture.mode`, `capture.count` in
+`capture.interval_seconds` iz `config.yaml`; vsako serijo shrani v novo mapo z
+enotnim `capture_metadata.csv`. `photo` shrani originalni TelloPy JPEG 2592 × 1936
+brez ponovnega kodiranja; `video_frame` shrani dejansko RGB sličico iz SDK toka
+kot PNG v izvorni ločljivosti (trenutno 960 × 720), brez začetnega placeholderja.
+Skripta ne vzleti ali premika drona.
+
+`capture_statistics.py` s `questionary` omogoča izbiro ene mape v `data/photos/`.
+Podpira nov CSV obeh načinov in starejša foto CSV-ja, sej ne združuje. Rich izpiše
+primerjalno tabelo velikosti, ločljivosti, trajanja zajema ter opisnih indikatorjev
+kontrasta in robov. čas ni ekspozicijski timestamp. Video sličica je lahko že v
+predpomnilniku, zato trajanje branja ni neposredno primerljivo s prenosom JPEG-a.
 
 ## Skupne nastavitve
 
@@ -47,7 +53,11 @@ drone:
   host: "192.168.10.1"
   min_baterry: 50
   camera_quality: 1
-  photo_quality: high
+  photo_quality: low
+capture:
+  mode: photo # photo ali video_frame
+  count: 10
+  interval_seconds: 1.0
 wifi:
   enabled: true
   ssid: "TELLO-999B4A"
@@ -108,22 +118,26 @@ niso del zaprte regulacijske zanke. API uporablja en lastnik v eni niti.
 
 ## Kakovost in podatki
 
-Originalni JPEG-i so potrjeno 2592 × 1936 (~5 MP). `photo_quality` podpira
-`high` in `low`: spremeni JPEG kompresijo na dronu, ne ločljivosti. Prejete bajte
-shranimo nespremenjene. Primer izpiše velikost in čas prenosa ter zapiše metrike
-v `data/photos/capture_metrics.csv`; čas ni čas ekspozicije. Za primerjavo naj
-ostanejo motiv, razdalja in svetloba enaki.
+`photo_quality` (`high`/`low`) nastavi JPEG kompresijo na dronu, ne
+ločljivosti. Ta nastavitev ostaja ločena od `capture.mode`; za `video_frame` je zahtevana JPEG
+kakovost `not_applicable`. Photo zajem shrani prejete bajte JPEG nespremenjene.
+Serija za oba načina piše `capture_metadata.csv`; ročni `drone_photo.py` piše
+`capture_metrics.csv`. Zahteva in prihod JPEG-a sta zajeta v trajanju prenosa,
+čas ekspozicije ni na voljo.
 
 Videotok je na tem dronu 960 × 720; začetnih 400 × 300 je placeholder knjižnice.
-PNG-i iz videa so v `data/camera/`, originalni JPEG-i v `data/photos/`.
+Serijski `video_frame` počaka, da placeholder zamenja dejanska sličica, nato jo
+shrani kot PNG brez spreminjanja ločljivosti. Branje lahko vrne že predpomnjeno
+sličico, zato trajanja obeh načinov ne primerjamo kot enakovredne meritve prenosa.
+Ročni PNG-i iz predogleda so v `data/camera/`, originalni JPEG-i v `data/photos/`.
 `camera_quality` zahteva 5/4/3/2/1 Mbit/s pri stopnjah 1/2/3/4/5, vendar ga
-uporabnikov firmware zavrne. To opozorilo ne prepreči videa; nastavitev tam
-nima učinka. Kamera prav tako zavrne `setresolution`; tega ukaza ne pošiljamo.
+uporabnikov firmware zavrne. Ta nastavitev torej ne spremeni videa.
 
-TelloPy ob zajemu lahko izpiše `file size: payload too small: 00` za dodaten
-kratek paket. Pri dosedanjih zajemih so celotne fotografije uspešno prispele.
-Po timeoutu fotografiranja odpri novo povezavo. Izhod počaka na sprejemno nit
-(do 3 s); video niti pri originalnih fotografijah ne potrebujemo.
+Način `photo` uporablja native TelloPy protokol; `video_frame` uporablja SDK.
+Vsak zagon uporabi samo en protokol. Pri menjavi načina zapri program, izklopi in
+znova vklopi Tello, nato zaženi primer v drugem načinu. Gonilnik protokola ne
+preklaplja samodejno. Wi-Fi kontekst počaka na IPv4 pot do drona in po čiščenju
+povezave obnovi prejšnje omrežje.
 
 ## Struktura in preverjanje
 
@@ -151,11 +165,42 @@ Viri: [DJITelloPy](https://github.com/damiafuentes/DJITelloPy),
 [SDK 2.0](https://dl-cdn.ryzerobotics.com/downloads/Tello/Tello%20SDK%202.0%20User%20Guide.pdf).
 
 
-## Odpravljena regresija zajema
+## Primerjava photo in video_frame
 
-Po uporabnikovem ponovnem vklopu drona je agent preveril native handshake in
-zajem ene fotografije prek TelloDriver + capture_series:2592x1936,998813bajtov,
-4,97s, shranjeno v novo `data/photos/diagnostic_20261031_191659/` mapo, z metapodatki.
-Ni bil poslan vzlet ali premik; domači Wi-Fi je bil obnovljen. Celotno serijo20
-fotografij naj uporabnik ponovi z automate_capture.py. `drone_phoot.py` je napačno
-ime datoteke; Q je ukaz znotraj photo primera, ne v ukazni vrstici Windows.
+1. V `config.yaml` nastavi `capture.mode: photo` ali `capture.mode: video_frame`.
+   `capture.count` in `capture.interval_seconds` veljata za oba načina.
+2. Zaženi `uv run --locked python examples/capturing/automate_capture.py`.
+   Photo shrani originalni JPEG, video_frame pa PNG iz videotoka.
+3. Med načinoma zaključi program, izklopi/vklopi Tello in nato zaženi način
+   drugega protokola. Program ne preklaplja protokola samodejno.
+4. Zaženi `uv run --locked python examples/capturing/capture_statistics.py` in
+   izberi mapo posamezne seje. Rich prikaže ločljivost, velikost, trajanje in
+   opisne slikovne indikatorje za izbrani način.
+
+Vsaka serija se shrani v novo `data/photos/series_<cas>_<nacin>/` mapo z enotnim
+`capture_metadata.csv`. Photo uporablja `photo_quality: low` iz konfiguracije in
+shrani originalne bajte JPEG. Video_frame počaka na dejansko sličico ter jo shrani
+v izvorni ločljivosti (trenutno 960 × 720). Zahteva/prenos fotografije in branje
+sličice sta različni časovni meritvi; sličica je lahko že v predpomnilniku. Nobena
+od njiju ni timestamp ekspozicije. Način video_frame v tej seriji že ni fizično
+preizkušen.
+
+
+## Vizualna primerjava dveh sej brez drona
+
+```powershell
+uv run examples/capturing/compare_captures.py
+```
+
+Izberi mapi A/B in po en predstavniški posnetek. Nato lahko na sliki B z miško
+izbereš detajl (ENTER potrdi, Esc izbere sredinski izrez). Priporočeni vrstni red
+je A=photo, B=video_frame. Privzeta slika je sredinska; pri desetih posnetkih #6.
+Začetne video sličice preglej, saj so lahko poškodovane.
+
+Skripta poravna skupno območje s SIFT/RANSAC, shrani pregled obeh slik, kontaktni
+list, poravnan pogled, enako velik izrez detajla ter JSON z meritvami in razlago.
+Rezultati so vsakič v novi `data/analysis/comparison_<čas>/` mapi. Izvirnih slik ne
+spreminja. Ne potrebuje drona, Wi-Fi preklopa ali zunanjega API. Lahko odpre mapo
+z rezultati v Raziskovalcu. Če poravnava ni zanesljiva, izpiše opozorilo in ohrani
+pregledne slike; ne ustvari lažne ocene kakovosti. Dejanske ugotovitve obeh prvih
+primerjav so v PROJECT_CONTEXT.md.

@@ -34,6 +34,23 @@ def load_drone_config(path: Path) -> dict:
             "photo_quality": photo_quality}
 
 
+def load_capture_config(path: Path) -> dict:
+    """Load mode and series settings without passing them to TelloDriver."""
+    capture = _read_config(path).get("capture")
+    if not isinstance(capture, dict):
+        raise ValueError("config.yaml mora vsebovati slovar 'capture'.")
+    mode = capture.get("mode")
+    if mode not in ("photo", "video_frame"):
+        raise ValueError("capture.mode mora biti 'photo' ali 'video_frame'.")
+    count = capture.get("count")
+    if type(count) is not int or count < 1:
+        raise ValueError("capture.count mora biti pozitivno celo število.")
+    interval = capture.get("interval_seconds")
+    if type(interval) not in (int, float) or not math.isfinite(interval) or interval < 0:
+        raise ValueError("capture.interval_seconds mora biti končno nenegativno število.")
+    return {"mode": mode, "count": count, "interval_seconds": interval}
+
+
 def load_wifi_config(path: Path) -> dict:
     config = _read_config(path)
     settings = config.get("wifi", {})

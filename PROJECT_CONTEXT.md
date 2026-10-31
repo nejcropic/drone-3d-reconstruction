@@ -131,44 +131,93 @@ več ustreznih višin, primerjavo časa/števila slik/registracije/videza/geomet
 Na koncu Gaussian model, metrična mreža in ločeni konveksni trkovni deli za
 MuJoCo, članek 4 strani, PPTX in video do 2 min. Podrobnosti v PDF in docs.
 
-## Zadnja diagnostika in popravek serijskega zajema
+## Photo/video_frame serijski zajem (31. 10. 2026)
 
-- Pri pregledu novih serij se je izkazalo, da statistika išče samo korenski
-  capture_metrics.csv, serije pa pišejo capture_metadata.csv v podmape. Ni bilo
-  testov za serije. Manjkajoče stare datoteke niso bile obnovljene ali izmišljene.
-- Ponovljena je bila prava Wi-Fi napaka: Windows potrdi SSID pred DHCP/potjo,
-  takojšnji UDP route lookup je vrnil WinError10051. Wi-Fi kontekst sedaj počaka
-  na IPv4 v standardnem Tello /24 omrežju (192.168.10.x). Brez tega se native seja
-  lahko začne prehitro. Obnovitev prejšnjega Wi-Fi ostaja v finally.
-- Pregledana firewall pravila dopuščajo UDP za stari in novi Python3.11.17;
-  pravil požarnega zidu nismo spreminjali. Daljši timeout sam ni bil rešitev.
-- Po uporabnikovem izklopu/vklopu je raw native handshake na lokalnem UDP9000
-  vrnil conn_ack. Nato je TelloDriver + capture_series zajel 1 high fotografijo:
-  2592x1936,998813B,4.969s. Shranjeno v data/photos/diagnostic_20261031_191659/
-  skupaj s capture_metadata.csv. Domači Wi-Fi Ropic je bil obnovljen.
-- Za uporabnikov naslednji preizkus zaženi automate_capture.py neposredno v
-  native seji; pred njim ne zaganjaj SDK statusa brez ponovnega vklopa drona.
-- Serija preveri count/interval/timeout pred uporabo drona, nikoli ne prepiše
-  obstoječe mape, sproti izpisuje napredek in ohrani uspešne datoteke ob napaki.
-- capture_statistics.py uporablja questionary.select: uporabnik izbere mapo v
-  data/photos, prazne mape so neizbirljive. Podpira oba CSV formata in poti do
-  slik računa glede na izbrano mapo. Brez meritev izpiše navodilo; ne meša sej.
-- Kontrast in Laplaceov odziv sta opisna indikatorja celotne slike, ne dokaz
-  kakovosti rekonstrukcije ali objektna ROI metrika. Ekspozicijski čas ni znan.
+- `capture.mode` v `config.yaml` izbira `photo` ali `video_frame`; `count` in
+  `interval_seconds` nastavljata dolžino in tempo serije. `photo_quality` ostaja
+  neodvisna nastavitev JPEG kompresije (high/low); trenutna uporabnikova vrednost
+  je low. `load_capture_config` ne dodaja argumentov javnemu gonilniku.
+- `automate_capture.py` v vsakem zagonu uporablja samo en protokol prek istega
+  javnega `TelloDriver`: photo uporablja native TelloPy, video_frame SDK video.
+  Samodejnega preklopa ni. Pri menjavi načina zapri program, izklopi/vklopi Tello
+  in nato zaženi drugi način. Uvoz in konstruktor gonilnika ne odpreta povezave.
+- Photo shrani originalni JPEG 2592 × 1936 brez ponovnega kodiranja. Video_frame
+  shrani RGB sličico kot PNG v izvorni ločljivosti (trenutno 960 × 720), brez
+  pomanjševanja; pred zajemom počaka, da začetni 400 × 300 placeholder zamenja
+  veljavna sličica. Sličica je lahko že v predpomnilniku, zato trajanje branja
+  ni primerljivo s prenosom cele fotografije.
+- Vsak zagon ustvari novo mapo seje in enotni `capture_metadata.csv` s stolpci
+  `capture_mode`, `requested_photo_quality`, `filename`, `width`, `height`, `bytes`,
+  `requested_at`, `capture_duration_seconds` in `duration_basis`. Za video je
+  kakovost JPEG `not_applicable`. čas ni timestamp ekspozicije. Nedokončana seja
+  ob napaki ohrani še shranjene datoteke in vrstice.
+- `capture_statistics.py` uporablja `questionary.select` za izbiro ene mape,
+  Rich za berljivo primerjalno tabelo, podpira enotni CSV in starejša foto CSV-ja.
+  Sej ne združuje. Kontrast in Laplaceov odziv sta opisna kazalnika, ne merilo
+  kakovosti rekonstrukcije.
+- Wi-Fi avtomatika počaka na IPv4 pot do Tella in po zaprtju gonilnika obnovi
+  prejšnje omrežje; to vedenje ohrani tudi nova serija. Serijski video zajem je uporabnik nato fizično preizkusil; podrobna primerjava
+  spodaj beleži uspešen zajem in poškodovano prvo video sličico.
 
 ## Preverjanje in nadaljnje delo
 
-`uv run --locked pytest -q`:67 testov in 17 subtestov prestane. Novi testi so v
-pytest slogu: serije, izbor seje, IPv4 pripravljenost ter pravi pripeti TelloPy
-parser/worker nad pomnilniškim transportom brez omrežja. En native loopback
-preizkus je bil dodatno uspešen zunaj omejenega sandboxa; testi ne letijo.
-V omejenem Windows sandboxu nastavi TEMP/TMP v tmp/pytest za začasne datoteke.
+Ciljni pytest: `uv run --locked pytest -p no:cacheprovider --basetemp=tmp/pytest-run/basetemp -q tests/test_config.py tests/test_capture_series.py tests/test_capture_statistics.py` — 19 testov in 7 subtestov prestane. Testi so simulirani in ne odpirajo drona. Celotna zbirka in strojni preizkus video_frame v tem koraku nista bila zagnana.
 
-Celotna serija 10 high + 10 low po popravku še čaka uporabnikov preizkus; agent je
-preveril le eno fotografijo. Analiza slike iz diagnostične seje je možna prek
-izbirnika. Nato sledi primerjava istega objekta pri obeh kakovostih in ROI ocena
-ostrine. Skupni let in 5 MP zajem v enem native protokolu ostaja razvojna naloga.
-OptiTrack, smeri ukazov in zaprto zanko preverimo šele skupaj v laboratoriju.
+Obstoječa foto serija `series_20261031_193630` (10 high + 10 low) in njene slike/analize so ohranjene. V tisti ločeni seriji je bila mediana high 1,058,254.5 B / 2.1095 s in low 496,532 B / 1.2735 s; low je imel približno 53 % manj bajtov in 40 % krajši prenos. Vidne razlike na statičnem detajlu so bile zmerne; gibanje osebe preprečuje pixelwise ground truth. To ni meritev video_frame in ni dokaz kakovosti rekonstrukcije. Naslednja fizična primerjava je isti statični motiv v načinu photo z low JPEG in ločeni seji video_frame. Med načinoma je potreben ponovni vklop drona; statistika analizira izbrano sejo in ne združuje map.
 
-AGENTS.md naj ostane kratek. README opisuje trenutno uporabo, ta dokument pa
-trenutno stanje in dokaze; zastarele trditve zamenjaj, ne dodajaj protislovnih dopolnil.
+AGENTS.md naj ostane kratek. README opisuje trenutno uporabo, ta dokument pa trenutno stanje in dokaze; zastarele trditve zamenjaj, ne dodajaj protislovnih dopolnil.
+
+
+## Primerjava fotografij in video sličic: potrjene ugotovitve
+
+Primerjana sta seta `series_20261031_200420_917483_photo` in
+`series_20261031_200105_420050_video_frame`, vsak po 10 slik. Uporabnik potrjuje,
+da med zajemoma drona ni premikal. Fotografije so JPEG low 2592 × 1936,
+video sličice PNG 960 × 720. Mediana velikosti: 509675 B proti 520809 B; čas v CSV:
+1.281 s za zahtevo/prenos fotografije proti 0 s za branje video predpomnilnika.
+To nista primerljivi meritvi latence in nobena ni čas ekspozicije.
+
+Vseh 20 datotek se dekodira. Prva video sličica ima spodaj sivino/bloke in je
+vidno poškodovana; primerjava uporablja šesto sličico vsakega seta. Video ima
+kljub isti postavitvi ožji efektivni izrez. Skupno območje je bilo poravnano s
+homografijo: 152 od 171 ujemanj SIFT je skladnih. Poravnava globinske scene je
+približek, zato jo je treba preveriti na predmetu, ne samo zaupati številu ujemanj.
+
+Fotografija ohrani več teksture prta in čistejše robove. Video izgubi drobne
+podrobnosti in vsebuje blokovne/barvne artefakte. Oba prikazana izreza uporabljata
+Lanczos interpolacijo brez ostrenja. To podpira primerjavo strategij photo/JPEG low
+(kakovostni zajem) in video_frame (hitri zajem). Ni še dokaz izmerjene kakovosti
+rekonstrukcije. PNG velikost ni neposredno primerljiva z JPEG velikostjo.
+
+Ročna analiza je v `data/analysis/photo_vs_video_20261031_2004/` (slike in JSON).
+Naslednja razvojna naloga je ogrevanje videotoka in zavračanje poškodovanih
+začetnih sličic; trenutni shape filter tega še ne zagotavlja.
+
+## Lokalna analiza brez pogovora ali API stroškov
+
+Dodan `examples/capturing/compare_captures.py`:
+`uv run examples/capturing/compare_captures.py`.
+
+S questionary izberi mapi A/B (priporočeno photo/video_frame), nato predstavnika
+obeh sej. Privzeto je sredinski posnetek, za 10 slik torej #6. Izogni se poškodovanim
+sličicam. Nato lahko z miško izbereš območje detajla na B; ENTER potrdi, Esc
+uporabi sredinski izrez. Če izbire ne želiš, se uporabi sredinska tretjina slike.
+Skripta nikoli ne povezuje Wi-Fi in ne upravlja drona; uporablja samo lokalne datoteke.
+
+Nova mapa `data/analysis/comparison_<čas>/` vsebuje:
+- overview.png: oba izbrana posnetka pri isti prikazni širini, brez poravnave;
+- all_images.jpg: do 20 sličic vsake seje za pregled artefaktov;
+- aligned_view.png: A poravnan v kader B in označen detajl;
+- detail.png: isto skupno območje pri enaki prikazni velikosti, Lanczos brez ostrenja;
+- summary.json: meritve vseh posnetkov sej, izbran par, transformacija, ROI in opozorila;
+- README.md: razlaga datotek in omejitev primerjave.
+
+Pri premajhnem številu značilnic ali izrezu zunaj skupnega vidnega območja
+poravnave ne prikazuje kot uspešne: v JSON zapiše alignment_error in ohrani
+pregledne slike. Poškodovanih video sličic ne zaznava samodejno. Ne računa
+zavajajočega SSIM ali avtomatske ocene kakovosti brez ustrezne reference.
+Originali ostanejo nespremenjeni. Tabela povzema vse datoteke, detajl samo izbrani par.
+
+Ciljno preverjeno na zgornjih dveh setih in ROI prta (370,390,180,140 v B):
+poravnava 152/171, vseh 6 izhodnih datotek ustvarjenih, meritve ustrezajo CSV.
+Celotna zbirka testov in strojni preizkusi za to skripto niso bili zagnani.

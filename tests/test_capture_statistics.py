@@ -43,9 +43,9 @@ def test_questionary_selects_one_session_and_disables_empty_folders(statistics_e
     monkeypatch.setattr(statistics_example, "PHOTO_DIR", tmp_path)
     statistics_example.main()
     output = capsys.readouterr().out
-    assert str(chosen / "capture_metadata.csv") in output
-    assert "high (n=1)" in output
-    assert "low (n=1)" not in output
+    assert "photo" in output
+    assert "high" in output
+    assert "low" not in output
     choices = prompt.call_args.kwargs["choices"]
     assert {choice.value for choice in choices} == {chosen, other, empty}
     assert next(choice for choice in choices if choice.value == empty).disabled
@@ -69,3 +69,24 @@ def test_cancelled_selection_does_not_analyze(statistics_example, tmp_path, monk
     monkeypatch.setattr(statistics_example, "image_indicators", analysis)
     statistics_example.main()
     analysis.assert_not_called()
+
+
+def test_unified_video_csv_is_grouped_separately(statistics_example, tmp_path):
+    session = tmp_path / "series"
+    session.mkdir()
+    image = Image.new("RGB", (960, 720), "blue")
+    image.save(session / "frame.png")
+    with (session / "capture_metadata.csv").open("w", newline="", encoding="utf-8") as stream:
+        fields = ["capture_mode", "requested_photo_quality", "filename", "width", "height",
+                  "bytes", "requested_at", "capture_duration_seconds", "duration_basis"]
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerow({"capture_mode": "video_frame", "requested_photo_quality": "not_applicable",
+                         "filename": "frame.png", "width": 960, "height": 720, "bytes": 1000,
+                         "requested_at": "2026-10-31T19:00:00", "capture_duration_seconds": "0.01",
+                         "duration_basis": "zahteva-do-branja-slicice"})
+
+    grouped = statistics_example._read_records(session / "capture_metadata.csv")
+    assert list(grouped) == [("video_frame", "n/a")]
+    assert grouped[("video_frame", "n/a")][0]["dimensions"] == "960×720"
+    assert grouped[("video_frame", "n/a")][0]["duration"] == 0.01

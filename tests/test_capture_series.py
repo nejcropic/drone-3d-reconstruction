@@ -1,24 +1,30 @@
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 import csv
 
+import numpy as np
+from PIL import Image
 import pytest
 
 from drone_capture.automated_capture import capture_series
 
 
-def test_series_preserves_bytes_and_records_both_qualities(tmp_path):
+def test_photo_series_preserves_original_jpeg_bytes_and_records_quality(tmp_path):
     drone = Mock()
+    drone.photo_quality = "low"
     drone.take_photo.return_value = SimpleNamespace(jpeg=b"original jpeg", width=2592,
                                                     height=1936, transfer_seconds=1.25)
     output = tmp_path / "session"
-    results = capture_series(drone, output, count=2, interval_seconds=0)
-    assert [item.quality for item in results] == ["high", "high", "low", "low"]
+    results = capture_series(drone, output, count=2, interval_seconds=0, photo_quality="low")
+    assert [item.mode for item in results] == ["photo", "photo"]
+    assert all(item.requested_photo_quality == "low" for item in results)
     assert all((output / item.filename).read_bytes() == b"original jpeg" for item in results)
     with (output / "capture_metadata.csv").open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
-    assert [row["requested_quality"] for row in rows] == [item.quality for item in results]
-    assert all(float(row["transfer_seconds"]) == 1.25 for row in rows)
+    assert [row["requested_photo_quality"] for row in rows] == ["low", "low"]
+    assert all(row["capture_mode"] == "photo" for row in rows)
+    assert all(float(row["capture_duration_seconds"]) == 1.25 for row in rows)
+    drone.set_photo_quality.assert_not_called()
     drone.status.assert_not_called()  # Do not switch to SDK during native capture.
     drone.flight.assert_not_called()
 
@@ -47,3 +53,40 @@ def test_invalid_series_never_calls_driver(tmp_path, kwargs):
 def test_existing_session_is_not_overwritten(tmp_path):
     with pytest.raises(FileExistsError):
         capture_series(Mock(), tmp_path, count=1)
+
+
+def test_video_frame_waits_for_real_frame_and_saves_full_resolution_png(tmp_path):
+    placeholder = np.zeros((300, 400, 3), dtype=np.uint8)
+    actual = np.zeros((720, 960, 3), dtype=np.uint8)
+    actual[:, :, 0] = 200
+    class Reader:
+        def __init__(self):
+            self.current = placeholder
+            self.first_read = True
+
+        @property
+        def frame(self):
+            if self.first_read:
+                self.first_read = False
+                self.current = actual
+                return placeholder
+            return self.current
+
+    reader = Reader()
+    drone = Mock()
+    camera = MagicMock()
+    camera.return_value.__enter__.return_value = reader
+    drone.camera = camera
+    output = tmp_path / "video-session"
+
+    results = capture_series(drone, output, mode="video_frame", count=1, interval_seconds=0)
+    assert results[0].mode == "video_frame"
+    assert results[0].requested_photo_quality == "not_applicable"
+    assert results[0].width == 960 and results[0].height == 720
+    image_path = output / results[0].filename
+    with Image.open(image_path) as image:
+        assert image.format == "PNG"
+        assert image.size == (960, 720)
+        assert image.getpixel((0, 0)) == (200, 0, 0)
+    drone.take_photo.assert_not_called()
+    drone.set_photo_quality.assert_not_called()
