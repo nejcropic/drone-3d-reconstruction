@@ -1,0 +1,10 @@
+drone:
+  host: "192.168.10.1"
+  min_baterry: 50
+  camera_quality: 1 # zahteva video bitrate 1..5; ta firmware ukaza ne podpira
+  photo_quality: low # kompresija originalnega JPEG na dronu: high ali low
+
+wifi:
+  enabled: true
+  ssid: "TELLO-999B4A"
+  timeout_seconds: 20

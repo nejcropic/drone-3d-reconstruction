@@ -1,0 +1,31 @@
+[project]
+name = "drone-capture"
+version = "0.1.0"
+description = "Tello Wi-Fi/UDP driver for the drone reconstruction seminar"
+requires-python = ">=3.11"
+dependencies = [
+    "djitellopy==2.5.0",
+    "numpy>=2.4.6",
+    "opencv-python>=5.0.0.93",
+    "pillow>=13.0.0",
+    "pyyaml>=6.0.3",
+    "questionary>=2.1.1",
+    "rich>=14.2.0",
+    "tellopy==0.7.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+
+[tool.ruff]
+line-length = 120
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

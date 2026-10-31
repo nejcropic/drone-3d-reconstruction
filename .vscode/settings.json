@@ -1,0 +1,21 @@
+{
+  // formatter
+  "editor.formatOnSave": true,
+  "editor.formatOnSaveMode": "file",
+  // pytest discovery uses the tests directory
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": ["tests"],
+  // terminal
+  "terminal.integrated.defaultProfile.windows": "Command Prompt",
+  "terminal.integrated.profiles.windows": {
+    "Command Prompt": {
+      "path": "C:\\Windows\\System32\\cmd.exe",
+      "args": []
+    }
+  },
+  "python.analysis.extraPaths": [
+    "./src",
+    "./"
+  ]
+}
