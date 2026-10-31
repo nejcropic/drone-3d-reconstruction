@@ -3,7 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from drone_capture.automated_capture import capture_series
+from drone_capture.capture import capture_series
 from drone_capture.config import load_capture_config, load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi

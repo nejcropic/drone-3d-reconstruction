@@ -20,10 +20,17 @@ Trenutna podpora:
 - config.yaml: drone host/min_baterry/camera_quality/photo_quality ter wifi.
   Trenutni SSID je uporabnik popravil na **TELLO-999B4A**; ne spreminjaj ga nazaj
   na starejši napačni TELLO-99B4A iz pogovora.
-- src/drone_capture/hardware/tello.py: en javni TelloDriver s sestavljenima
-  notranjima adapterjema \_sdk.py in \_photo.py. models.py vsebuje RC in validacijo.
-- config.py: varno branje YAML in validacija. load_drone_config vrne argumente
-  javnega gonilnika. min_baterry v YAML je zgodovinsko ime, Python je min_battery.
+- src/drone_capture/: ponovno uporabna knjižnica; models.py hrani podatkovne
+  modele, validation.py validacijo, config.py centralno varno branje YAML.
+  hardware/tello.py je edini javni TelloDriver, hardware/_sdk.py in _photo.py
+  sta notranja adapterja.
+- capture/: skupne operacije fotografiranja in serij. storage/: CSV branje/zapis,
+  normalizacija starih metapodatkov, odkrivanje posameznih sej in slike.
+  analysis/: statistika, slikovni kazalniki, SIFT/RANSAC, transformacije in
+  primerjalne slike. ui/: questionary, Rich, ROI in odpiranje izhodne mape.
+- config.py: load_drone_config vrne argumente javnega gonilnika;
+  load_capture_config loči način zajema od JPEG kakovosti. min_baterry v YAML je
+  zgodovinsko ime, Python ga preslika v min_battery.
 - hardware/wifi.py: Windows Native WLAN API prek ctypes; profile ali začasna
   povezava na odprto omrežje. Nobenih gesel ali shell ukazov za povezovanje.
 - examples/drone/: hover, movement in video. examples/capturing/: status,
@@ -43,6 +50,26 @@ uporabnikove premestitve v \_old. Izvirniki so ohranjeni. Ne razveljavi tega in
 ne vključuj vsega premika v commit brez pregleda. .vscode je uporabnikova nastavitev.
 
 ## Arhitektura in pomembna omejitev
+
+Primeri v examples/ so kratki zagonski vmesniki. Podatkovni modeli/validacija,
+zapis datotek, strojni zajem, analitika in interaktivni UI so ločeni v ustrezne
+podpakete. Analiza sprejema slikovne nize in vrača strukturirane modele; sama ne
+bere CSV/slik, ne odpira GUI in ne izpisuje poročil. `storage.load_capture_session`
+bere eno izbrano mapo, `iter_capture_images` slike preda analizi, zapis rezultatov
+pa je ločena operacija v `storage.comparison`. Primer ponovne uporabe:
+
+```python
+from pathlib import Path
+from drone_capture.storage import load_capture_session, iter_capture_images
+from drone_capture.analysis.statistics import analyze_capture_session
+
+session = load_capture_session(Path("data/photos/series_..."))
+results = analyze_capture_session(iter_capture_images(session))
+```
+
+`capture.capture_series(drone, output_dir, mode=..., photo_quality=..., count=...,
+interval_seconds=...)` je skupna serijska operacija; kliče jo tanek example.
+Uvoz teh modulov ali konstrukcija `TelloDriver` ne odpreta omrežja.
 
 Javni TelloDriver je sedaj fasada, ki povezavo odpre šele ob prvem klicu:
 status/flight/pulse/land/camera -> DJITelloPy 2.5.0, take_photo/set_photo_quality ->
@@ -161,7 +188,7 @@ MuJoCo, članek 4 strani, PPTX in video do 2 min. Podrobnosti v PDF in docs.
 
 ## Preverjanje in nadaljnje delo
 
-Ciljni pytest: `uv run --locked pytest -p no:cacheprovider --basetemp=tmp/pytest-run/basetemp -q tests/test_config.py tests/test_capture_series.py tests/test_capture_statistics.py` — 19 testov in 7 subtestov prestane. Testi so simulirani in ne odpirajo drona. Celotna zbirka in strojni preizkus video_frame v tem koraku nista bila zagnana.
+Ciljni pytest za konfiguracijo, zajem, statistiko in primerjavo: `uv run --locked pytest -p no:cacheprovider --basetemp=tmp/pytest-run/refactor -q tests/test_config.py tests/test_capture_series.py tests/test_capture_statistics.py tests/test_capture_comparison.py` — 21 testov in 7 podtestov prestane. Uvozi vseh 8 primerov so preverjeni brez klica `main()`. Testi so simulirani in ne odpirajo drona; celotna zbirka in strojni preizkusi niso bili zagnani.
 
 Obstoječa foto serija `series_20261031_193630` (10 high + 10 low) in njene slike/analize so ohranjene. V tisti ločeni seriji je bila mediana high 1,058,254.5 B / 2.1095 s in low 496,532 B / 1.2735 s; low je imel približno 53 % manj bajtov in 40 % krajši prenos. Vidne razlike na statičnem detajlu so bile zmerne; gibanje osebe preprečuje pixelwise ground truth. To ni meritev video_frame in ni dokaz kakovosti rekonstrukcije. Naslednja fizična primerjava je isti statični motiv v načinu photo z low JPEG in ločeni seji video_frame. Med načinoma je potreben ponovni vklop drona; statistika analizira izbrano sejo in ne združuje map.
 
@@ -195,8 +222,13 @@ začetnih sličic; trenutni shape filter tega še ne zagotavlja.
 
 ## Lokalna analiza brez pogovora ali API stroškov
 
-Dodan `examples/capturing/compare_captures.py`:
-`uv run examples/capturing/compare_captures.py`.
+Interaktivni vmesnik je `examples/capturing/compare_captures.py`:
+`uv run examples/capturing/compare_captures.py`. Zagonska skripta zdaj samo
+pokliče `drone_capture.ui.run_comparison`; CSV normalizacija, nalaganje sej,
+statistika, SIFT/RANSAC, transformacije in izgradnja slik so v `storage/` in
+`analysis/`, zapis rezultatov pa v `storage.comparison`. Za neinteraktivno rabo
+so ti postopki na voljo kot funkcije, ki sprejemajo poti oziroma slikovne nize in
+vrnejo strukturirane podatke.
 
 S questionary izberi mapi A/B (priporočeno photo/video_frame), nato predstavnika
 obeh sej. Privzeto je sredinski posnetek, za 10 slik torej #6. Izogni se poškodovanim

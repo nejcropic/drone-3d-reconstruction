@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 import pytest
 
-from drone_capture.automated_capture import capture_series
+from drone_capture.capture import capture_series
 
 
 def test_photo_series_preserves_original_jpeg_bytes_and_records_quality(tmp_path):

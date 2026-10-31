@@ -4,6 +4,8 @@ from pathlib import Path
 import math
 
 import yaml
+from .validation import (validate_capture_count, validate_capture_interval,
+                         validate_capture_mode, validate_photo_quality)
 
 
 def _read_config(path: Path) -> dict:
@@ -28,8 +30,9 @@ def load_drone_config(path: Path) -> dict:
     if type(quality) is not int or not 1 <= quality <= 5:
         raise ValueError("drone.camera_quality mora biti celo število od 1 do 5.")
     photo_quality = drone.get("photo_quality", "high")
-    if not isinstance(photo_quality, str) or photo_quality not in ("high", "low"):
+    if not isinstance(photo_quality, str):
         raise ValueError("drone.photo_quality mora biti 'high' ali 'low'.")
+    validate_photo_quality(photo_quality)
     return {"host": host.strip(), "min_battery": battery, "camera_quality": quality,
             "photo_quality": photo_quality}
 
@@ -40,14 +43,11 @@ def load_capture_config(path: Path) -> dict:
     if not isinstance(capture, dict):
         raise ValueError("config.yaml mora vsebovati slovar 'capture'.")
     mode = capture.get("mode")
-    if mode not in ("photo", "video_frame"):
-        raise ValueError("capture.mode mora biti 'photo' ali 'video_frame'.")
+    validate_capture_mode(mode)
     count = capture.get("count")
-    if type(count) is not int or count < 1:
-        raise ValueError("capture.count mora biti pozitivno celo število.")
+    validate_capture_count(count)
     interval = capture.get("interval_seconds")
-    if type(interval) not in (int, float) or not math.isfinite(interval) or interval < 0:
-        raise ValueError("capture.interval_seconds mora biti končno nenegativno število.")
+    validate_capture_interval(interval)
     return {"mode": mode, "count": count, "interval_seconds": interval}
 
 

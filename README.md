@@ -139,16 +139,54 @@ znova vklopi Tello, nato zaženi primer v drugem načinu. Gonilnik protokola ne
 preklaplja samodejno. Wi-Fi kontekst počaka na IPv4 pot do drona in po čiščenju
 povezave obnovi prejšnje omrežje.
 
-## Struktura in preverjanje
+## Struktura in ponovna uporaba
 
-- `src/drone_capture/hardware/tello.py`: edini javni gonilnik.
-- `hardware/_sdk.py`, `hardware/_photo.py`: notranja protokolna adapterja.
-- `hardware/wifi.py`, `config.py`, `models.py`: Wi-Fi, nastavitve in RC vrednosti.
-- `examples/capturing/`: status, fotografije, serije in statistika.
-- `examples/drone/`: hover, premik in video; `tests/`: testi brez drona.
+- `src/drone_capture/models.py`, `validation.py`, `config.py`: podatkovni modeli,
+  skupna validacija in YAML nastavitve.
+- `capture/`: ponovno uporabne operacije zajema in shranjevanja fotografij/serij.
+- `hardware/`: edini javni gonilnik `TelloDriver`, zasebna SDK/native adapterja
+  ter Wi-Fi življenjski cikel.
+- `storage/`: CSV normalizacija, nalaganje sej/slik in zapis primerjalnih artefaktov.
+- `analysis/`: statistika, slikovni kazalniki, SIFT/RANSAC in primerjalne slike;
+  ne uporablja izbirnikov ali GUI.
+- `ui/`: `questionary`, Rich, izbira ROI in odpiranje izhodne mape.
+- `examples/capturing/` in `examples/drone/`: kratke zagonske skripte brez CLI.
+- `tests/`: ciljni pytest testi; `_old/`, `docs/` in `data/` ohranjajo izvorne
+  dokumente, meritve in uporabnikove posnetke.
+
+Knjižnične funkcije lahko kličeš s potmi in običajnimi argumenti, UI pa po želji
+izbere sejo in prikaže rezultat:
+
+```python
+from pathlib import Path
+from drone_capture.storage import load_capture_session, iter_capture_images
+from drone_capture.analysis.statistics import analyze_capture_session
+
+session = load_capture_session(Path("data/photos/series_..."))
+statistics = analyze_capture_session(iter_capture_images(session))
+```
+
+Za lastno zajemno aplikacijo uporabi `drone_capture.capture.capture_series` z
+odprtim `TelloDriver` ter argumenti `mode`, `photo_quality`, `count` in
+`interval_seconds`. Wi-Fi kontekst naj obda gonilnik, da se po cleanupu obnovi
+prejšnje omrežje. Uvoz knjižnice ne vzpostavlja povezave.
+
+## Preverjanje
+
+Neposredno prizadete teste za zajem, konfiguracijo in analitiko poženi z:
+
+```powershell
+uv run --locked pytest -q tests/test_config.py tests/test_capture_series.py tests/test_capture_statistics.py tests/test_capture_comparison.py
+```
+
+Ohranjeni projektni viri:
+
 - `_old/`: nespremenjeno Janovo izhodišče in meritve.
 - `docs/`: pregled izhodišča in izvirna navodila mentorja.
 - `data/`: lokalni zajemi, izključeni iz Gita; ohrani jih.
+- `scripts/analyze_baseline.py`: ponovljiva analiza začetnega nabora v `tmp/`.
+- `Seminar-IV2627-Simon.pdf`: uradni obseg seminarja.
+- `.venv/` in `.uv-cache/`: pripravljeno lokalno okolje in cache.
 
 ```powershell
 uv run --locked pytest -q

@@ -1,0 +1,35 @@
+"""Reusable validation for flight durations and capture settings."""
+
+import math
+
+
+def validate_duration(seconds: float) -> None:
+    if not math.isfinite(seconds) or not 0 < seconds <= 10:
+        raise ValueError("Trajanje mora biti končno število v intervalu (0, 10] s.")
+
+
+def validate_capture_mode(mode: str) -> None:
+    if mode not in ("photo", "video_frame"):
+        raise ValueError("capture.mode mora biti 'photo' ali 'video_frame'.")
+
+
+def validate_photo_quality(quality: str) -> None:
+    if quality not in ("high", "low"):
+        raise ValueError("photo_quality mora biti 'high' ali 'low'.")
+
+
+def validate_capture_count(count: int) -> None:
+    if type(count) is not int or count < 1:
+        raise ValueError("capture.count mora biti pozitivno celo število.")
+
+
+def validate_capture_interval(interval_seconds: float) -> None:
+    if (type(interval_seconds) not in (int, float)
+            or not math.isfinite(interval_seconds) or interval_seconds < 0):
+        raise ValueError("capture.interval_seconds mora biti končno nenegativno število.")
+
+
+def validate_capture_timeout(timeout_seconds: float) -> None:
+    if (type(timeout_seconds) not in (int, float)
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+        raise ValueError("Timeout zajema mora biti pozitivno končno število.")

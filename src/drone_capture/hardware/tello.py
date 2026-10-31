@@ -6,7 +6,8 @@ photos. Changing protocols requires closing the session and restarting Tello.
 
 from contextlib import contextmanager
 
-from ..models import RC, validate_duration
+from ..models import RC
+from ..validation import validate_duration
 from ._photo import Photo, _PhotoDriver
 from ._sdk import _SdkDriver
 

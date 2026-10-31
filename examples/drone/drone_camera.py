@@ -8,6 +8,7 @@ import cv2
 from drone_capture.hardware.wifi import drone_wifi
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import TelloDriver
+from drone_capture.storage import save_bgr_image
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "config.yaml"
@@ -43,8 +44,7 @@ def main():
                         if key in (ord('s'), ord('S')) and image is not None:
                             OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
                             filename = OUTPUT_DIR / f"tello_{datetime.now():%Y%m%d_%H%M%S_%f}.png"
-                            if not cv2.imwrite(str(filename), image):
-                                raise OSError(f"Slike ni bilo mogoče zapisati: {filename}")
+                            save_bgr_image(filename, image)
                             print(f"Shranjeno: {filename}")
         finally:
             cv2.destroyAllWindows()

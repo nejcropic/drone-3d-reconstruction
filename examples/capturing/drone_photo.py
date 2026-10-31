@@ -1,9 +1,9 @@
 """Capture an original still JPEG via TelloPy, without takeoff or video decoding."""
 
 from datetime import datetime
-import csv
 from pathlib import Path
 
+from drone_capture.capture import save_photo
 from drone_capture.hardware.wifi import drone_wifi
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import TelloDriver
@@ -22,21 +22,10 @@ def main():
         with TelloDriver(**config) as drone:
             print("Pritisni ENTER za povezavo in zajem originalne fotografije.")
             while input("ENTER = fotografija, Q + ENTER = konec: ").strip().lower() != "q":
+                requested_at = datetime.now().astimezone()
                 photo = drone.take_photo(timeout=TRANSFER_TIMEOUT_SECONDS)
-                OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-                path = OUTPUT_DIR / f"tello_{datetime.now():%Y%m%d_%H%M%S_%f}_{drone.photo_quality}.jpg"
-                path.write_bytes(photo.jpeg)
-                row = {"filename": path.name, "requested_quality": drone.photo_quality,
-                       "width": photo.width, "height": photo.height,
-                       "bytes": len(photo.jpeg), "transfer_seconds": photo.transfer_seconds}
-                report = OUTPUT_DIR / "capture_metrics.csv"
-                needs_header = not report.exists() or report.stat().st_size == 0
-                with report.open("a", encoding="utf-8", newline="") as stream:
-                    writer = csv.DictWriter(stream, fieldnames=list(row))
-                    if needs_header:
-                        writer.writeheader()
-                    writer.writerow(row)
-                print(f"Shranjeno: {path}")
+                record = save_photo(photo, drone.photo_quality, OUTPUT_DIR, requested_at=requested_at)
+                print(f"Shranjeno: {OUTPUT_DIR / record.filename}")
                 print(f"{photo.width} x {photo.height} | {len(photo.jpeg):,} bytes | {photo.transfer_seconds:.2f} s")
 
 
