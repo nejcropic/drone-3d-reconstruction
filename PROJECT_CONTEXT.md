@@ -212,17 +212,17 @@ opisanega sivega/blokovnega artefakta, vendar podatki ne potrjujejo, da so bili
 posneti iz razlicnih dekodiranih slicic. V tej predhodni strojni primerjavi je bil
 photo low 2592x1936, mediana 613939 B / 1.875 s; video mediana 471692 B, poravnava
 138/164 znacilnic. Firmware je zavrnil setbitrate, zato camera_quality=1 ni bil
-uporabljen. Strojni preizkus novega vedenja se se ni zgodil.
+uporabljen. Uporabnik je nato izvedel strojni preizkus novega vedenja; rezultat je spodaj.
 
 Rocni preizkus: v `config.yaml` izberi `video_frame`, nastavi 10 slik, 2 s
 ogrevanja in timeout 20 s; povezi dron in zazeni
 `uv run --locked python examples/capturing/automate_capture.py`. Preveri izpis, CSV
-in zacetne PNG-je. To je prihodnji uporabnikov strojni preizkus; pytest testi so
+in zacetne PNG-je. Uporabnik je ta preizkus že izvedel; pytest testi so
 simulirani in ne povezujejo drona ali Wi-Fi.
 
 ## Preverjanje in nadaljnje delo
 
-Ciljni pytest nove video pripravljenosti: `uv run --locked pytest -p no:cacheprovider -q tests/test_capture_series.py tests/test_config.py` - 17 testov in 10 podtestov prestane. Vsi so simulirani; novi video potek in ogrevanje na dronu se nista fizicno preverila.
+Ciljni pytest nove video pripravljenosti: `uv run --locked pytest -p no:cacheprovider -q tests/test_capture_series.py tests/test_config.py` - 17 testov in 10 podtestov prestane. Vsi so simulirani; video potek in ogrevanje je uporabnik nato preveril na dronu (spodaj).
 
 Obstoječa foto serija `series_20261031_193630` (10 high + 10 low) in njene slike/analize so ohranjene. V tisti ločeni seriji je bila mediana high 1,058,254.5 B / 2.1095 s in low 496,532 B / 1.2735 s; low je imel približno 53 % manj bajtov in 40 % krajši prenos. Vidne razlike na statičnem detajlu so bile zmerne; gibanje osebe preprečuje pixelwise ground truth. To ni meritev video_frame in ni dokaz kakovosti rekonstrukcije. Naslednja fizična primerjava je isti statični motiv v načinu photo z low JPEG in ločeni seji video_frame. Med načinoma je potreben ponovni vklop drona; statistika analizira izbrano sejo in ne združuje map.
 
@@ -287,3 +287,99 @@ Originali ostanejo nespremenjeni. Tabela povzema vse datoteke, detajl samo izbra
 Ciljno preverjeno na zgornjih dveh setih in ROI prta (370,390,180,140 v B):
 poravnava 152/171, vseh 6 izhodnih datotek ustvarjenih, meritve ustrezajo CSV.
 Celotna zbirka testov in strojni preizkusi za to skripto niso bili zagnani.
+
+
+## Strojni preizkus po ogrevanju in nadaljnja implementacija (1. 11. 2026)
+
+Pregledana analiza `data/analysis/comparison_20261101_153538_679891/`:
+photo `series_20261101_153428_563146_photo` in video
+`series_20261101_153242_232050_video_frame`, po 10 posnetkov. Uporabnikov izpis
+potrjuje ogrevanje 2.05 s, video serijo 9.66 s in obnovitev Wi-Fi pri obeh načinih.
+JPEG low: mediana 723750 B / 2.047 s; video PNG 503243.5 B, branje predpomnilnika
+0 s (ni zakasnitev prenosa/ekspozicije). Poravnava 159/176 skladnih značilnic.
+Vizualno pregledana all_images.jpg in detail.png: JPEG ohranja več teksture sadja
+in prta. Začetnega sivega pasu ni videti, vendar imajo tudi poznejše video sličice
+blokovne/pikaste artefakte na prtu. Ogrevanje ne zagotavlja pravilne slike;
+natančnega vzroka artefaktov iz slik ne moremo določiti. To ni test rekonstrukcije.
+
+Nova implementacija: `capture_series` interpretira interval_seconds kot najmanjši
+razmik začetkov zahtev, brez dodatnega premora po počasnem prenosu in brez
+nadomeščanja zamud. CSV shema ostane enaka; čas serije je v CaptureResult tudi za
+photo. `stop_event` omogoča ustavitev med zahtevami, trenutno fotografijo dokonča.
+`capture.BackgroundCapture` je ponovno uporabna, eksplicitno zagnana delovna nit:
+start/context, done, stop, wait. Konstruktor je brez stranskih učinkov; napake
+se prenesejo v wait/izhod, izhod počaka na delovno nit pred cleanupom drona/Wi-Fi.
+Primer automate_capture jo uporablja za oba načina. Privzeto je zapis inline; dodatni write_mode background prekriva zapis
+z naslednjim zajemom. Foto zahteve ostanejo serijske. Ne kliči drugih
+metod istega gonilnika sočasno. Native vodenje med fotografiranjem še ni razvito;
+obstoječa prepoved mešanja protokolov ostaja.
+
+Preverjanje nove implementacije: 13 ciljnih simuliranih pytest testov v
+`tests/test_background_capture.py` in `tests/test_capture_series.py` prestane.
+Preverjeni razmiki ob hitrem/počasnem prenosu, neblokirajoči začetek, ustavitev po
+aktivnem prenosu, ohranitev datoteke in prenos napake. Brez povezovanja ali letenja.
+Uporabnik je nato potrdil uspešen zajem v ozadju na dronu:
+`series_20261101_153955_665350_photo`, 10 slik, izpis časa serije 24.12 s,
+Wi-Fi obnovljen. Primerjava CSV s prejšnjo foto serijo 153428:
+mediana razmika zahtev 3.045 -> 2.360 s; mediana trajanja JPEG 2.047 -> 2.3515 s;
+mediana bajtov 723750 -> 890426. Čas od prve zahteve do ocenjenega zaključka
+zadnje 29.798 -> 24.127 s (približno 19 % krajše). Novi JPEG so večji in počasnejši,
+zato to ni nadzorovana primerjava prenosa; CSV pa potrjuje odstranitev dodatne
+sekunde premora. Uspešna serija ne potrjuje še strojnega obnašanja ob Ctrl+C ali
+napaki prenosa, niti sočasnega vodenja. Naslednji korak: razvoj native vodenja in
+laboratorijski preizkus ostrine med počasnim gibanjem; brez avtomatskega vzleta doma.
+
+
+## Merjenje hitrosti JPEG (1. 11. 2026)
+
+`examples/test_speed/photo_speed.py` je en sam zagonski program, reusable logika
+v `capture/speed.py:run_photo_speed_test`. En native protokol in Wi-Fi kontekst,
+brez letenja ali SDK ukazov. Privzeto randomizirana matrika low/high × interval
+0/1 s × write_mode inline/background × 2 ponovitvi × 3 merjene fotografije;
+ogrevalna fotografija pred vsakim blokom pomeni skupaj 64 JPEG. Konstante v
+primeru, uporabnikove nastavitve se ne prepišejo. Rezultati data/speed_tests/:
+meritve CSV sproti, načrt, bloki in povzetek JSON, recommended.yaml po kakovostih.
+Priporočilo uporablja mediano časa/sliko po blokih z vključenim zapisom/dekodiranjem;
+razpon blokov pokaže nihanje, ni dokaz statistično pomembne razlike ali ostrine.
+Wi-Fi pogoje primerja uporabnik z novo postavitvijo in ponovitvijo celotne matrike.
+
+Photo ima dodatna privzeto opcijska merilna polja. PhotoBackend pasivno opazuje
+recv_file_data: čas prvega/zadnjega fragmenta, število podatkovnih fragmentov in
+ponovljene identifikatorje file/chunk/fragment. Originalno sestavljanje/ACK ostane
+nedotaknjeno. Ni meritve celotne izgube paketov ali časa ekspozicije. Adapter
+beleži tudi čas pregleda JPEG. Test shranjuje izvorne bajte, polno dekodira JPEG
+in beleži povprečje kvantizacijskih tabel; nastavitev kakovosti ni potrjena z ACK.
+
+capture.write_mode (privzeto inline, dodan v config.yaml brez spremembe drugih
+vrednosti) je podprt v capture_series/automate_capture. background uporablja eno
+zapisovalno nit, eno čakajoče zapisovanje in prekrivanje z naslednjo foto zahtevo.
+Ne poveča števila sočasnih foto zahtev. Cleanup počaka na zapise in posreduje
+napake. Hitrost diska je write/close brez fsync, vključuje lahko OS predpomnilnik.
+
+29 ciljnih pytest testov + 14 podtestov prestane (speed, config, capture_series,
+tello_photo, photo_connection). Vsi simulirani, brez Wi-Fi/drona. Timeout test
+potrjuje zapis predhodne čakajoče meritve in ustavitev brez ponovitve. Strojni
+merilni preizkus in uporabnost novih priporočil še nista preverjena. Pri napaki
+matrike ni priporočila; delni CSV/slike/končani bloki ostanejo.
+
+
+## Prvi strojni speed test: delni rezultat (1. 11. 2026)
+
+`data/speed_tests/photo_20261101_154927_924434`: 8/16 celih blokov, v devetem
+1 uspesna merjena fotografija in nato timeout; skupaj 25 merjenih JPEG v CSV.
+Test je pravilno ustavil nove zahteve in obnovil Ropic; priporocila ni ustvaril.
+Low: mediana zahteva 1.9455 s, prvi podatek 1.047 s, podatkovni prenos 0.891 s,
+642722.5 B, 0 podvojenih fragmentov (razpon 0-60). High: 2.906 s, prvi podatek
+1.141 s, podatkovni prenos 1.750 s, 1273292 B, mediana 6 duplikatov (0-52).
+Low/high kvantizacija dosledno 14.421875/4.9140625: nastavitev je imela ucinek.
+Disk write/close mediana 0 s, max 0.016 s; nicla je pod locljivostjo uporabljenega
+casovnika/OS, ne dokaz brezplacnega zapisa. Low inline bloka pri intervalu 0/1 s:
+1.969/1.974 s na sliko. Interval pod trajanjem prenosa ne omejuje hitrosti.
+Background ni pokazal jasnega prihranka; low background ima pocasni osamelec.
+High ima en prenos 5.641 s. Tezave se pojavljajo tudi pri inline; timeout v
+background sam po sebi ne dokazuje vzroka. Razlog timeouta ostaja neznan; aktivni
+neuspesni prenos nima shranjenih diagnostik in delna matrika ne doloci zmagovalca.
+Prakticna zacasna izbira: JPEG low, write_mode inline, interval 1 s (ali 0 za
+najhitrejse zaporedne zahteve; tukaj ni pomembne razlike). Uporabniske konfiguracije
+nismo samodejno spremenili. Za naslednjo izboljsavo najprej shraniti diagnostiko
+neuspesnega prenosa, ne zmanjsevati timeouta ali slepo ponavljati zahteve.

@@ -6,6 +6,7 @@ Use on the ground, with other Tello clients closed. No takeoff command is sent.
 from dataclasses import dataclass
 from io import BytesIO
 import math
+import struct
 from threading import Event, Lock, current_thread
 import time
 
@@ -18,6 +19,11 @@ class Photo:
     width: int
     height: int
     transfer_seconds: float
+    first_data_seconds: float | None = None
+    data_transfer_seconds: float | None = None
+    validation_seconds: float = 0.0
+    data_packets: int | None = None
+    duplicate_packets: int | None = None
 
 
 def create_photo_backend(local_port=9000):
@@ -31,9 +37,39 @@ def create_photo_backend(local_port=9000):
         """
 
         def __init__(self):
+            self.photo_metrics = None
+            self._metrics_lock = Lock()
             self._receiver_started = Event()
             self._receiver_thread = None
             super().__init__(port=local_port)
+
+        def begin_photo_metrics(self):
+            with self._metrics_lock:
+                self.photo_metrics = {"started": time.monotonic(), "first": None,
+                                      "last": None, "packets": 0, "duplicates": 0,
+                                      "seen": set()}
+
+        def get_photo_metrics(self):
+            with self._metrics_lock:
+                return dict(self.photo_metrics or {})
+
+        def recv_file_data(self, data, recv_time=None):
+            # Observe only; original fragment assembly and ACKs are unchanged.
+            if len(data) >= 12:
+                filenum, chunk, fragment, size = struct.unpack("<HLLH", data[:12])
+                if len(data) >= 12 + size and filenum in self.file_recv:
+                    now = time.monotonic()
+                    with self._metrics_lock:
+                        metrics = self.photo_metrics
+                        if metrics is not None:
+                            key = (filenum, chunk, fragment)
+                            metrics["packets"] += 1
+                            metrics["duplicates"] += int(key in metrics["seen"])
+                            metrics["seen"].add(key)
+                            if metrics["first"] is None:
+                                metrics["first"] = now
+                            metrics["last"] = now
+            return super().recv_file_data(data, recv_time)
 
         def _Tello__recv_thread(self):
             self._receiver_thread = current_thread()
@@ -146,6 +182,8 @@ class _PhotoDriver:
             self._received.clear()
             self._jpeg = None
             self._pending = True
+            if hasattr(type(self._backend), "begin_photo_metrics"):
+                self._backend.begin_photo_metrics()
             started = time.monotonic()
             if self._backend.take_picture() is False:
                 raise RuntimeError("Ukaza za fotografiranje ni bilo mogoče poslati.")
@@ -153,12 +191,20 @@ class _PhotoDriver:
                 raise TimeoutError("Fotografija ni prispela v celoti; ponovno zaženi primer.")
             elapsed = time.monotonic() - started
             jpeg = self._jpeg
+            validation_started = time.monotonic()
             with Image.open(BytesIO(jpeg)) as image:
                 if image.format != "JPEG":
                     raise ValueError("Prejeta datoteka ni JPEG fotografija.")
                 width, height = image.size
                 image.verify()
-            return Photo(jpeg, width, height, elapsed)
+            validation_seconds = time.monotonic() - validation_started
+            metrics = (self._backend.get_photo_metrics()
+                       if hasattr(type(self._backend), "get_photo_metrics") else {})
+            first, last = metrics.get("first"), metrics.get("last")
+            return Photo(jpeg, width, height, elapsed,
+                         max(0.0, first - started) if first is not None else None,
+                         last - first if first is not None and last is not None else None,
+                         validation_seconds, metrics.get("packets"), metrics.get("duplicates"))
         except BaseException:
             # Late file callbacks must not be mistaken for the next photograph.
             self._failed = True

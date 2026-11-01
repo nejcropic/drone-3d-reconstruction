@@ -257,3 +257,78 @@ spreminja. Ne potrebuje drona, Wi-Fi preklopa ali zunanjega API. Lahko odpre map
 z rezultati v Raziskovalcu. Če poravnava ni zanesljiva, izpiše opozorilo in ohrani
 pregledne slike; ne ustvari lažne ocene kakovosti. Dejanske ugotovitve obeh prvih
 primerjav so v PROJECT_CONTEXT.md.
+
+
+### Zajem v ozadju in razmik zahtev
+
+`capture.interval_seconds` pomeni najmanjši razmik med začetkoma zahtev,
+ne dodatnega premora po prenosu. Če JPEG potrebuje 2 s, interval 1 s ne doda
+čakanja; naslednja zahteva sledi po shranitvi prejšnje slike in CSV. Zamud ne
+nadomeščamo s sunki zahtev. Nastavitve v config.yaml ostanejo nespremenjene.
+Čas `series_capture_duration_seconds` je na voljo za oba načina, video ogrevanje
+pa je izključeno. Čas posameznega JPEG še vedno vključuje ukaz, pripravo in prenos.
+
+`automate_capture.py` uporablja `BackgroundCapture`. Za ponovno uporabo:
+
+```python
+from drone_capture.capture import BackgroundCapture
+
+# Znotraj Wi-Fi in TelloDriver konteksta:
+with BackgroundCapture(drone, session_dir, mode="photo", photo_quality="low",
+                       count=10, interval_seconds=1.0) as capture:
+    # Tu lahko glavna nit opravlja drugo delo brez klicev na isti gonilnik.
+    results = capture.wait()
+```
+
+Konstruktor ne zažene ničesar; vstop v kontekst zažene delovno nit.
+`done` označuje zaključek, `wait()` vrne rezultate ali sproži napako delovne niti,
+`stop()` zahteva ustavitev med zahtevami. Izhod vedno počaka na trenutno zahtevo
+(z njeno časovno omejitvijo), preden se zapreta gonilnik in Wi-Fi. Že shranjene
+slike ostanejo. Privzeti `capture.write_mode: inline` zapisuje serijsko. `background` prekriva
+zapis prejšnje slike z naslednjim zajemom z eno zapisovalno nitjo in omejeno vrsto.
+Oba načina počakata na zapis in preneseta napake; foto zahteve ostanejo serijske.
+To še ne omogoča letenja s fotografiranjem: SDK/native protokolov ne mešamo,
+sočasno vodenje v native protokolu in odziv na napako zajema še zahtevata razvoj.
+
+Ročni preizkus: ob `capture.mode: photo` zaženi
+`uv run examples/capturing/automate_capture.py`. Preveri 10 JPEG-jev in CSV,
+razmike `requested_at`, čas serije in obnovitev Wi-Fi. Pred menjavo protokola
+znova vklopi dron. Novo vedenje je preverjeno samo s simuliranimi testi.
+
+
+### Merilna matrika hitrosti originalnih fotografij
+
+```powershell
+uv run examples/test_speed/photo_speed.py
+```
+
+En native foto protokol, brez vzleta/status SDK/video. Zapri druge programe;
+po SDK seji najprej znova vklopi dron. Standardni načrt v skripti:
+JPEG low/high × interval 0/1 s × zapis inline/background × dve ponovitvi,
+vsak blok tri merjene in eno ogrevalno fotografijo (64 skupaj, nekaj minut).
+Naključni vrstni red ima ponovljivo seme. Položaj, osvetlitev in prizor ohrani
+nespremenjene, zagotovi hlajenje. Za manjši test spremeni konstante na vrhu.
+Wi-Fi razmer program ne spreminja: za primerjavo razdalje/motenj ponovi celotno
+matriko z drugo postavitvijo in oznako CONDITION. Slike lahko vsebujejo zaseben
+prizor, zato vsi rezultati ostanejo lokalno v data/speed_tests/.
+
+Rezultati: measurements.csv (vsaka končana fotografija), blocks.json (končani
+bloki), plan.json, summary.json, originalni JPEG in recommended.yaml. Najboljša
+kombinacija pomeni najnižjo mediano sekund/sliko čez ponovljene bloke, skupaj z
+zapisom in preverjanjem dekodiranja. Priporočilo je ločeno za vsako JPEG kakovost;
+za obstoječi low prekopiraj vsebino njegovega odseka drone/capture v config.yaml,
+obdrži druge nastavitve. Program konfiguracije ne spreminja. Če se razponi blokov
+prekrivajo ali so razlike majhne, rezultat obravnavaj kot nedoločen in povečaj
+število ponovitev. Kakovost preveri vizualno; dekodiranje ne meri ostrine.
+
+first_data_seconds meri od zahteve do prvega veljavnega fragmenta datoteke,
+data_transfer_seconds pa razmik med prvim in zadnjim prejetim fragmentom.
+To ni ločena meritev ekspozicije ali čistega kodiranja. data_packets in
+duplicate_packets štejeta prejete fragmente/ponovitve; ne merita vseh izgubljenih
+radijskih paketov. Opazovanje ne spreminja ACK, časov ponavljanja ali UDP protokola.
+write_seconds meri zapis/zapiranje brez fsync (lahko vključuje OS predpomnilnik),
+validation_seconds pa obstoječi pregled JPEG v gonilniku. Test dodatno polno
+dekodira shranjene datoteke in beleži srednjo JPEG kvantizacijo kot pomoč pri
+preverjanju uporabe kakovosti. Timeout prekine celoten test brez samodejne nove
+foto zahteve; delni rezultati ostanejo, Wi-Fi se obnovi. Priporočilo nastane šele
+po uspešno zaključeni matriki. Simulirani testi niso strojna potrditev hitrosti.
