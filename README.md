@@ -482,3 +482,58 @@ sam ne nastavlja root loggerja ali handlerjev. JSON diagnostični posnetki se
 še naprej shranjujejo v rezultatih; konzola izpiše povzetek, podrobnosti pa so
 na voljo na DEBUG. `input()`/questionary pozivi in Rich tabele ostajajo
 interaktivni izpisi.
+
+## OptiTrack / Motive (pasivni sprejem)
+
+`OptiTrackDriver` prejema rigid-body podatke prek Janove NaturalPoint NatNet
+Python vzorčne implementacije, izolirane v `src/drone_capture/hardware/_vendor/`
+z ohranjenimi licenčnimi glavami. Uvoz in konstrukcija ne odpirata omrežja.
+Primeri ne ustvarjajo `TelloDriver`, ne spreminjajo Wi-Fi in ne pošiljajo ukazov
+Tellu.
+
+V Motive omogoči NatNet streaming. Nastavitve so v korenskem `config.yaml` pod
+`optitrack`: `server_address` je naslov računalnika z Motive, `client_address`
+lokalni vmesnik sprejemnega računalnika, `use_multicast` izbere način, `command_port`
+je NatNet command port, `data_port` se uporablja za multicast bind, `multicast_address`
+pa mora ustrezati skupini v Motive. V izvornem unicast odjemalcu se data socket
+veže na ephemeral port, zato `data_port` tam ni uporabljen. Zgodovinske vrednosti
+`127.0.0.1`, unicast in rigid-body ID `1` veljajo samo za prej uporabljeno
+postavitev, kjer sta Motive in Python tekla na istem računalniku. Pri dveh
+računalnikih loopback ni naslov strežnika: uporabi dejanski IP Motive in ustrezen
+lokalni IP odjemalca. Preveri tudi firewall za UDP in Motiveovo nastavitev
+streaminga; podatkovnega načina ne spreminjaj na slepo.
+
+Najprej preveri trenutno meritev:
+
+```powershell
+uv run --locked python examples/optitrack/check_optitrack.py
+```
+
+Za 30-sekundni zapis v novo mapo `data/optitrack/session_*/`:
+
+```powershell
+uv run --locked python examples/optitrack/record_optitrack.py
+```
+
+CSV zapiše vsak prejeti ciljni rigid-body okvir, vključno z neveljavnimi oziroma
+manjkajočimi vzorci; flush po vsaki vrstici ohrani delni rezultat ob prekinitvi.
+`session.json` hrani omrežne nastavitve in razpoložljive različice strežnika.
+API loči `no_data`, `tracking_invalid`, `stale` in `valid`; stale starost temelji
+na lokalnem monotonic času prejema. NatNetov `timestamp` je virski čas okvirja,
+ne čas ekspozicije fotografije.
+
+Položaj je ohranjen v Motive metrih in izvornih oseh (zgodovinsko Y navpično,
+vodoravno X/Z); kvaternion ostane `(qx,qy,qz,qw)`. Ni preslikave v Tello koordinate.
+`tracking_valid` sledi bitu 0 rigid-body parametra v NatNet 2.6+ parserju; invalid
+okvir ne podeduje zadnje veljavne poze. Sledeni markerji določajo pozo togega
+telesa, ne optičnega središča kamere; intrinzične/extrinzične kalibracije in
+časovne poravnave z ekspozicijo še ni.
+
+Pred laboratorijskim zajemom: najprej zaženi `check_optitrack.py` z mirujočim
+vidnim rigid bodyjem; zabeleži rezultat. Nato ročno premakni telo samo po X,
+potem Y, potem Z, pri vsakem preveri predznak in merilo; zasukaj ga in preveri,
+da se kvaternion spreminja brez preslikave. Zakrij markerje ali telo odstrani iz
+kamer, preveri `tracking_invalid`/`stale`, nato obnovi sledenje. Na koncu zaženi
+`record_optitrack.py` in primerjaj CSV, frame številke, časovne oznake ter invalid
+vrstice z Motive prikazom. Vsi pytest testi so simulirani; strojna potrditev pred
+laboratorijem ni bila izvedena.

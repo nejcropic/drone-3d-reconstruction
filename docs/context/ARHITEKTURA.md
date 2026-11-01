@@ -14,6 +14,9 @@ za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 - `analysis/`: statistika in SIFT/RANSAC poravnava, strukturirani rezultati.
 - `ui/`: questionary, Rich, izbira ROI in prikaz rezultatov.
 - `examples/drone`, `examples/capturing`, `examples/test_speed`: zagonski primeri.
+- `hardware/optitrack.py:OptiTrackDriver`: ločen pasivni NatNet sprejemnik; nima
+  Tello odvisnosti ali regulatorja. Podrobni izvor, koordinate, callback in
+  odprti laboratorijski pregledi so v [Pregledu izhodišča](../PREGLED_IZHODISCA.md).
 - `logging_config.py`: eksplicitna nastavitev standardnega logging ob zagonu primera;
   uvoz knjižnice ne nastavlja root loggerja. Interaktivni pozivi niso log sporočila.
 

@@ -1,6 +1,7 @@
 """Shared YAML configuration for the example scripts."""
 
 from pathlib import Path
+import ipaddress
 import math
 
 import yaml
@@ -79,4 +80,60 @@ def load_wifi_config(path: Path) -> dict:
         raise ValueError("wifi.timeout_seconds mora biti pozitivno končno število.")
     return {**settings, "timeout_seconds": timeout,
             "drone_host": config.get("drone", {}).get("host", "192.168.10.1")}
+
+
+def load_optitrack_config(path: Path) -> dict:
+    """Load only the address, transport, rigid-body, and freshness options supported by NatNetClient."""
+    settings = _read_config(path).get("optitrack")
+    if not isinstance(settings, dict):
+        raise ValueError("config.yaml mora vsebovati slovar 'optitrack'.")
+
+    def ipv4(name, default):
+        value = settings.get(name, default)
+        if not isinstance(value, str):
+            raise ValueError(f"optitrack.{name} mora biti IPv4 naslov.")
+        try:
+            parsed = ipaddress.ip_address(value)
+        except ValueError as exc:
+            raise ValueError(f"optitrack.{name} mora biti veljaven IPv4 naslov.") from exc
+        if parsed.version != 4:
+            raise ValueError(f"optitrack.{name} mora biti IPv4 naslov.")
+        return str(parsed)
+
+    def port(name, default):
+        value = settings.get(name, default)
+        if type(value) is not int or not 1 <= value <= 65535:
+            raise ValueError(f"optitrack.{name} mora biti celo število 1..65535.")
+        return value
+
+    def positive(name, default):
+        value = settings.get(name, default)
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"optitrack.{name} mora biti pozitivno končno število.")
+        return float(value)
+
+    use_multicast = settings.get("use_multicast", False)
+    rigid_body_id = settings.get("rigid_body_id", 1)
+    if type(use_multicast) is not bool:
+        raise ValueError("optitrack.use_multicast mora biti true ali false.")
+    if type(rigid_body_id) is not int or not 0 <= rigid_body_id <= 0xFFFFFFFF:
+        raise ValueError("optitrack.rigid_body_id mora biti celo število 0..4294967295.")
+    command_port = port("command_port", 1510)
+    data_port = port("data_port", 1511)
+    if command_port == data_port:
+        raise ValueError("optitrack.command_port in data_port morata biti različna.")
+    multicast = ipv4("multicast_address", "239.255.42.99")
+    if not ipaddress.ip_address(multicast).is_multicast:
+        raise ValueError("optitrack.multicast_address mora biti multicast IPv4 naslov.")
+    return {
+        "server_address": ipv4("server_address", "127.0.0.1"),
+        "client_address": ipv4("client_address", "127.0.0.1"),
+        "command_port": command_port,
+        "data_port": data_port,
+        "multicast_address": multicast,
+        "use_multicast": use_multicast,
+        "rigid_body_id": rigid_body_id,
+        "connect_timeout_seconds": positive("connect_timeout_seconds", 5.0),
+        "stale_after_seconds": positive("stale_after_seconds", 0.1),
+    }
 

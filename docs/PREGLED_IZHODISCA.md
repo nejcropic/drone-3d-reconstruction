@@ -15,6 +15,61 @@ horizontalna ravnina je XZ. Preverjena stara postavitev je loopback
 `127.0.0.1`/unicast. Priloženi Motive XML je profil prejšnje postavitve, ne dokaz
 trenutne kalibracije laboratorija.
 
+## Pasivni NatNet sprejemnik v projektu
+
+Izvor za modularizacijo je Janov `_old/KODA/tello_pose_test.py` in
+`pose_acceptance_test.py`, ki uporabljata NaturalPointov vzorčni
+`NatNetClient.py` ter `MoCapData.py`/`DataDescriptions.py`. Odjemalec pod
+`src/drone_capture/hardware/_vendor/natnet/` je zasebna izolirana kopija teh treh
+datotek z ohranjenimi Apache-2.0 glavami; `_old/` je nespremenjen. Vzorec ni
+nameščena Python knjižnica z določeno semantično različico: koda NAT_CONNECT
+pošlje z različico 4.1, nato iz odgovora prebere zmožnosti strežnika in izbere
+bitstream. V zgodovinskih dnevnikih sta bila strežnik Motive 2.3.7 ter NatNet
+4.1/3.1; laboratorijsko je treba ponovno preveriti dejansko različico.
+
+Janov dejanski rigid-body callback je štiri argumente:
+`(rigid_body_id, position, rotation, tracking_valid)`. Parser razčleni položaj
+kot tri little-endian float vrednosti in kvaternion kot štiri float vrednosti
+`(qx,qy,qz,qw)`, brez pretvorbe. Motiveov `Y` je navpična os, `X/Z` sta
+vodoravni osi. Položaj je v metrih. Pri NatNet 2.6+ parser `tracking_valid`
+prebere iz bita 0 parametra rigid-body; pri starejšem bitstreamu ga ta vzorec
+privzeto pusti false. `new_frame_listener` poda slovar z `frame_number` in
+`timestamp`; frame timestamp je virski čas Motive/NatNet, ne čas ekspozicije
+slike. Lokalna starost se meri z `time.monotonic()` ob callbacku. Mid-exposure
+polje, ki je na voljo v nekaterih novejših bitstreamih, ta adapter namenoma ne
+razlaga kot poravnano ekspozicijo zajete slike.
+
+Javni `OptiTrackDriver` v `hardware/optitrack.py` je pasiven in ne uvaža
+TelloDriverja. Konstrukcija ne odpira socketov; povezava se začne z `connect()`
+ali `with`. Stanje poze loči `no_data`, `tracking_invalid`, `stale` in `valid`.
+Neveljaven okvir ali okvir brez izbranega RB ne prepiše skrito zadnje veljavne
+poze: dejanski vzorec in razlog ostaneta vidna. Podvojeni frame-i se izpustijo,
+ponastavitev številke ali virskega časa ustvari novo generacijo toka. CSV se
+flush-a po vsakem okvirju, zato Ctrl+C ohrani že zapisane vrstice.
+
+Zgodovinska nastavitev `_old/HANDOFF/01_HANDOFF_REGULATOR_DRONE.md` je bila
+Motive na istem računalniku, `127.0.0.1`, unicast in RB ID 1 (`TELLO_RB`). To
+ni privzeta predpostavka za ločen računalnik. V konfiguraciji določi dejanski
+IP strežnika Motive in IP lokalnega vmesnika Python računalnika. NatNet sample
+uporablja command UDP port 1510. Data port 1511 se veže pri multicast; njegov
+unicast način v izvorni kodi veže ephemeral port. Multicast skupina je
+`239.255.42.99`. Motive streaming mode, firewall, lokalni IP, RB ID in multicast
+group morajo ustrezati izbrani postavitvi.
+
+Priloženi profil `_old/MOTIVE_OPTITRACK/Maska_zadnja_2026-08-24.motive` ima
+`Streaming=true`, `StreamRigidBodies=true`, `UpAxis=1`, `LocalInterface=16777343`
+(loopback IPv4, shranjen kot celoštevilska vrednost) in
+`BroadcastInsteadOfMulticast=false`. To je zgodovinski profil, ne dokaz trenutnih
+nastavitev ali aktivnega prenosa; način se razlikuje od zgodovinsko opisanega
+unicast preizkusa. `UpAxis=1` tukaj namenoma ne interpretiramo brez preverjanja
+v Motive UI.
+
+Simulirani testi pokrijejo parser/callback, statusne primere, reset/duplikate,
+cleanup in ohranitev CSV vrstic. Do prvega laboratorijskega priklopa ni potrjeno,
+da se nastavitev, RB ID, osi, enote, kakovost veljavnosti ali frekvenca ujemajo
+s trenutno postavitvijo. Rigid-body poza ni poza optičnega središča kamere;
+transformacije v Tello ali kamero ne izvajamo.
+
 Regulator teče pri 20 Hz. Hitrost oceni iz razlik položaja in jo nizkoprepustno
 filtrira (XZ 0,20 s; Y 0,10 s). Uporablja PD za XZ, PD za Y z asimetrično
 preslikavo navzgor/navzdol 170/200 in yaw PD s predkrmiljenjem kotne hitrosti.
@@ -43,8 +98,10 @@ CSV leta vsebuje 386 kontrolnih ciklov in referenčne ter izmerjene veličine.
 
 Poza markerjev ni kalibrirana poza optičnega središča kamere. Čas branja zadnjega
 video framea ni dokazana ekspozicijska časovna oznaka. Za zdaj naj COLMAP oceni
-lege kamer iz slik. NatNet shutdown ima znano tekmo med zapiranjem vtičnice in
-keep-alive nitjo; oznake različice 2.9.0 v kodi 2.9.1 so tehnični dolg.
+lege kamer iz slik. Stari NatNet sample ima znano tekmo med zapiranjem vtičnice
+in keep-alive nitjo; zasebni fork pred cleanupom ustavi in združi niti z omejenim
+receive timeoutom. To je preverjeno samo v simulaciji. Oznake različice 2.9.0 v
+kodi 2.9.1 so ločen tehnični dolg.
 
 ## Ponovno preverjeni rezultati
 
