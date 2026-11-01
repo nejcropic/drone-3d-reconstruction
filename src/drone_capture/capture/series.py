@@ -64,7 +64,8 @@ def _wait_for_video_ready(reader, *, warmup_seconds, readiness_timeout_seconds):
 def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low", count=10,
                    interval_seconds=1.0, timeout_seconds=FRAME_TIMEOUT_SECONDS,
                    warmup_seconds=2.0, readiness_timeout_seconds=20.0,
-                   stop_event: Event | None = None, write_mode="inline") -> list[CaptureResult]:
+                   stop_event: Event | None = None, write_mode="inline",
+                   post_transfer_delay_seconds=0.0) -> list[CaptureResult]:
     """Capture one configured mode; save JPEG bytes unchanged or source RGB as PNG.
 
     ``drone`` is an unopened public ``TelloDriver``. Photo uses its native
@@ -81,6 +82,7 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
     validate_photo_quality(photo_quality)
     validate_capture_count(count)
     validate_capture_interval(interval_seconds)
+    validate_capture_interval(post_transfer_delay_seconds)
     validate_capture_timeout(timeout_seconds)
     if mode == "video_frame":
         validate_video_readiness(warmup_seconds, readiness_timeout_seconds)
@@ -104,11 +106,15 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
             drone.set_photo_quality(photo_quality)
         series_capture_started = time.monotonic()
         previous_request_started = None
+        previous_photo_completed = None
         for index in range(count):
             if stop_event is not None and stop_event.is_set():
                 break
             if previous_request_started is not None:
-                remaining = previous_request_started + interval_seconds - time.monotonic()
+                deadline = previous_request_started + interval_seconds
+                if mode == "photo":
+                    deadline = max(deadline, previous_photo_completed + post_transfer_delay_seconds)
+                remaining = deadline - time.monotonic()
                 if remaining > 0:
                     if stop_event is not None:
                         if stop_event.wait(remaining):
@@ -122,6 +128,7 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
             started = time.monotonic()
             if mode == "photo":
                 photo = drone.take_photo(timeout=timeout_seconds)
+                previous_photo_completed = time.monotonic()
                 payload = photo.jpeg
                 width, height = photo.width, photo.height
                 duration = photo.transfer_seconds

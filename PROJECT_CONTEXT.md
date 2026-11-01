@@ -377,9 +377,164 @@ casovnika/OS, ne dokaz brezplacnega zapisa. Low inline bloka pri intervalu 0/1 s
 1.969/1.974 s na sliko. Interval pod trajanjem prenosa ne omejuje hitrosti.
 Background ni pokazal jasnega prihranka; low background ima pocasni osamelec.
 High ima en prenos 5.641 s. Tezave se pojavljajo tudi pri inline; timeout v
-background sam po sebi ne dokazuje vzroka. Razlog timeouta ostaja neznan; aktivni
-neuspesni prenos nima shranjenih diagnostik in delna matrika ne doloci zmagovalca.
-Prakticna zacasna izbira: JPEG low, write_mode inline, interval 1 s (ali 0 za
+background sam po sebi ne dokazuje vzroka. Razlog timeouta ostaja neznan;
+structured `TimeoutError` z diagnostiko zdaj shrani `failure.json` pred cleanupom.
+Prakticna zacasna izbira ostaja JPEG low, write_mode inline, interval 1 s (ali 0 za
 najhitrejse zaporedne zahteve; tukaj ni pomembne razlike). Uporabniske konfiguracije
-nismo samodejno spremenili. Za naslednjo izboljsavo najprej shraniti diagnostiko
-neuspesnega prenosa, ne zmanjsevati timeouta ali slepo ponavljati zahteve.
+nismo samodejno spremenili. Ne spreminjaj timeouta ali ne ponavljaj zahteve na slepo.
+
+## Native JPEG diagnostika in preizkus zanesljivosti (1. 11. 2026)
+
+`PhotoConnectionTimeout` in `PhotoCaptureTimeout` razsirita `TimeoutError` in nosita
+strukturiran slovar `diagnostics`. Razredi locijo native connection timeout, zahtevo
+brez podatkov, file-size obvestilo brez fragmentov in zacet prenos brez dokoncanja.
+Na zahtevo se shranijo request ID, host/kakovost/timeout/protokol, dejansko trajanje,
+FILE_SIZE obvestilo in velikost, cas prvega/zadnjega fragmenta, odmik zadnjega pred
+timeoutom, stevilo/podvojitve fragmentov in bajti, ki jih je sprejel TelloPyjev bitmap.
+Manjkajoci fragmenti/bajti ostanejo null: observer nima zanesljivega seznama lukenj.
+ACK, sestavljanje, ponavljanje in timeouti protokola se niso spremenili. Native timeout
+onemogoci naslednji zajem v isti gonilniski seji; ne ponavljamo zahteve.
+
+Timeout diagnostika zdaj pasivno belezi tudi odhodni native foto ukaz in sequence ID,
+pakete, ki prispejo med zahtevo, pakete, ki jih TelloPyjev parser sprejme, FLIGHT_MSG
+telemetrijo, zadnje case prometa/telemetrije, stanje sprejemne niti, ujete izjeme in
+TelloPyjeva EVENT_CONNECTED/EVENT_DISCONNECTED dogodka. Hooki delegirajo originalni
+paket natanko enkrat in ne spreminjajo odzivov/ACK. Dohodni paket se z odhodnim ukazom
+poveze le, ce se ujemata command/sequence ID; to je samo opažen paket, status uspeha
+foto ukaza je neznan. TelloPy ne preverja neodvisno izvora UDP vrstnika, zato polje
+veljaven paket pomeni le, da ga je njegov parser sprejel. Izpis poroca simptome, ne
+sklepa vzroka. Ce TelloPy ne izpostavi zanesljivega podatka, ostane vrednost null.
+
+`photo_speed.py` ob timeoutu shrani `failure.json` pred izhodom iz runnerja, vkljucno
+s kontekstom bloka ter ohrani prej uspesne CSV vrstice/slike. Ob connection timeoutu
+diagnostiko zapise zagonski primer po cleanupu; exception jo je sestavil pred cleanupom.
+`examples/test_speed/photo_reliability.py` uporablja reusable
+`capture.reliability.run_photo_reliability_test`: ena native seja, samo low, inline,
+15 fotografij privzeto, 1 s med zacetki zahtev, sprotni CSV/JPEG in prva napaka
+v `failure.json` + `summary.json`. Ne uporablja SDK statusa/videa, ne leti in ne retry-a.
+
+Simulirani ciljni testi: `uv run --locked pytest -p no:cacheprovider -q
+tests/test_photo_timeout_diagnostics.py tests/test_photo_reliability.py
+tests/test_photo_speed.py tests/test_tello_photo.py tests/test_photo_connection.py
+tests/test_driver.py` (33 tests, 4 subtests). Strojni zanesljivostni test po
+spremembi ni bil izveden. Po ponovnem vklopu drona ga uporabnik lahko izvede z ukazom
+`uv run --locked python examples/test_speed/photo_reliability.py`; timeout ostaja
+nepojasnjen, cilj je pridobiti diagnozo in preveriti ponovljivost.
+
+Novejse strojne meritve uporabnika (pred razsirjeno pasivno diagnostiko): ena
+photo_reliability seja je uspela 15/15, naslednja 9/15 in timeout na 10. zahtevi po
+30 s; `failure.json` je kazal `photo_request_without_data`, brez FILE_SIZE obvestila
+ali fragmentov. Vzrok ni znan. Nove opazovalne meritve so se preverile samo
+simulirano, brez drona, Wi-Fi ali aktivnih diagnostičnih ukazov.
+
+
+## Preizkus premora po prenosu (1. 11. 2026)
+
+Strojna seja photo_reliability_20261101_161825_919808: 3/15 uspehov, zahteva 4
+brez objave/fragmentov. Med 30 s je bilo 297 telemetrijskih paketov, sprejemna
+nit živa, brez potrditve foto ukaza. To izključuje popolno odsotnost prometa med
+timeoutom, ne dokazuje izgube ukaza ali razloga foto napake.
+
+Dodana nastavitev capture.post_transfer_delay_seconds, privzeto 0.0 (brez spremembe
+uporabnikovega dosedanjega tempa); podprta v config loaderju, capture_series in
+primeru automate_capture. Za photo naslednji začetek >= max(prejšnji začetek +
+interval, vrnitev prejšnjega take_photo + premor); stop_event prekine čakanje.
+Video ostane brez tega premora. V reliability CSV/summary/failure context je
+premor zabeležen, CSV beleži tudi razmik začetkov.
+
+`examples/test_speed/photo_cooldown.py` kliče reusable run_photo_cooldown_test:
+ena native seja, JPEG low inline, po 15 slik za 0.5/0.25/0 s, ob prvi napaki konec
+brez reconnect/retry. Shrani vsako podsejo in skupni cooldown_summary.json.
+Začne z večjim premorom, da se najprej preveri konzervativnejša možnost; vrstni
+red in starost iste seje sta omejitvi primerjave. Uspešen blok ni dokaz odprave
+napake. Config se s testom ne prepiše. Hipoteza potrebe po premoru še ni potrjena.
+22 ciljnih simuliranih testov + 10 podtestov prestane: cooldown, reliability,
+series, config. Brez strojne povezave; naslednji korak je uporabnikov photo_cooldown.
+
+
+## Strojni cooldown rezultati in popravek diagnostike (1. 11. 2026)
+
+Seji photo_cooldown_20261101_162211_253748 in 162421_065735: obe 15/15 pri 0.5 s;
+pri 0.25 s prva 8 uspesnih pred zahtevo 24, druga 4/15 pred timeoutom. Blok 0 s
+ni bil izveden. 0.5 s je kandidat, ne dokazana odprava: vedno je bil prvi blok.
+Prvi neuspeh je vkljucil izgubo prometa/odklop (le 2 telemetrijska paketa v zacetku,
+zadnji pri 0.141 s), drugi je imel se zivo telemetrijo. Vzrok ni nujno enak.
+Prvi failure.json je ostal odrezan pri objektu stanja: json.dump ni znal
+serializirati TelloPy State in nadaljnji poskus branja je prikril prvotno napako.
+Izvorne poskodovane datoteke nismo spreminjali. Popravek: state je niz,
+write_failure_report najprej serializira v pomnilniku z varnim prikazom neznanih
+objektov in sele nato odpre failure.json. Izpis odklopa uporablja pravilni kljuc
+connection_events_during_request (z zdruzljivostjo starega). 2 ciljna pytest testa
+prestala; brez drona. Za naslednji strojni preizkus priporocen izoliran daljsi
+low/inline blok s premorom 0.5 s; uporabniski config za zdaj ni samodejno spremenjen.
+
+
+## Pregled zaključnih potrditev in popravek opazovanja (1. 11. 2026)
+
+Pregled lokalne TelloPy recv_file_data: po sestavljeni datoteki pošlje 0x0063
+flag=1, nato 0x0064 z file ID/size, šele nato EVENT_FILE_RECEIVED in odstrani
+file_recv. Očitno manjkajočega zaključnega paketa v zaporedju ni; UDP send_result
+ne dokazuje dostave. ACK ne ponavljamo ali spreminjamo. Pasivni send hook zdaj
+shrani zadnja dva zaključna paketa; naslednji failure.json vsebuje
+previous_file_completion (vrsta, file number, size/chunk, čas, send_result).
+
+Najdena napaka diagnostike: korelacija foto odgovora je bila pogojena z
+result=True iz originalnega parserja. Parser 0x0030 ne obravnava in lahko vrne
+False tudi ob ujemajočem se paketu. Korelacija zdaj opazuje header/sequence tudi
+ob False, ohrani izvorni rezultat parserja, zabeleži parser_accepted in payload_hex.
+To ni validacija CRC/peer ali razlaga uspešnosti ukaza; status ostaja neznan.
+Tudi odsotnost odgovora v starih zapisih zato ni dokončen dokaz odsotnosti paketa.
+
+Zadnja strojna seja photo_cooldown_20261101_163026_933833: 15/15 pri 0.5 s,
+15/15 pri 0.25 s, 6/15 pri 0 s. Zahteva 37 brez foto podatkov, telemetrija je
+prihajala do +16.891 s, odklop pri +18.891 s, timeout pri +30 s. Odklop je sledil
+začetku foto napake in sam ne pojasni začetne odsotnosti datoteke.
+
+Adapter zdaj uporablja perf_counter_ns: monotonic_ns na Windows/Python 3.11
+ni zagotavljal dovolj fine ločljivosti (5 ms test je meril 0 s). 13 ciljnih testov
+timeout_diagnostics/photo_connection prestane, tudi parser=False in nespremenjeno
+posredovanje zaključnih paketov. Brez drona. photo_cooldown.py pripravljen na en
+izoliran blok DELAYS=(0.5,), COUNT=30; izpis načrta dinamičen. Uporabnikov config
+ni spremenjen. Naslednji korak ponovni vklop drona in ta en sam test; timeout še
+ni odpravljen, poln interni buffer ni dokazan.
+
+
+## Spletni pregled in strojni neuspeh kljub 0.5 s (1. 11. 2026)
+
+photo_cooldown_20261101_170404_214452/block_01_delay_0.5: 11/30, neuspesna
+zahteva 12. Obe zakljucni potrditvi prejsnjega JPEG sta bili poslani (file 0,
+561485 B); naslednja zahteva ima ujemajoc odgovor 0x0030 seq9597, payload 00 pri
++0.451542 s, brez objave/fragmentov, telemetrija 272 paketov do +29.916 s,
+brez odklopa. Premor 0.5 s ni odprava. Ujemanje podpira prejem foto ukaza na
+oddaljeni strani, status 00 pa brez potrjene semantike ne pomeni nujno uspeha.
+
+Pregledani spletni viri:
+- https://tellopilots.com/threads/python-not-working-with-tello.6853/
+  Tema o SDK vzletu/pristanku in primer UDP tekstovnih ukazov; ni resitev native
+  JPEG. Beseda websockets v odgovoru ni skladna s prikazano SOCK_DGRAM kodo.
+  Povezava cozmobotics/tellTello in podobne teme niso dokaz za nas timeout.
+- https://pkg.go.dev/github.com/SMerrony/tello#Tello.TakePicture
+  Avtor native knjiznice izrecno opozarja na obcasno neizvedeno foto zahtevo in
+  zamrznitev videa med fotografiranjem. Ni opisana potrjena odprava.
+- https://github.com/Kragrathea/TelloLib/blob/master/TelloLib/Tello.cs
+  sendAckFilePiece(1,..) + sendAckFileDone(size) v receive handlerju ustrezata
+  nasi vrsti final ACK/file-complete. ACK file-size pa uporablja drugacen paket
+  kot TelloPy (0x50/payload00 namesto echo); to je razlika, ne dokaz napake.
+- https://tellopilots.com/threads/tello-whats-possible.88/page-12
+  Prvotni reverse engineering pojasni kratko FILE_SIZE payload00 poleg normalne
+  objave datoteke: pogosto opozorilo payload too small samo zase ni nova napaka.
+- https://www.mathworks.com/help/matlab/supportpkg/ryze-tello-shuts-down-when-idle.html
+  Primarni ponudnik podpore opisuje toplotni izklop pri mirovanju na tleh zaradi
+  odsotnosti pretoka zraka; relevantno za nase dolge zemeljske preizkuse.
+- https://tellopilots.com/threads/system-overheating-on-landing.2747/
+  Uporabniki pri razvoju na tleh uporabljajo zunanji ventilator; anekdotalno,
+  ne dokaz vzroka nase napake. Brez predlogov za razstavljanje ali zagon motorjev.
+- https://github.com/hanyazou/TelloPy/issues/95
+  Razprava o SDK/native konfliktu; ostajamo pri eni vrsti protokola na sejo.
+
+Naslednji smiselni kontrolni preizkus: ohlajen dron, zunanji ventilator z dostopom
+zraka do spodnje strani, isti 30-photo low/inline/0.5s test. Hlajenje je hipoteza,
+ker zadnja napaka ni povzrocila izklopa; ne trdimo da je to resitev. Ce se ponovi,
+primerjati serijske fotografije v uradni aplikaciji v loceni svezi seji in po
+moznosti zabeležiti omrezni promet za primerjavo zakljucnega handshakea. Brez
+samodejnega firmware update, menjave knjiznice ali novih ponovitev ukazov.

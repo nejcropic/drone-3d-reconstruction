@@ -12,6 +12,8 @@ import time
 
 from PIL import Image
 
+from ._photo_errors import PhotoCaptureTimeout, PhotoConnectionTimeout
+
 
 @dataclass(frozen=True)
 class Photo:
@@ -24,10 +26,40 @@ class Photo:
     validation_seconds: float = 0.0
     data_packets: int | None = None
     duplicate_packets: int | None = None
+    request_id: str | None = None
+
+
+def _observe_file_size_packet(metrics, data, command_id):
+    if len(data) < 7 or struct.unpack("<H", data[5:7])[0] != command_id:
+        return
+    payload = data[9:-2] if len(data) >= 11 else b""
+    metrics["file_notification_received"] = True
+    metrics["file_size_notifications"] += 1
+    if len(payload) >= 7:
+        size, filenum = struct.unpack("<xLH", payload[:7])
+        metrics["announcements"].append({"file_number": filenum, "announced_size_bytes": size})
+
+
+def _record_fragment_metrics(metrics, filenum, chunk, fragment, size, now_ns):
+    key = (filenum, chunk, fragment)
+    metrics["packets"] += 1
+    metrics["duplicates"] += int(key in metrics["seen"])
+    metrics["seen"].add(key)
+    if metrics["first_ns"] is None:
+        metrics["first_ns"] = now_ns
+    metrics["last_ns"] = now_ns
+    accepted_key = (filenum, chunk, fragment % 8)
+    if accepted_key in metrics["accepted_fragments"]:
+        metrics["duplicate_fragments"] += 1
+    else:
+        metrics["accepted_fragments"].add(accepted_key)
+        metrics["unique_received_bytes"] += size
 
 
 def create_photo_backend(local_port=9000):
     import tellopy
+    from tellopy._internal.tello import TELLO_CMD_FILE_SIZE, TAKE_PICTURE_COMMAND
+    from tellopy._internal.protocol import TELLO_CMD_FILE_DATA, TELLO_CMD_FILE_COMPLETE
 
     class PhotoBackend(tellopy.Tello):
         """Photo-only lifecycle adapter for pinned TelloPy 0.7.0.
@@ -41,34 +73,141 @@ def create_photo_backend(local_port=9000):
             self._metrics_lock = Lock()
             self._receiver_started = Event()
             self._receiver_thread = None
+            self._receiver_exception = None
+            self._connection_events = []
+            self._last_file_completion = []
             super().__init__(port=local_port)
 
-        def begin_photo_metrics(self):
+        def begin_photo_metrics(self, request_id, started_ns, settings):
             with self._metrics_lock:
-                self.photo_metrics = {"started": time.monotonic(), "first": None,
-                                      "last": None, "packets": 0, "duplicates": 0,
-                                      "seen": set()}
+                self.photo_metrics = {
+                    "request_id": request_id, "started_ns": started_ns, "settings": dict(settings),
+                    "file_notification_received": False, "file_size_notifications": 0,
+                    "announcements": [], "first_ns": None, "last_ns": None,
+                    "packets": 0, "duplicates": 0, "duplicate_fragments": 0, "seen": set(),
+                    "accepted_fragments": set(), "unique_received_bytes": 0,
+                    "outgoing_photo_command": None, "photo_command_response": None,
+                    "previous_file_completion": list(self._last_file_completion),
+                    "received_packets": 0, "valid_drone_packets": 0,
+                    "last_packet_ns": None, "telemetry_packets": 0,
+                    "last_telemetry_ns": None, "connection_events": list(self._connection_events),
+                    "receiver_thread_started": self._receiver_started.is_set(),
+                    "receiver_thread_alive": None, "receiver_exception": self._receiver_exception,
+                }
+
+        def record_connection_event(self, event_name, **kwargs):
+            event = {"event": event_name, "time_ns": time.perf_counter_ns(),
+                     "state": str(self.state) if getattr(self, "state", None) is not None else None}
+            with self._metrics_lock:
+                self._connection_events.append(event)
+                if self.photo_metrics is not None:
+                    self.photo_metrics["connection_events"].append(event)
 
         def get_photo_metrics(self):
             with self._metrics_lock:
-                return dict(self.photo_metrics or {})
+                metrics = self.photo_metrics or {}
+                result = {key: list(value) if isinstance(value, list) else value
+                        for key, value in metrics.items() if key not in ("seen", "accepted_fragments")}
+                thread = self._receiver_thread
+                result["receiver_thread_started"] = self._receiver_started.is_set()
+                result["receiver_thread_alive"] = thread.is_alive() if thread is not None else None
+                result["receiver_exception"] = self._receiver_exception
+                return result
+
+        def send_packet(self, pkt):
+            """Observe outgoing capture command while delegating the exact packet."""
+            try:
+                raw = bytes(pkt.get_buffer())
+                if len(raw) >= 9 and struct.unpack("<H", raw[5:7])[0] == TAKE_PICTURE_COMMAND:
+                    with self._metrics_lock:
+                        if self.photo_metrics is not None:
+                            self.photo_metrics["outgoing_photo_command"] = {
+                                "time_ns": time.perf_counter_ns(), "command_id": TAKE_PICTURE_COMMAND,
+                                "sequence_id": struct.unpack("<H", raw[7:9])[0],
+                                "send_result": None,
+                            }
+            except Exception:
+                # Diagnostics must not interfere with protocol transmission.
+                pass
+            result = super().send_packet(pkt)
+            try:
+                raw = bytes(pkt.get_buffer())
+                cmd = struct.unpack("<H", raw[5:7])[0] if len(raw) >= 11 else None
+                payload = raw[9:-2]
+                completion = None
+                if cmd == TELLO_CMD_FILE_DATA and len(payload) == 7 and payload[0] == 1:
+                    flag, filenum, chunk = struct.unpack("<BHL", payload)
+                    completion = {"kind": "final_data_ack", "file_number": filenum, "chunk": chunk}
+                elif cmd == TELLO_CMD_FILE_COMPLETE and len(payload) == 6:
+                    filenum, size = struct.unpack("<HL", payload)
+                    completion = {"kind": "file_complete", "file_number": filenum, "size_bytes": size}
+                if completion is not None:
+                    completion.update(time_ns=time.perf_counter_ns(), send_result=result)
+                    with self._metrics_lock:
+                        if completion["kind"] == "final_data_ack":
+                            self._last_file_completion = []
+                        self._last_file_completion = (self._last_file_completion + [completion])[-2:]
+            except Exception:
+                pass  # Passive diagnostics never change transmission behavior.
+            with self._metrics_lock:
+                outgoing = (self.photo_metrics or {}).get("outgoing_photo_command")
+                if outgoing is not None and outgoing.get("send_result") is None:
+                    outgoing["send_result"] = result
+            return result
+
+        def _Tello__process_packet(self, data, recv_time):
+            # Observe packets, then delegate the original bytes exactly once.
+            now_ns = time.perf_counter_ns()
+            command_id = sequence_id = None
+            if len(data) >= 9 and data[0] == 0xCC:
+                command_id = struct.unpack("<H", data[5:7])[0]
+                sequence_id = struct.unpack("<H", data[7:9])[0]
+            with self._metrics_lock:
+                metrics = self.photo_metrics
+                if metrics is not None:
+                    metrics["received_packets"] += 1
+                    metrics["last_packet_ns"] = now_ns
+                    _observe_file_size_packet(metrics, data, TELLO_CMD_FILE_SIZE)
+            try:
+                result = super()._Tello__process_packet(data, recv_time)
+            except BaseException as exc:
+                self._receiver_exception = {"type": type(exc).__name__, "message": str(exc),
+                                            "time_ns": time.perf_counter_ns()}
+                raise
+            with self._metrics_lock:
+                metrics = self.photo_metrics
+                if metrics is not None and result is True:
+                    metrics["valid_drone_packets"] += 1
+                    if command_id is not None:
+                        from tellopy._internal.tello import FLIGHT_MSG
+                        if command_id == FLIGHT_MSG:
+                            metrics["telemetry_packets"] += 1
+                            metrics["last_telemetry_ns"] = now_ns
+                # TelloPy returns False for unhandled commands, including 0x0030.
+                # Correlation is an observation, not proof of a successful ACK.
+                if metrics is not None:
+                    outgoing = metrics.get("outgoing_photo_command")
+                    if (len(data) >= 11 and outgoing is not None
+                            and command_id == outgoing["command_id"]
+                            and sequence_id == outgoing["sequence_id"]):
+                        metrics["photo_command_response"] = {
+                            "time_ns": now_ns, "command_id": command_id,
+                            "sequence_id": sequence_id, "correlated": True,
+                            "parser_accepted": result is True, "payload_hex": bytes(data[9:-2]).hex(),
+                            "status": "unknown_protocol_semantics",
+                        }
+            return result
 
         def recv_file_data(self, data, recv_time=None):
             # Observe only; original fragment assembly and ACKs are unchanged.
             if len(data) >= 12:
                 filenum, chunk, fragment, size = struct.unpack("<HLLH", data[:12])
                 if len(data) >= 12 + size and filenum in self.file_recv:
-                    now = time.monotonic()
+                    now_ns = time.perf_counter_ns()
                     with self._metrics_lock:
                         metrics = self.photo_metrics
                         if metrics is not None:
-                            key = (filenum, chunk, fragment)
-                            metrics["packets"] += 1
-                            metrics["duplicates"] += int(key in metrics["seen"])
-                            metrics["seen"].add(key)
-                            if metrics["first"] is None:
-                                metrics["first"] = now
-                            metrics["last"] = now
+                            _record_fragment_metrics(metrics, filenum, chunk, fragment, size, now_ns)
             return super().recv_file_data(data, recv_time)
 
         def _Tello__recv_thread(self):
@@ -76,6 +215,10 @@ def create_photo_backend(local_port=9000):
             self._receiver_started.set()
             try:
                 super()._Tello__recv_thread()
+            except BaseException as exc:
+                self._receiver_exception = {"type": type(exc).__name__, "message": str(exc),
+                                            "time_ns": time.perf_counter_ns()}
+                raise
             finally:
                 self.sock.close()
 
@@ -115,6 +258,7 @@ class _PhotoDriver:
         self._failed = False
         self._jpeg = None
         self._last_sent_quality = None
+        self._request_sequence = 0
 
     def _on_file(self, event, sender, data, **kwargs):
         # TelloPy's event dispatcher is shared across instances.
@@ -130,17 +274,38 @@ class _PhotoDriver:
         try:
             self._backend.tello_addr = (self.host, 8889)
             self._backend.subscribe(self._backend.EVENT_FILE_RECEIVED, self._on_file)
+            for event_name in ("EVENT_CONNECTED", "EVENT_DISCONNECTED"):
+                event = getattr(self._backend, event_name, None)
+                if event is not None:
+                    label = event_name.removeprefix("EVENT_").lower()
+                    self._backend.subscribe(
+                        event, lambda label=label, **kwargs:
+                        self._backend.record_connection_event(label, **kwargs))
             print(f"TelloPy: native povezava na {self.host}:8889 (lokalni UDP 9000), čakam do 10 s ...", flush=True)
-            self._backend.connect()
+            connection_started_ns = time.perf_counter_ns()
             try:
+                self._backend.connect()
                 self._backend.wait_for_connection(10.0)
             except Exception as exc:
                 if not isinstance(exc, TimeoutError) and getattr(exc, "msg", None) != "timeout":
                     raise
-                raise TimeoutError(
+                elapsed = (time.perf_counter_ns() - connection_started_ns) / 1_000_000_000
+                raise PhotoConnectionTimeout(
                     "Native povezava TelloPy ni bila potrjena v 10 s (pred zajemom fotografije). "
-                    "Če SDK status deluje, preveri UDP 9000 za trenutni Python, zapri druge "
-                    "Tello odjemalce in izklopi/vklopi dron pred ponovnim poskusom."
+                    "Preveri UDP 9000, druge Tello odjemalce in ponovni zagon drona.",
+                    {
+                        "failure_kind": "native_connection_timeout", "phase": "connection",
+                        "request_id": None,
+                        "settings": {"host": self.host, "photo_quality": self.photo_quality,
+                                     "timeout_seconds": 10.0, "local_port": 9000},
+                        "elapsed_seconds": elapsed, "file_notification_received": None,
+                        "waited_seconds": elapsed,
+                        "file_size_notifications": None, "announced_file_size_bytes": None,
+                        "first_fragment_seconds": None, "last_fragment_seconds": None,
+                        "last_fragment_before_timeout_seconds": None, "total_fragments": None,
+                        "duplicate_fragments": None, "unique_received_bytes": None,
+                        "missing_fragments": None, "missing_bytes": None,
+                    },
                 ) from exc
             self.set_photo_quality(self.photo_quality)
             self._failed = False
@@ -173,38 +338,47 @@ class _PhotoDriver:
 
     def take_photo(self, timeout=30.0) -> Photo:
         if not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError("Timeout mora biti pozitivno končno število.")
+            raise ValueError("Timeout mora biti pozitivno koncno stevilo.")
         if self._backend is None or self._failed:
             raise RuntimeError("Najprej odpri novo povezavo za fotografije.")
         if not self._lock.acquire(blocking=False):
-            raise RuntimeError("Prejšnja fotografija se še prenaša.")
+            raise RuntimeError("Prejsnja fotografija se se prenasa.")
         try:
             self._received.clear()
             self._jpeg = None
             self._pending = True
+            self._request_sequence += 1
+            request_id = f"native-photo-{self._request_sequence:04d}"
+            started_ns = time.perf_counter_ns()
+            settings = {"host": self.host, "photo_quality": self.photo_quality,
+                        "remote_port": 8889, "local_port": 9000,
+                        "timeout_seconds": timeout, "protocol": "native"}
             if hasattr(type(self._backend), "begin_photo_metrics"):
-                self._backend.begin_photo_metrics()
-            started = time.monotonic()
+                self._backend.begin_photo_metrics(request_id, started_ns, settings)
             if self._backend.take_picture() is False:
-                raise RuntimeError("Ukaza za fotografiranje ni bilo mogoče poslati.")
-            if not self._received.wait(timeout):
-                raise TimeoutError("Fotografija ni prispela v celoti; ponovno zaženi primer.")
-            elapsed = time.monotonic() - started
+                raise RuntimeError("Ukaza za fotografiranje ni bilo mogoce poslati.")
+            wait_started_ns = time.perf_counter_ns()
+            received = self._received.wait(timeout)
+            waited_seconds = (time.perf_counter_ns() - wait_started_ns) / 1_000_000_000
+            if not received:
+                elapsed = (time.perf_counter_ns() - started_ns) / 1_000_000_000
+                raise self._transfer_timeout(request_id, settings, started_ns, elapsed, waited_seconds)
+            elapsed = (time.perf_counter_ns() - started_ns) / 1_000_000_000
             jpeg = self._jpeg
-            validation_started = time.monotonic()
+            validation_started_ns = time.perf_counter_ns()
             with Image.open(BytesIO(jpeg)) as image:
                 if image.format != "JPEG":
                     raise ValueError("Prejeta datoteka ni JPEG fotografija.")
                 width, height = image.size
                 image.verify()
-            validation_seconds = time.monotonic() - validation_started
+            validation_seconds = (time.perf_counter_ns() - validation_started_ns) / 1_000_000_000
             metrics = (self._backend.get_photo_metrics()
                        if hasattr(type(self._backend), "get_photo_metrics") else {})
-            first, last = metrics.get("first"), metrics.get("last")
+            first, last = metrics.get("first_ns"), metrics.get("last_ns")
             return Photo(jpeg, width, height, elapsed,
-                         max(0.0, first - started) if first is not None else None,
-                         last - first if first is not None and last is not None else None,
-                         validation_seconds, metrics.get("packets"), metrics.get("duplicates"))
+                         max(0.0, (first - started_ns) / 1_000_000_000) if first is not None else None,
+                         (last - first) / 1_000_000_000 if first is not None and last is not None else None,
+                         validation_seconds, metrics.get("packets"), metrics.get("duplicates"), request_id)
         except BaseException:
             # Late file callbacks must not be mistaken for the next photograph.
             self._failed = True
@@ -212,6 +386,99 @@ class _PhotoDriver:
         finally:
             self._pending = False
             self._lock.release()
+
+    def _transfer_timeout(self, request_id, settings, started_ns, elapsed_seconds, waited_seconds):
+        metrics = {}
+        if hasattr(type(self._backend), "get_photo_metrics"):
+            metrics = self._backend.get_photo_metrics() or {}
+        first_ns, last_ns = metrics.get("first_ns"), metrics.get("last_ns")
+        announcements = metrics.get("announcements", [])
+        sizes = {item["announced_size_bytes"] for item in announcements
+                 if item.get("announced_size_bytes") is not None}
+        announced_size = next(iter(sizes)) if len(sizes) == 1 else None
+        total = metrics.get("packets")
+        notification = metrics.get("file_notification_received")
+        if total is not None and total > 0:
+            failure_kind = "photo_transfer_incomplete"
+            message = "JPEG prenos se je zacel, vendar se datoteka do timeouta ni dokoncala."
+        elif notification is True:
+            failure_kind = "file_announced_without_fragments"
+            message = "Tello je objavil datoteko, vendar podatkovni fragmenti niso prispeli."
+        elif notification is False:
+            failure_kind = "photo_request_without_data"
+            message = "Po zahtevi za fotografijo ni prispela objava datoteke ali podatkovni fragment."
+        else:
+            failure_kind = "photo_request_without_data_state_unknown"
+            message = "Zahteva je potekla brez podatkov; stanje objave datoteke ni znano."
+        outgoing = metrics.get("outgoing_photo_command")
+        response = metrics.get("photo_command_response")
+        last_packet_ns = metrics.get("last_packet_ns")
+        last_telemetry_ns = metrics.get("last_telemetry_ns")
+        receiver_alive = metrics.get("receiver_thread_alive")
+        connection_events = [item for item in metrics.get("connection_events") or []
+                             if item.get("time_ns") is not None and item["time_ns"] >= started_ns]
+        connection_events = [{**item, "seconds_from_request_start":
+                              (item["time_ns"] - started_ns) / 1_000_000_000}
+                             for item in connection_events]
+        observations = []
+        if metrics.get("telemetry_packets", 0):
+            observations.append("telemetry_received_during_request")
+        if metrics.get("valid_drone_packets") == 0:
+            observations.append("no_valid_drone_packets_during_request")
+        if receiver_alive is False:
+            observations.append("receiver_thread_stopped")
+        elif receiver_alive is None:
+            observations.append("receiver_thread_liveness_unknown")
+        if metrics.get("receiver_exception"):
+            observations.append("receiver_thread_exception_observed")
+        if outgoing and response is None:
+            observations.append("photo_command_confirmation_not_observed_or_correlatable")
+        if any(item.get("event") == "disconnected" for item in connection_events or []):
+            observations.append("disconnect_event_observed")
+        diagnostics = {
+            "failure_kind": failure_kind, "phase": "photo_transfer", "request_id": request_id,
+            "settings": settings, "elapsed_seconds": elapsed_seconds,
+            "waited_seconds": waited_seconds,
+            "file_notification_received": notification,
+            "file_size_notifications": metrics.get("file_size_notifications"),
+            "announced_file_size_bytes": announced_size, "announcements": announcements,
+            "first_fragment_seconds": ((first_ns - started_ns) / 1_000_000_000
+                                       if first_ns is not None else None),
+            "last_fragment_seconds": ((last_ns - started_ns) / 1_000_000_000
+                                      if last_ns is not None else None),
+            "last_fragment_before_timeout_seconds": (
+                max(0.0, elapsed_seconds - (last_ns - started_ns) / 1_000_000_000)
+                if last_ns is not None else None),
+            "total_fragments": total,
+            "duplicate_fragments": metrics.get("duplicate_fragments", metrics.get("duplicates")),
+            "unique_received_bytes": metrics.get("unique_received_bytes"),
+            "missing_fragments": None, "missing_bytes": None,
+            "missing_data_reason": "TelloPy ne izpostavi zanesljivega seznama manjkajocih bajtnih obmocij.",
+            "previous_file_completion": metrics.get("previous_file_completion"),
+            "outgoing_photo_command": ({**outgoing,
+                "seconds_from_request_start": (outgoing["time_ns"] - started_ns) / 1_000_000_000}
+                if outgoing else None),
+            "photo_command_response": ({**response,
+                "seconds_from_request_start": (response["time_ns"] - started_ns) / 1_000_000_000}
+                if response else None),
+            "photo_command_confirmation": (
+                "correlated_packet_observed_status_unknown" if response
+                else "not_observed_or_not_correlatable"),
+            "received_network_packets": metrics.get("received_packets"),
+            "valid_drone_packets": metrics.get("valid_drone_packets"),
+            "packet_validity_meaning": "TelloPy parser accepted packet; UDP peer identity is not independently verified.",
+            "last_packet_seconds": ((last_packet_ns - started_ns) / 1_000_000_000
+                                     if last_packet_ns is not None else None),
+            "telemetry_packets": metrics.get("telemetry_packets"),
+            "last_telemetry_seconds": ((last_telemetry_ns - started_ns) / 1_000_000_000
+                                        if last_telemetry_ns is not None else None),
+            "receiver_thread_started": metrics.get("receiver_thread_started"),
+            "receiver_thread_alive_at_timeout": receiver_alive,
+            "receiver_exception": metrics.get("receiver_exception"),
+            "connection_events_during_request": connection_events,
+            "observations": observations,
+        }
+        return PhotoCaptureTimeout(message, diagnostics)
 
     def close(self):
         backend = self._backend

@@ -7,6 +7,9 @@ from rich.console import Console
 from rich.table import Table
 
 from drone_capture.capture.speed import run_photo_speed_test
+from drone_capture.capture.reliability import (ensure_empty_output_dir,
+                                               format_timeout_observations,
+                                               write_failure_report)
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
@@ -16,15 +19,19 @@ CONFIG = ROOT / "config.yaml"
 # 8 combinations x 2 repeats x (3 measured + 1 warmup) = 64 photos.
 # Keep the scene/light/position unchanged. A later run can use a new CONDITION.
 QUALITIES = ("low", "high")
-INTERVALS = (0.0, 1.0)
+INTERVALS = (0.5,)
 WRITE_MODES = ("inline", "background")
 REPEATS = 2
-COUNT = 3
+COUNT = 30
 CONDITION = "stejna_pozicija"
+RUN_OUTPUT_DIR = None
 
 
 def main():
+    global RUN_OUTPUT_DIR
     output = ROOT / "data" / "speed_tests" / f"photo_{datetime.now():%Y%m%d_%H%M%S_%f}"
+    RUN_OUTPUT_DIR = output
+    ensure_empty_output_dir(output)
     console = Console()
     console.print("Native JPEG test na tleh, brez vzleta ali premikanja. Zapri druge Tello programe.")
     console.print("Pred začetkom znova vklopi Tello, če je zadnja seja uporabljala SDK/video.")
@@ -63,5 +70,11 @@ if __name__ == "__main__":
     except (KeyboardInterrupt, EOFError):
         print("Test prekinjen; obstoječe datoteke ostanejo. Pred novo sejo znova vklopi Tello.")
     except Exception as exc:
-        print(f"Test ustavljen: {exc}. Delne meritve ostanejo; po timeoutu znova vklopi Tello.")
+        failure = write_failure_report(RUN_OUTPUT_DIR, exc, context={
+            "test": "photo_speed", "phase": "connection_or_matrix",
+            "partial_measurements_csv": (RUN_OUTPUT_DIR / "measurements.csv").is_file(),
+        })
+        print(f"Test ustavljen [{failure['failure_kind']}]: {exc}. Delne meritve ostanejo.")
+        for observation in format_timeout_observations(failure):
+            print(f"Opažanje: {observation}")
         raise SystemExit(1)

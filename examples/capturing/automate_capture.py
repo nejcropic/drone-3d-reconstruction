@@ -29,6 +29,7 @@ def main():
                 photo_quality=drone_config["photo_quality"],
                 count=capture_config["count"],
                 write_mode=capture_config["write_mode"],
+                post_transfer_delay_seconds=capture_config["post_transfer_delay_seconds"],
                 interval_seconds=capture_config["interval_seconds"],
                 warmup_seconds=capture_config["warmup_seconds"],
                 readiness_timeout_seconds=capture_config["readiness_timeout_seconds"],

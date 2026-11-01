@@ -41,7 +41,7 @@ class ConfigTests(unittest.TestCase):
                              encoding="utf-8")
         self.assertEqual(load_capture_config(self.path),
                          {"mode": "video_frame", "count": 12, "interval_seconds": 0.5,
-                          "warmup_seconds": 2.0, "readiness_timeout_seconds": 20.0, "write_mode": "inline"})
+                          "warmup_seconds": 2.0, "readiness_timeout_seconds": 20.0, "write_mode": "inline", "post_transfer_delay_seconds": 0.0})
 
     def test_invalid_capture_settings_are_rejected(self):
         for capture in ("mode: other\n  count: 1\n  interval_seconds: 1",

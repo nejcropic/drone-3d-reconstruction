@@ -14,6 +14,8 @@ import time
 from PIL import Image
 import yaml
 
+from .reliability import ensure_empty_output_dir, write_failure_report
+
 
 def _save_checked(path, jpeg):
     started = time.monotonic()
@@ -49,7 +51,7 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
     validate_capture_timeout(timeout)
     if any(mode not in ("inline", "background") for mode in write_modes):
         raise ValueError("Neveljaven način zapisovanja.")
-    output_dir.mkdir(parents=True, exist_ok=False)
+    ensure_empty_output_dir(output_dir)
     combinations = list(product(qualities, intervals, write_modes))
     plan = [(repeat + 1, *combo) for repeat in range(repeats) for combo in combinations]
     random.Random(seed).shuffle(plan)
@@ -67,7 +69,16 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
         for block, (repeat, quality, interval, write_mode) in enumerate(plan, 1):
             print(f"[{block}/{len(plan)}] JPEG {quality}, interval {interval:g} s, zapis {write_mode}", flush=True)
             drone.set_photo_quality(quality)
-            warmup = drone.take_photo(timeout=timeout)
+            try:
+                warmup = drone.take_photo(timeout=timeout)
+            except BaseException as exc:
+                write_failure_report(output_dir, exc, context={
+                    "test": "photo_speed", "phase": "block_warmup", "block": block,
+                    "repeat": repeat, "quality": quality, "interval_seconds": interval,
+                    "write_mode": write_mode, "successful_requests": len(rows),
+                    "timeout_seconds": timeout,
+                })
+                raise
             _save_checked(output_dir / f"block_{block:02d}_warmup.jpg", warmup.jpeg)
             pending = None
             block_rows = []
@@ -90,10 +101,16 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
                     requested_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
                     try:
                         photo = drone.take_photo(timeout=timeout)
-                    except BaseException:
+                    except BaseException as exc:
                         if pending is not None:
                             finish(pending)
                             pending = None
+                        write_failure_report(output_dir, exc, context={
+                            "test": "photo_speed", "phase": "measured_photo", "block": block,
+                            "repeat": repeat, "quality": quality, "interval_seconds": interval,
+                            "write_mode": write_mode, "index": index + 1,
+                            "successful_requests": len(rows), "timeout_seconds": timeout,
+                        })
                         raise
                     filename = f"block_{block:02d}_{index + 1:03d}_{quality}.jpg"
                     row = dict(block=block, repeat=repeat, quality=quality, interval=interval,

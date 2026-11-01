@@ -8,6 +8,7 @@ capture:
   mode: photo # photo = originalni JPEG; video_frame = PNG iz videotoka
   count: 10
   interval_seconds: 1.0 # najmanjsi razmik zacetkov zahtev
+  post_transfer_delay_seconds: 0.5 # photo: premor po prejemu JPEG; trenutno brez premora
   write_mode: inline # inline ali background; primerjaj s photo_speed.py
   warmup_seconds: 2.0 # obvezno ogrevanje videotoka pred serijo
   readiness_timeout_seconds: 20.0 # najdaljse cakanje na pripravljen video

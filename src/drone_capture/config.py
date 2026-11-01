@@ -49,6 +49,8 @@ def load_capture_config(path: Path) -> dict:
     validate_capture_count(count)
     interval = capture.get("interval_seconds")
     validate_capture_interval(interval)
+    delay = capture.get("post_transfer_delay_seconds", 0.0)
+    validate_capture_interval(delay)
     write_mode = capture.get("write_mode", "inline")
     if write_mode not in ("inline", "background"):
         raise ValueError("capture.write_mode mora biti inline ali background.")
@@ -57,6 +59,7 @@ def load_capture_config(path: Path) -> dict:
     if mode == "video_frame":
         validate_video_readiness(warmup, readiness_timeout)
     return {"mode": mode, "count": count, "interval_seconds": interval, "write_mode": write_mode,
+            "post_transfer_delay_seconds": delay,
             "warmup_seconds": warmup, "readiness_timeout_seconds": readiness_timeout}
 
 

@@ -9,9 +9,11 @@ from contextlib import contextmanager
 from ..models import RC
 from ..validation import validate_duration
 from ._photo import Photo, _PhotoDriver
+from ._photo_errors import PhotoCaptureTimeout, PhotoConnectionTimeout
 from ._sdk import _SdkDriver
 
-__all__ = ["TelloDriver", "RC", "Photo", "validate_duration"]
+__all__ = ["TelloDriver", "RC", "Photo", "PhotoCaptureTimeout", "PhotoConnectionTimeout",
+           "validate_duration"]
 
 
 class TelloDriver:

@@ -329,6 +329,52 @@ radijskih paketov. Opazovanje ne spreminja ACK, časov ponavljanja ali UDP proto
 write_seconds meri zapis/zapiranje brez fsync (lahko vključuje OS predpomnilnik),
 validation_seconds pa obstoječi pregled JPEG v gonilniku. Test dodatno polno
 dekodira shranjene datoteke in beleži srednjo JPEG kvantizacijo kot pomoč pri
-preverjanju uporabe kakovosti. Timeout prekine celoten test brez samodejne nove
-foto zahteve; delni rezultati ostanejo, Wi-Fi se obnovi. Priporočilo nastane šele
-po uspešno zaključeni matriki. Simulirani testi niso strojna potrditev hitrosti.
+preverjanju uporabe kakovosti. Timeout prekine celoten test brez samodejne ponovitve;
+pred cleanupom zapiše `failure.json`, predhodne meritve ostanejo v CSV, Wi-Fi se obnovi.
+Priporočilo nastane le po uspešno zaključeni matriki. Simulirani testi niso strojna potrditev hitrosti.
+
+## Diagnostika native JPEG timeoutov
+
+`PhotoConnectionTimeout` in `PhotoCaptureTimeout` sta strukturirani izjemi ter ostajata združljivi z `TimeoutError`. Diagnostika loči `native_connection_timeout`, zahtevo brez podatkov, objavo datoteke brez fragmentov in delni prenos. Vsebuje ID zahteve, nastavitve, dejansko trajanje, objavljeno velikost, čase prvega/zadnjega fragmenta, odmik zadnjega fragmenta od timeouta, število/podvojitve fragmentov in sprejete bajte. Zabeleži tudi odhodni foto ukaz in sekvenco, morebiten dohodni paket z ujemajočima se ID-jema, ves prejeti promet, pakete, ki jih je TelloPy sprejel kot veljavne, telemetrijo, živost sprejemne niti, opažene izjeme ter dogodke povezave. Ujemajoči se paket ni dokaz uspešne fotografije: TelloPyjev generični native foto ukaz nima potrjenega uspešnostnega statusa. Veljavnost pomeni sprejem s TelloPyjevim parserjem; izvorni UDP naslov ni neodvisno preverjen. Manjkajoči fragmenti/bajti so `null`, ker TelloPy ne izpostavi zanesljivega seznama manjkajočih območij. Timeout ne sproži ponovitve; merilni programi zapišejo `failure.json` pred cleanupom gonilnika.
+
+Kratek preizkus zanesljivosti: po ponovnem vklopu Tella zaženi `uv run --locked python examples/test_speed/photo_reliability.py`. Privzeto izvede 15 zaporednih JPEG low zahtev z inline zapisom in najmanj 1 s med začetki. JPEG-i in uspešne vrstice CSV se sproti shranjujejo v novo `data/speed_tests/photo_reliability_<čas>/`; po prvi napaki nastaneta `failure.json` in `summary.json`, brez ponovitve zahteve. Izpis in JSON poročajo opažene simptome, ne ugibajo vzroka. Simulirani pytest testi ne pomenijo strojne potrditve. Diagnostika ne odpravlja timeouta; namen naslednjega strojnega preizkusa je zbrati dokaze.
+
+
+### Preizkus premora po fotografiji
+
+Po ponovnem vklopu drona zaženi:
+
+```powershell
+uv run --locked python examples/test_speed/photo_cooldown.py
+```
+
+V eni native seji naredi do 3 × 15 JPEG low, inline, s premori po prejemu
+fotografije 0.5, 0.25 in 0 s (najprej konzervativnejša možnost). Interval začetkov
+ostane najmanj 1 s. Ob prvi napaki ustavi celoten test brez ponovitev ali nove
+povezave. V data/speed_tests/photo_cooldown_*/ so podmape blokov s CSV, JPEG,
+summary.json in failure.json ob napaki; skupni cooldown_summary.json se posodobi
+po vsakem bloku. Ohrani isti prizor in zagotovi hlajenje. Bloki so v isti seji,
+zato vrstni red/starost seje lahko vplivata na rezultat; 15 uspehov ni zagotovilo.
+
+`capture.post_transfer_delay_seconds` (privzeto 0.0, nespremenjeno vedenje) določa
+najmanjši premor po vrnitvi take_photo. Naslednja zahteva počaka na poznejšo od
+omejitev: začetek prejšnje + interval ali konec prejšnje + post_transfer_delay.
+Zapisovanje lahko del tega časa že porabi; premora ne dodajamo še enkrat po zapisu.
+Nastavitev velja za photo v capture_series/automate_capture; video je ne uporablja.
+Test lastne vrednosti določa s konstanto DELAYS in ne spreminja config.yaml.
+Najmanjši uspešno preverjeni premor je le kandidat za nadaljnjo potrditev.
+
+
+### Pregled zaključnih potrditev (1. 11. 2026)
+
+TelloPy ob koncu JPEG pošlje final_data_ack (0x0063, flag 1) in file_complete
+(0x0064) pred EVENT_FILE_RECEIVED. To potrjuje vrstni red klicev, ne prejema na
+dronu. Diagnostika naslednje neuspešne zahteve vsebuje previous_file_completion
+z zadnjima poslanima zaključnima paketoma, številko datoteke in send_result.
+Matching odgovor na foto ukaz beležimo tudi, če ga TelloPy označi kot neobdelanega;
+parser_accepted in payload_hex sta izpisana, statusni pomen ostaja neznan.
+Časi adapterja uporabljajo perf_counter_ns za boljšo ločljivost na Windows/Python 3.11.
+
+photo_cooldown.py je trenutno nastavljen na samostojen blok 30 fotografij s
+premorom 0.5 s, da se ne ponavlja celotna matrika. Izpis načrta sledi konstantama
+DELAYS/COUNT. Za prvotno matriko nastavi DELAYS=(0.5, 0.25, 0.0), COUNT=15.
