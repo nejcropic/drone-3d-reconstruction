@@ -3,7 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from drone_capture.capture import capture_series
+from drone_capture.capture import BackgroundCapture
 from drone_capture.config import load_capture_config, load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
@@ -23,19 +23,22 @@ def main():
     print("Pri menjavi photo/video_frame zapri program, izklopi/vklopi Tello in nato zaženi drug način.")
     with drone_wifi(CONFIG_PATH):
         with TelloDriver(**drone_config) as drone:
-            results = capture_series(
+            with BackgroundCapture(
                 drone, session_dir,
                 mode=mode,
                 photo_quality=drone_config["photo_quality"],
                 count=capture_config["count"],
+                write_mode=capture_config["write_mode"],
                 interval_seconds=capture_config["interval_seconds"],
                 warmup_seconds=capture_config["warmup_seconds"],
                 readiness_timeout_seconds=capture_config["readiness_timeout_seconds"],
-            )
+            ) as capture:
+                results = capture.wait()
     print(f"Shranjeno {len(results)} posnetkov in capture_metadata.csv v {session_dir}")
-    if mode == "video_frame" and results:
-        print(f"Ogrevanje videotoka: {results[0].warmup_duration_seconds:.2f} s; "
-              f"zajem serije: {results[0].series_capture_duration_seconds:.2f} s.")
+    if results:
+        if mode == "video_frame":
+            print(f"Ogrevanje videotoka: {results[0].warmup_duration_seconds:.2f} s.")
+        print(f"Zajem serije: {results[0].series_capture_duration_seconds:.2f} s.")
 
 
 if __name__ == "__main__":

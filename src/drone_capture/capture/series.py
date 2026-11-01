@@ -1,9 +1,11 @@
 """Serial photo or video-frame capture with one protocol per session."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from threading import Event
 import time
 
 import numpy as np
@@ -61,13 +63,20 @@ def _wait_for_video_ready(reader, *, warmup_seconds, readiness_timeout_seconds):
 
 def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low", count=10,
                    interval_seconds=1.0, timeout_seconds=FRAME_TIMEOUT_SECONDS,
-                   warmup_seconds=2.0, readiness_timeout_seconds=20.0) -> list[CaptureResult]:
+                   warmup_seconds=2.0, readiness_timeout_seconds=20.0,
+                   stop_event: Event | None = None, write_mode="inline") -> list[CaptureResult]:
     """Capture one configured mode; save JPEG bytes unchanged or source RGB as PNG.
 
     ``drone`` is an unopened public ``TelloDriver``. Photo uses its native
     protocol; video_frame uses its SDK camera protocol. Switching modes requires
     a new process/session and a Tello power cycle.
+
+    interval_seconds is the minimum spacing between request starts, not an
+    extra delay after transfer. Slow requests never cause catch-up bursts.
+    stop_event stops between requests; an in-flight transfer finishes first.
     """
+    if write_mode not in ("inline", "background"):
+        raise ValueError("write_mode mora biti inline ali background.")
     validate_capture_mode(mode)
     validate_photo_quality(photo_quality)
     validate_capture_count(count)
@@ -84,16 +93,31 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
     series_capture_duration = None
     last_video_frame = None
     camera = drone.camera() if mode == "video_frame" else nullcontext(None)
-    with camera as reader:
+    pending_write = None
+    with camera as reader, ThreadPoolExecutor(max_workers=1) as writer:
         if mode == "video_frame":
             last_video_frame, warmup_duration = _wait_for_video_ready(
                 reader, warmup_seconds=warmup_seconds,
                 readiness_timeout_seconds=readiness_timeout_seconds,
             )
-            series_capture_started = time.monotonic()
         if mode == "photo" and drone.photo_quality != photo_quality:
             drone.set_photo_quality(photo_quality)
+        series_capture_started = time.monotonic()
+        previous_request_started = None
         for index in range(count):
+            if stop_event is not None and stop_event.is_set():
+                break
+            if previous_request_started is not None:
+                remaining = previous_request_started + interval_seconds - time.monotonic()
+                if remaining > 0:
+                    if stop_event is not None:
+                        if stop_event.wait(remaining):
+                            break
+                    else:
+                        time.sleep(remaining)
+            if stop_event is not None and stop_event.is_set():
+                break
+            previous_request_started = time.monotonic()
             requested_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
             started = time.monotonic()
             if mode == "photo":
@@ -114,26 +138,33 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
                 extension = "png"
 
             filename = f"{datetime.now():%Y%m%d_%H%M%S_%f}_{mode}_{index + 1:03d}.{extension}"
-            save_image_bytes(output_dir / filename, payload)
             requested_quality = photo_quality if mode == "photo" else "not_applicable"
             record = CaptureMetadata(
                 mode=mode, photo_quality=requested_quality, filename=filename,
                 width=width, height=height, byte_size=len(payload), requested_at=requested_at,
                 duration_seconds=duration, duration_basis=duration_basis,
             )
-            append_capture_metadata(metadata_path, record)
+            if pending_write is not None:
+                pending_write.result()
+            if write_mode == "background":
+                pending_write = writer.submit(_save_record, output_dir, metadata_path, payload, record)
+            else:
+                _save_record(output_dir, metadata_path, payload, record)
             results.append(CaptureResult(
                 mode=mode, requested_photo_quality=requested_quality,
                 filename=filename, requested_at=requested_at,
                 capture_duration_seconds=duration, duration_basis=duration_basis,
                 width=width, height=height, size_bytes=len(payload),
             ))
-            if interval_seconds and index + 1 < count:
-                time.sleep(interval_seconds)
-        if mode == "video_frame":
-            series_capture_duration = time.monotonic() - series_capture_started
-    if mode == "video_frame":
-        results = [replace(result, warmup_duration_seconds=warmup_duration,
-                           series_capture_duration_seconds=series_capture_duration)
-                   for result in results]
+        if pending_write is not None:
+            pending_write.result()
+        series_capture_duration = time.monotonic() - series_capture_started
+    results = [replace(result, warmup_duration_seconds=warmup_duration,
+                       series_capture_duration_seconds=series_capture_duration)
+               for result in results]
     return results
+
+
+def _save_record(output_dir, metadata_path, payload, record):
+    save_image_bytes(output_dir / record.filename, payload)
+    append_capture_metadata(metadata_path, record)
