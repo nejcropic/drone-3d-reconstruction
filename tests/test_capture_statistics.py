@@ -84,3 +84,30 @@ def test_image_indicators_accepts_pixels_without_terminal_or_gui():
     values = image_indicators(pixels)
     assert values.contrast > 0
     assert values.edge_response > 0
+
+
+def test_analysis_keeps_distinct_duration_bases_separate():
+    from drone_capture.analysis.statistics import summarize_capture_records
+    from drone_capture.storage.metadata import normalize_capture_row
+
+    image = np.zeros((12, 16, 3), dtype=np.uint8)
+    photo = normalize_capture_row({
+        "filename": "photo.jpg", "capture_mode": "photo", "width": "16", "height": "12",
+        "bytes": "400", "capture_duration_seconds": "1.2",
+        "duration_basis": "ukaz-do-prejema-JPEG",
+    })
+    frame = normalize_capture_row({
+        "filename": "frame.png", "capture_mode": "video_frame", "width": "16", "height": "12",
+        "bytes": "400", "capture_duration_seconds": "0",
+        "duration_basis": "zahteva-do-branja-slicice",
+    })
+
+    result = analyze_capture_session([(photo, image), (frame, image)])
+    assert [(item.mode, item.duration_basis, item.median_duration_seconds) for item in result] == [
+        ("photo", "ukaz-do-prejema-JPEG", 1.2),
+        ("video_frame", "zahteva-do-branja-slicice", 0.0),
+    ]
+    summaries = summarize_capture_records([photo, frame])
+    assert [item["duration_basis"] for item in summaries] == [
+        "ukaz-do-prejema-JPEG", "zahteva-do-branja-slicice",
+    ]

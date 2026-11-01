@@ -33,12 +33,12 @@ def run_statistics(photo_root: Path):
         return results
 
     table = Table(title="Povzetek zajema", header_style="bold cyan", show_lines=True)
-    for label, justify in (("Način", "left"), ("JPEG", "center"), ("N", "right"),
+    for label, justify in (("Način", "left"), ("JPEG", "center"), ("Osnova časa", "left"), ("N", "right"),
                            ("Ločljivost", "right"), ("Velikost", "right"),
                            ("Trajanje", "right"), ("Kontrast", "right"), ("Odziv robov", "right")):
         table.add_column(label, justify=justify)
     for item in results:
-        table.add_row(item.mode, item.photo_quality, str(item.count), ", ".join(item.dimensions),
+        table.add_row(item.mode, item.photo_quality, item.duration_basis, str(item.count), ", ".join(item.dimensions),
                       _format(item.median_bytes, item.byte_range, " B", 0),
                       _format(item.median_duration_seconds, item.duration_range_seconds, " s"),
                       _format(item.median_contrast, item.contrast_range),

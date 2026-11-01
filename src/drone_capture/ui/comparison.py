@@ -65,12 +65,12 @@ def run_comparison(photo_root: Path, output_root: Path):
                       f"{artifacts.report.get('alignment_error')}", style="yellow")
 
     table = Table(title="Meritve izbranih sej")
-    for heading in ("Set", "Način", "JPEG", "N", "Ločljivost", "Mediana B", "Mediana s"):
+    for heading in ('Set', 'Na\u010din', 'JPEG', 'Osnova \u010dasa', 'N', 'Lo\u010dljivost', 'Mediana B', 'Mediana s'):
         table.add_column(heading)
     for label in ("A", "B"):
         for group in artifacts.report[f"summary_{label}"]:
             duration = group["median_duration_seconds"]
-            table.add_row(label, group["mode"], group["quality"], str(group["count"]),
+            table.add_row(label, group["mode"], group["quality"], group["duration_basis"], str(group["count"]),
                           f"{group['width']}x{group['height']}", f"{group['median_bytes']:,.0f}",
                           "n/a" if duration is None else f"{duration:.3f}")
     console.print(table)

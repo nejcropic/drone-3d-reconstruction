@@ -5,7 +5,7 @@ drone:
   photo_quality: low # kompresija originalnega JPEG na dronu: high ali low
 
 capture:
-  mode: photo # photo = originalni JPEG; video_frame = PNG iz videotoka
+  mode: video_frame # photo = originalni JPEG; video_frame = PNG iz videotoka
   count: 10
   interval_seconds: 1.0
 

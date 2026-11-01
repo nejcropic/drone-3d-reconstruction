@@ -55,6 +55,7 @@ class ImageIndicators:
 class SessionStatistics:
     mode: CaptureMode
     photo_quality: str
+    duration_basis: str
     count: int
     dimensions: tuple[str, ...]
     median_bytes: float

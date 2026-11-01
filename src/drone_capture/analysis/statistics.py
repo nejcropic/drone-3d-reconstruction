@@ -24,11 +24,13 @@ def summarize_capture_records(records: tuple[CaptureMetadata, ...] | list[Captur
     """Summarize CSV metadata in the stable report shape used by prior comparisons."""
     groups = defaultdict(list)
     for record in records:
-        groups[(record.mode, record.photo_quality, record.width, record.height)].append(record)
+        groups[(record.mode, record.photo_quality, record.width, record.height,
+                record.duration_basis)].append(record)
     summaries = []
-    for (mode, quality, width, height), rows in groups.items():
+    for (mode, quality, width, height, duration_basis), rows in groups.items():
         durations = [record.duration_seconds for record in rows if record.duration_seconds is not None]
         summary = {"mode": mode, "quality": quality, "width": width, "height": height,
+                   "duration_basis": duration_basis,
                    "count": len(rows), "median_bytes": median(row.byte_size for row in rows)}
         summary["median_duration_seconds"] = median(durations) if durations else None
         summary["duration_range_seconds"] = [min(durations), max(durations)] if durations else None
@@ -41,16 +43,16 @@ def analyze_capture_session(record_images) -> list[SessionStatistics]:
     grouped = defaultdict(list)
     for record, image in record_images:
         indicators = image_indicators(image)
-        grouped[(record.mode, record.photo_quality)].append((record, indicators))
+        grouped[(record.mode, record.photo_quality, record.duration_basis)].append((record, indicators))
 
     result = []
-    for (mode, quality), rows in sorted(grouped.items()):
+    for (mode, quality, duration_basis), rows in sorted(grouped.items()):
         records = [row[0] for row in rows]
         contrasts = [row[1].contrast for row in rows]
         edges = [row[1].edge_response for row in rows]
         durations = [record.duration_seconds for record in records if record.duration_seconds is not None]
         result.append(SessionStatistics(
-            mode=mode, photo_quality=quality, count=len(records),
+            mode=mode, photo_quality=quality, duration_basis=duration_basis, count=len(records),
             dimensions=tuple(sorted({f"{r.width}×{r.height}" for r in records})),
             median_bytes=median(r.byte_size for r in records),
             byte_range=(min(r.byte_size for r in records), max(r.byte_size for r in records)),
