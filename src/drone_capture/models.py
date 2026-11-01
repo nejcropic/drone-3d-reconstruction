@@ -43,6 +43,8 @@ class CaptureResult:
     width: int
     height: int
     size_bytes: int
+    warmup_duration_seconds: float | None = None
+    series_capture_duration_seconds: float | None = None
 
 
 @dataclass(frozen=True)

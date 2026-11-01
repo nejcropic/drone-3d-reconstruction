@@ -5,7 +5,8 @@ import math
 
 import yaml
 from .validation import (validate_capture_count, validate_capture_interval,
-                         validate_capture_mode, validate_photo_quality)
+                         validate_capture_mode, validate_photo_quality,
+                         validate_video_readiness)
 
 
 def _read_config(path: Path) -> dict:
@@ -48,7 +49,12 @@ def load_capture_config(path: Path) -> dict:
     validate_capture_count(count)
     interval = capture.get("interval_seconds")
     validate_capture_interval(interval)
-    return {"mode": mode, "count": count, "interval_seconds": interval}
+    warmup = capture.get("warmup_seconds", 2.0)
+    readiness_timeout = capture.get("readiness_timeout_seconds", 20.0)
+    if mode == "video_frame":
+        validate_video_readiness(warmup, readiness_timeout)
+    return {"mode": mode, "count": count, "interval_seconds": interval,
+            "warmup_seconds": warmup, "readiness_timeout_seconds": readiness_timeout}
 
 
 def load_wifi_config(path: Path) -> dict:

@@ -15,7 +15,8 @@ def test_photo_series_preserves_original_jpeg_bytes_and_records_quality(tmp_path
     drone.take_photo.return_value = SimpleNamespace(jpeg=b"original jpeg", width=2592,
                                                     height=1936, transfer_seconds=1.25)
     output = tmp_path / "session"
-    results = capture_series(drone, output, count=2, interval_seconds=0, photo_quality="low")
+    results = capture_series(drone, output, count=2, interval_seconds=0, photo_quality="low",
+                             warmup_seconds=-1, readiness_timeout_seconds=0)
     assert [item.mode for item in results] == ["photo", "photo"]
     assert all(item.requested_photo_quality == "low" for item in results)
     assert all((output / item.filename).read_bytes() == b"original jpeg" for item in results)
@@ -61,16 +62,14 @@ def test_video_frame_waits_for_real_frame_and_saves_full_resolution_png(tmp_path
     actual[:, :, 0] = 200
     class Reader:
         def __init__(self):
-            self.current = placeholder
-            self.first_read = True
+            self.frames = [placeholder, actual, actual.copy(), actual.copy()]
+            self.index = 0
 
         @property
         def frame(self):
-            if self.first_read:
-                self.first_read = False
-                self.current = actual
-                return placeholder
-            return self.current
+            frame = self.frames[min(self.index, len(self.frames) - 1)]
+            self.index += 1
+            return frame
 
     reader = Reader()
     drone = Mock()
@@ -79,7 +78,8 @@ def test_video_frame_waits_for_real_frame_and_saves_full_resolution_png(tmp_path
     drone.camera = camera
     output = tmp_path / "video-session"
 
-    results = capture_series(drone, output, mode="video_frame", count=1, interval_seconds=0)
+    results = capture_series(drone, output, mode="video_frame", count=1, interval_seconds=0,
+                             warmup_seconds=0, readiness_timeout_seconds=0.1)
     assert results[0].mode == "video_frame"
     assert results[0].requested_photo_quality == "not_applicable"
     assert results[0].width == 960 and results[0].height == 720
@@ -90,3 +90,58 @@ def test_video_frame_waits_for_real_frame_and_saves_full_resolution_png(tmp_path
         assert image.getpixel((0, 0)) == (200, 0, 0)
     drone.take_photo.assert_not_called()
     drone.set_photo_quality.assert_not_called()
+
+
+def test_video_warmup_waits_for_new_decoded_frames_and_reports_times(tmp_path, monkeypatch):
+    import drone_capture.capture.series as series
+
+    clock = [0.0]
+    monkeypatch.setattr(series.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(series.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    pixels = np.full((720, 960, 3), 42, dtype=np.uint8)
+
+    class Reader:
+        @property
+        def frame(self):
+            # Same pixel content, but a fresh object stands for each decoder output.
+            return pixels.copy()
+
+    drone = Mock()
+    camera = MagicMock()
+    camera.return_value.__enter__.return_value = Reader()
+    drone.camera = camera
+    results = capture_series(drone, tmp_path / "warmed", mode="video_frame", count=1,
+                             interval_seconds=0, warmup_seconds=0.04,
+                             readiness_timeout_seconds=0.2)
+
+    assert results[0].warmup_duration_seconds >= 0.04
+    assert results[0].series_capture_duration_seconds >= 0
+    assert results[0].width == 960 and results[0].height == 720
+
+
+def test_video_readiness_timeout_closes_camera_without_saving(tmp_path):
+    from contextlib import contextmanager
+
+    # A valid-size cached object must not satisfy readiness unless the decoder
+    # replaces it with a newly decoded frame.
+    cached_frame = np.zeros((720, 960, 3), dtype=np.uint8)
+    reader = Mock()
+    reader.frame = cached_frame
+    drone = Mock()
+    closed = Mock()
+
+    @contextmanager
+    def camera():
+        try:
+            yield reader
+        finally:
+            closed()
+
+    drone.camera = camera
+    output = tmp_path / "not-ready"
+    with pytest.raises(TimeoutError, match="pripravljen"):
+        capture_series(drone, output, mode="video_frame", count=1, interval_seconds=0,
+                       warmup_seconds=0, readiness_timeout_seconds=0.04)
+
+    closed.assert_called_once()
+    assert not list(output.glob("*.png"))

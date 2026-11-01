@@ -186,9 +186,43 @@ MuJoCo, članek 4 strani, PPTX in video do 2 min. Podrobnosti v PDF in docs.
   prejšnje omrežje; to vedenje ohrani tudi nova serija. Serijski video zajem je uporabnik nato fizično preizkusil; podrobna primerjava
   spodaj beleži uspešen zajem in poškodovano prvo video sličico.
 
+## Ogrevanje in pripravljenost video toka (1. 11. 2026)
+
+`capture.warmup_seconds` (privzeto 2.0) doloca najmanjse ogrevanje,
+`capture.readiness_timeout_seconds` (privzeto 20.0) pa skupno casovno omejitev
+pripravljenosti. Po zagonu SDK toka mora reader najprej dati novo dekodirano
+slicico veljavne velikosti, nato pa se mora po ogrevanju pojaviti se nova slicica.
+Vsak shranjeni video posnetek mora biti nov objekt `frame` glede na prejsnjega.
+DJITelloPy 2.5.0 v `BackgroundFrameRead` zamenja objekt numpy matrike pri vsaki
+dekodirani slicici; zato spremljamo identiteto, ne vsebine. Pri staticnem prizoru
+so piksli lahko enaki, vendar je dekodirani objekt nov. Timeout zapre camera
+context, ustavi reader in video tok; ze shranjeni posnetki ostanejo.
+
+To je preverjanje napredka dekoderja, ne preverjanje pravilnosti slike. Ce dekoder
+vrne novo matriko s sivimi ali blokovnimi piksli, je ne zaznamo samodejno; ogrevanje
+zmanjsa tveganje zacetnih napak, ne zagotavlja neoskodovanih slicic. Ohranjamo
+izvorno locljivost in ne dodajamo ostrenja ali spreminjanja kakovosti. Izpis primera
+loceno prikaze trajanje ogrevanja in zajema serije. Obstojeca CSV shema za trajanje
+posamezne slicice ostane zdruzljiva.
+
+Pred spremembo je bila pregledana uporabnikova serija
+`series_20261101_151932_463919_video_frame`: vseh 10 vrstic navaja 960x720; prva
+je trajala 0.063 s, ostalih 9 ima v CSV 0.000 s. Prva dva PNG vizualno ne kazeta
+opisanega sivega/blokovnega artefakta, vendar podatki ne potrjujejo, da so bili
+posneti iz razlicnih dekodiranih slicic. V tej predhodni strojni primerjavi je bil
+photo low 2592x1936, mediana 613939 B / 1.875 s; video mediana 471692 B, poravnava
+138/164 znacilnic. Firmware je zavrnil setbitrate, zato camera_quality=1 ni bil
+uporabljen. Strojni preizkus novega vedenja se se ni zgodil.
+
+Rocni preizkus: v `config.yaml` izberi `video_frame`, nastavi 10 slik, 2 s
+ogrevanja in timeout 20 s; povezi dron in zazeni
+`uv run --locked python examples/capturing/automate_capture.py`. Preveri izpis, CSV
+in zacetne PNG-je. To je prihodnji uporabnikov strojni preizkus; pytest testi so
+simulirani in ne povezujejo drona ali Wi-Fi.
+
 ## Preverjanje in nadaljnje delo
 
-Ciljni pytest za konfiguracijo, zajem, statistiko in primerjavo: `uv run --locked pytest -p no:cacheprovider --basetemp=tmp/pytest-run/refactor -q tests/test_config.py tests/test_capture_series.py tests/test_capture_statistics.py tests/test_capture_comparison.py` — 21 testov in 7 podtestov prestane. Uvozi vseh 8 primerov so preverjeni brez klica `main()`. Testi so simulirani in ne odpirajo drona; celotna zbirka in strojni preizkusi niso bili zagnani.
+Ciljni pytest nove video pripravljenosti: `uv run --locked pytest -p no:cacheprovider -q tests/test_capture_series.py tests/test_config.py` - 17 testov in 10 podtestov prestane. Vsi so simulirani; novi video potek in ogrevanje na dronu se nista fizicno preverila.
 
 Obstoječa foto serija `series_20261031_193630` (10 high + 10 low) in njene slike/analize so ohranjene. V tisti ločeni seriji je bila mediana high 1,058,254.5 B / 2.1095 s in low 496,532 B / 1.2735 s; low je imel približno 53 % manj bajtov in 40 % krajši prenos. Vidne razlike na statičnem detajlu so bile zmerne; gibanje osebe preprečuje pixelwise ground truth. To ni meritev video_frame in ni dokaz kakovosti rekonstrukcije. Naslednja fizična primerjava je isti statični motiv v načinu photo z low JPEG in ločeni seji video_frame. Med načinoma je potreben ponovni vklop drona; statistika analizira izbrano sejo in ne združuje map.
 
@@ -217,8 +251,8 @@ Lanczos interpolacijo brez ostrenja. To podpira primerjavo strategij photo/JPEG 
 rekonstrukcije. PNG velikost ni neposredno primerljiva z JPEG velikostjo.
 
 Ročna analiza je v `data/analysis/photo_vs_video_20261031_2004/` (slike in JSON).
-Naslednja razvojna naloga je ogrevanje videotoka in zavračanje poškodovanih
-začetnih sličic; trenutni shape filter tega še ne zagotavlja.
+Ogrevanje videotoka je dodano; samodejno zaznavanje poskodovanih zacetnih slicic ostaja prihodnja naloga.
+
 
 ## Lokalna analiza brez pogovora ali API stroškov
 

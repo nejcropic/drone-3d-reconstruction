@@ -35,13 +35,17 @@ nastavljena v primerih. Primeri nimajo argv/CLI vmesnika.
 `capture.interval_seconds` iz `config.yaml`; vsako serijo shrani v novo mapo z
 enotnim `capture_metadata.csv`. `photo` shrani originalni TelloPy JPEG 2592 × 1936
 brez ponovnega kodiranja; `video_frame` shrani dejansko RGB sličico iz SDK toka
-kot PNG v izvorni ločljivosti (trenutno 960 × 720), brez začetnega placeholderja.
-Skripta ne vzleti ali premika drona.
+kot PNG v izvorni ločljivosti (trenutno 960 × 720). Pred video serijo počaka na
+nove dekodirane sličice veljavne velikosti in izvede ogrevanje iz konfiguracije.
+Med serijo pri vsakem posnetku počaka na nov objekt sličice. Izpiše ločeno trajanje
+ogrevanja in celotnega zajema serije. To ne zagotavlja nepoškodovanih slik:
+vsebinskega filtra za sive, gladke ali statične prizore ni. Skripta ne vzleti ali
+premika drona.
 
 `capture_statistics.py` s `questionary` omogoča izbiro ene mape v `data/photos/`.
 Podpira nov CSV obeh načinov in starejša foto CSV-ja, sej ne združuje. Rich izpiše
 primerjalno tabelo velikosti, ločljivosti, trajanja zajema ter opisnih indikatorjev
-kontrasta in robov. čas ni ekspozicijski timestamp. Video sličica je lahko že v
+kontrasta in robov. Čas ni ekspozicijski timestamp. Video sličica je lahko že v
 predpomnilniku, zato trajanje branja ni neposredno primerljivo s prenosom JPEG-a.
 
 ## Skupne nastavitve
@@ -58,6 +62,8 @@ capture:
   mode: photo # photo ali video_frame
   count: 10
   interval_seconds: 1.0
+  warmup_seconds: 2.0 # ogrevanje video toka pred serijo
+  readiness_timeout_seconds: 20.0 # najdaljse cakanje na pripravljen video
 wifi:
   enabled: true
   ssid: "TELLO-999B4A"
@@ -223,6 +229,15 @@ sličice sta različni časovni meritvi; sličica je lahko že v predpomnilniku.
 od njiju ni timestamp ekspozicije. Način video_frame v tej seriji že ni fizično
 preizkušen.
 
+
+### Ročni preizkus ogrevanja video toka
+
+1. V `config.yaml` nastavi `capture.mode: video_frame`, `count: 10`, `warmup_seconds: 2.0` in `readiness_timeout_seconds: 20.0`.
+2. Poveži Tello na Wi-Fi in zaženi `uv run --locked python examples/capturing/automate_capture.py`.
+3. Preveri izpis trajanja ogrevanja/zajema, CSV in prvih nekaj PNG datotek; slike ostanejo v izvorni ločljivosti.
+4. Po testu primerjaj PNG-je. Pred menjavo na `photo` Tello izklopi in znova vklopi.
+
+Ogrevanje zmanjša tveganje začetnih napak dekoderja, ne zazna pa poškodovanih pikslov in ne zagotavlja različnih vsebin vseh slik.
 
 ## Vizualna primerjava dveh sej brez drona
 

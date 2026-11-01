@@ -8,6 +8,8 @@ capture:
   mode: video_frame # photo = originalni JPEG; video_frame = PNG iz videotoka
   count: 10
   interval_seconds: 1.0
+  warmup_seconds: 2.0 # obvezno ogrevanje videotoka pred serijo
+  readiness_timeout_seconds: 20.0 # najdaljse cakanje na pripravljen video
 
 wifi:
   enabled: true

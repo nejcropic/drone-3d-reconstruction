@@ -29,8 +29,13 @@ def main():
                 photo_quality=drone_config["photo_quality"],
                 count=capture_config["count"],
                 interval_seconds=capture_config["interval_seconds"],
+                warmup_seconds=capture_config["warmup_seconds"],
+                readiness_timeout_seconds=capture_config["readiness_timeout_seconds"],
             )
     print(f"Shranjeno {len(results)} posnetkov in capture_metadata.csv v {session_dir}")
+    if mode == "video_frame" and results:
+        print(f"Ogrevanje videotoka: {results[0].warmup_duration_seconds:.2f} s; "
+              f"zajem serije: {results[0].series_capture_duration_seconds:.2f} s.")
 
 
 if __name__ == "__main__":

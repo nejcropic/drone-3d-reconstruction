@@ -40,7 +40,8 @@ class ConfigTests(unittest.TestCase):
         self.path.write_text('capture:\n  mode: video_frame\n  count: 12\n  interval_seconds: 0.5\n',
                              encoding="utf-8")
         self.assertEqual(load_capture_config(self.path),
-                         {"mode": "video_frame", "count": 12, "interval_seconds": 0.5})
+                         {"mode": "video_frame", "count": 12, "interval_seconds": 0.5,
+                          "warmup_seconds": 2.0, "readiness_timeout_seconds": 20.0})
 
     def test_invalid_capture_settings_are_rejected(self):
         for capture in ("mode: other\n  count: 1\n  interval_seconds: 1",
@@ -48,4 +49,13 @@ class ConfigTests(unittest.TestCase):
                         "mode: photo\n  count: 1\n  interval_seconds: .nan"):
             self.path.write_text(f"capture:\n  {capture}\n", encoding="utf-8")
             with self.subTest(capture=capture), self.assertRaises(ValueError):
+                load_capture_config(self.path)
+
+    def test_video_readiness_settings_are_validated(self):
+        for warmup, timeout in ((-1, 10), (2, 2), (1, float("nan"))):
+            self.path.write_text(
+                f"capture:\n  mode: video_frame\n  count: 1\n  interval_seconds: 0\n"
+                f"  warmup_seconds: {warmup}\n  readiness_timeout_seconds: {timeout}\n",
+                encoding="utf-8")
+            with self.subTest(warmup=warmup, timeout=timeout), self.assertRaises(ValueError):
                 load_capture_config(self.path)

@@ -33,3 +33,12 @@ def validate_capture_timeout(timeout_seconds: float) -> None:
     if (type(timeout_seconds) not in (int, float)
             or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
         raise ValueError("Timeout zajema mora biti pozitivno končno število.")
+
+
+def validate_video_readiness(warmup_seconds: float, timeout_seconds: float) -> None:
+    if (type(warmup_seconds) not in (int, float) or not math.isfinite(warmup_seconds)
+            or warmup_seconds < 0):
+        raise ValueError("capture.warmup_seconds mora biti končno nenegativno število.")
+    validate_capture_timeout(timeout_seconds)
+    if timeout_seconds <= warmup_seconds:
+        raise ValueError("capture.readiness_timeout_seconds mora biti večji od warmup_seconds.")
