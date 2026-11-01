@@ -208,7 +208,9 @@ uv run --locked python scripts/analyze_baseline.py
 
 Analiza Janovega zajema ustvari rezultate v `tmp/review/baseline/`. Obstoječi
 izvirniki se ne spreminjajo. Rekonstrukcijsko CUDA okolje ostaja ločeno.
-Fizično potrjeno stanje in omejitve so zapisani v `PROJECT_CONTEXT.md`.
+Trenutno stanje povzema [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md);
+[meritve](docs/context/MERITVE.md) in [varnost letenja](docs/context/VARNOST_LETENJA.md)
+so v ločenih dokumentih.
 
 Viri: [DJITelloPy](https://github.com/damiafuentes/DJITelloPy),
 [TelloPy](https://github.com/hanyazou/TelloPy),
@@ -263,7 +265,7 @@ Rezultati so vsakič v novi `data/analysis/comparison_<čas>/` mapi. Izvirnih sl
 spreminja. Ne potrebuje drona, Wi-Fi preklopa ali zunanjega API. Lahko odpre mapo
 z rezultati v Raziskovalcu. Če poravnava ni zanesljiva, izpiše opozorilo in ohrani
 pregledne slike; ne ustvari lažne ocene kakovosti. Dejanske ugotovitve obeh prvih
-primerjav so v PROJECT_CONTEXT.md.
+primerjav so v [pregledu meritev](docs/context/MERITVE.md).
 
 
 ### Zajem v ozadju in razmik zahtev

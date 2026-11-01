@@ -1,7 +1,7 @@
 # Project rules
 
 - Reply in Slovenian. Keep changes focused.
-- Read relevant PROJECT_CONTEXT.md sections when needed; README.md for usage. Do not reread unchanged files.
+- Read PROJECT_CONTEXT.md as the index; open only relevant linked docs (flight safety before hardware changes). README.md for usage. Do not reread unchanged files.
 - Public API: hardware/tello.py:TelloDriver. Keep protocol adapters private.
 - Examples: examples/drone and examples/capturing, no CLI/argv. Shared settings: config.yaml; preserve user values.
 - Imports/constructors must not connect or fly. Wi-Fi context wraps drone cleanup.
