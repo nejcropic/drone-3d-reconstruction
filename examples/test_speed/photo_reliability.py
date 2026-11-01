@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import json
+import logging
 from pathlib import Path
 
 from drone_capture.capture.reliability import (ensure_empty_output_dir, format_timeout_observations,
@@ -10,6 +11,9 @@ from drone_capture.capture.reliability import (ensure_empty_output_dir, format_t
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
+from drone_capture.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config.yaml"
@@ -23,9 +27,9 @@ TIMEOUT_SECONDS = 30.0
 def main():
     output = OUTPUT_ROOT / f"photo_reliability_{datetime.now():%Y%m%d_%H%M%S_%f}"
     ensure_empty_output_dir(output)
-    print("Native JPEG low, inline zapis, ena seja, brez SDK statusa/videa/vzleta/premikov.")
-    print(f"Načrt: {COUNT} fotografij, najmanj {INTERVAL_SECONDS:g} s med začetki zahtev.")
-    print(f"Rezultati: {output}")
+    logger.info("Native JPEG low, inline zapis, ena seja, brez SDK statusa/videa/vzleta/premikov.")
+    logger.info("Načrt: %s fotografij, najmanj %g s med začetki zahtev.", COUNT, INTERVAL_SECONDS)
+    logger.info("Rezultati: %s", output)
     try:
         with drone_wifi(CONFIG):
             with TelloDriver(**load_drone_config(CONFIG)) as drone:
@@ -45,25 +49,29 @@ def main():
             interval_seconds=INTERVAL_SECONDS, failure=failure,
         )
 
-    print(f"Uspešne zahteve: {summary['successful_requests']}/{summary['planned_requests']}")
+    logger.info("Uspešne zahteve: %s/%s", summary["successful_requests"], summary["planned_requests"])
     for label, key in (("Zahteva", "median_request_seconds"),
                        ("Do prvega fragmenta", "median_first_data_seconds"),
                        ("Prenos fragmentov", "median_data_transfer_seconds"),
                        ("Zapis na disk", "median_write_seconds")):
         value = summary[key]
-        print(f"{label}: {value:.3f} s" if value is not None else f"{label}: n/a")
+        if value is not None:
+            logger.info("%s: %.3f s", label, value)
+        else:
+            logger.info("%s: n/a", label)
     if summary["failure_kind"]:
-        print(f"Napaka [{summary['failure_kind']}]: {summary['failure_message']}")
+        logger.error("Napaka [%s]: %s", summary["failure_kind"], summary["failure_message"])
         failure = json.loads((output / "failure.json").read_text(encoding="utf-8"))
         for observation in format_timeout_observations(failure):
-            print(f"Opažanje: {observation}")
-        print(f"Diagnostika: {output / 'failure.json'}; delne meritve so ohranjene.")
+            logger.warning("Opažanje: %s", observation)
+        logger.info("Diagnostika: %s; delne meritve so ohranjene.", output / "failure.json")
     else:
-        print(f"Test končan; meritve in JPEG-i so v {output}")
+        logger.info("Test končan; meritve in JPEG-i so v %s", output)
 
 
 if __name__ == "__main__":
+    configure_logging()
     try:
         main()
     except (KeyboardInterrupt, EOFError):
-        print("Test prekinjen; že zapisane fotografije in meritve ostanejo.")
+        logger.warning("Test prekinjen; že zapisane fotografije in meritve ostanejo.")

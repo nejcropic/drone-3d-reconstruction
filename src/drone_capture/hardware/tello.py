@@ -5,6 +5,8 @@ photos. Changing protocols requires closing the session and restarting Tello.
 """
 
 from contextlib import contextmanager
+import logging
+import math
 
 from ..models import RC
 from ..validation import validate_duration
@@ -14,6 +16,8 @@ from ._sdk import _SdkDriver
 
 __all__ = ["TelloDriver", "RC", "Photo", "PhotoCaptureTimeout", "PhotoConnectionTimeout",
            "validate_duration"]
+
+logger = logging.getLogger(__name__)
 
 
 class TelloDriver:
@@ -37,6 +41,21 @@ class TelloDriver:
         return self
 
     def __exit__(self, exc_type, exc, traceback):
+        if self._active_operation == "native_landing_unconfirmed":
+            if exc is not None:
+                try:
+                    exc.preserve_drone_wifi = True
+                except Exception:
+                    pass
+                logger.error("PRISTANEK NI POTRJEN: native povezavo in Wi-Fi ohranjam; "
+                             "operater mora dron fizično preveriti in poklicati "
+                             "confirm_native_landed().")
+                return False
+            error = RuntimeError(
+                "Native pristanek ni potrjen; cleanup/Wi-Fi sta zadrzana. "
+                "Po fizicni potrditvi poklici confirm_native_landed().")
+            error.preserve_drone_wifi = True
+            raise error
         self.close()
 
     def _use(self, adapter):
@@ -70,7 +89,24 @@ class TelloDriver:
         self._use(self._photo).set_photo_quality(quality)
 
     def take_photo(self, timeout=30.0) -> Photo:
+        if self._active_operation == "laboratory_hover":
+            raise RuntimeError("Laboratorijski test pristanka ne dovoljuje fotografiranja.")
         return self._use(self._photo).take_photo(timeout=timeout)
+
+    def photo_preflight_snapshot(self, *, timeout=5.0) -> dict:
+        """Collect native flight telemetry without takeoff, landing, or photo-quality changes."""
+        if self._active_operation:
+            raise RuntimeError("Med letom ali zajemom ni mogoce vzeti preflight snapshot.")
+        if not math.isfinite(timeout) or not 0 < timeout <= 10:
+            raise ValueError("Preflight timeout mora biti med 0 in 10 s.")
+        adapter = self._photo
+        if self._current is None:
+            adapter._skip_initial_quality_on_open = True
+        try:
+            self._use(adapter)
+        finally:
+            adapter._skip_initial_quality_on_open = False
+        return adapter.preflight_snapshot(self._sdk.min_battery, timeout=timeout)
 
     @contextmanager
     def camera(self):
@@ -96,15 +132,114 @@ class TelloDriver:
         finally:
             self._active_operation = None
 
+    @contextmanager
+    def photo_hover(self, *, ground_confirmed=False, max_seconds=90, telemetry_timeout=3):
+        """Experimental native hover + JPEG capture; no movement control."""
+        if (not math.isfinite(max_seconds) or not 10 <= max_seconds <= 120
+                or not math.isfinite(telemetry_timeout) or not 0.5 <= telemetry_timeout <= 5):
+            raise ValueError("photo_hover zahteva 10..120 s leta in 0.5..5 s telemetrijskega timeouta.")
+        if self._active_operation:
+            raise RuntimeError("Let ali videoprikaz je že aktiven.")
+        adapter = self._use(self._photo)
+        self._active_operation = "photo_hover"
+        try:
+            with adapter.hover_for_photos(self._sdk.min_battery, max_seconds=max_seconds,
+                                           telemetry_timeout=telemetry_timeout,
+                                           ground_confirmed=ground_confirmed):
+                yield self
+        finally:
+            if (self._photo._hover is not None
+                    and getattr(self._photo._hover, "landing_unconfirmed", False) is True):
+                self._active_operation = "native_landing_unconfirmed"
+            else:
+                self._active_operation = None
+
+    @property
+    def native_landing_pending(self):
+        return self._active_operation == "native_landing_unconfirmed"
+
+    @contextmanager
+    def laboratory_hover(self, *, ground_confirmed=False):
+        """Dedicated guarded 2-second hover/landing validation; no photos or RC.
+
+        Only for a secured laboratory with independent physical recovery.
+        Always requires physical landing confirmation before connection cleanup.
+        """
+        if ground_confirmed is not True:
+            raise ValueError("Operater mora potrditi tla, mirujoče motorje in zavarovan prostor.")
+        if self._active_operation:
+            raise RuntimeError("Druga operacija je že aktivna.")
+        adapter = self._use(self._photo)
+        self._active_operation = "laboratory_hover"
+        try:
+            with adapter.hover_for_photos(self._sdk.min_battery, max_seconds=20,
+                                           telemetry_timeout=2, ground_confirmed=True,
+                                           laboratory_landing_retries=True):
+                # Guard checks remain active while main thread waits.
+                import time
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    adapter._hover.check()
+                    time.sleep(0.05)
+                yield
+        finally:
+            if adapter._hover is not None and adapter._hover.landing_unconfirmed:
+                self._active_operation = "native_landing_unconfirmed"
+            else:
+                self._active_operation = None
+
+    def native_landing_report(self):
+        if self._photo._hover is None:
+            raise RuntimeError("Native nadzor leta ni odprt.")
+        return self._photo._hover.laboratory_report()
+
+    def retry_native_land(self):
+        """Operator-requested LAND in retained native session; never takeoff/emergency."""
+        if not self.native_landing_pending:
+            raise RuntimeError("Ni nepotrjenega native pristanka.")
+        return self._photo._hover.request_land_again()
+
+    def confirm_native_landed(self) -> None:
+        """Authorize cleanup after the operator physically confirms the drone is landed."""
+        if self._active_operation != "native_landing_unconfirmed":
+            raise RuntimeError("Ni native pristanka, ki caka na potrditev operaterja.")
+        self._photo.confirm_hover_landed()
+        self._active_operation = None
+
     def pulse(self, command: RC, seconds: float) -> None:
         if self._active_operation != "flight":
             raise RuntimeError("RC je dovoljen samo v aktivnem flight() bloku.")
         self._sdk.pulse(command, seconds)
 
     def land(self) -> None:
-        self._use(self._sdk).land()
+        if self._active_operation in ("photo_hover", "laboratory_hover", "native_landing_unconfirmed"):
+            self._photo._hover.land()
+        else:
+            self._use(self._sdk).land()
 
     def close(self) -> None:
+        if self._active_operation == "native_landing_unconfirmed":
+            error = RuntimeError(
+                "Native povezava ostane odprta: pristanek ni potrjen. "
+                "Po fizicni potrditvi poklici confirm_native_landed().")
+            error.preserve_drone_wifi = True
+            raise error
+        if self._active_operation in ("photo_hover", "laboratory_hover") and self._photo._hover is not None:
+            try:
+                self._photo._hover.land()
+            except BaseException as exc:
+                if getattr(self._photo._hover, "landing_unconfirmed", False) is True:
+                    self._active_operation = "native_landing_unconfirmed"
+                    try:
+                        exc.preserve_drone_wifi = True
+                    except Exception:
+                        pass
+                raise
+            if getattr(self._photo._hover, "landing_unconfirmed", False) is True:
+                self._active_operation = "native_landing_unconfirmed"
+                error = RuntimeError("Native pristanek ni potrjen; povezava ostaja odprta.")
+                error.preserve_drone_wifi = True
+                raise error
         try:
             if self._current is not None:
                 self._current.close()

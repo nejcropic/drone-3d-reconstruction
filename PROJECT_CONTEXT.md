@@ -77,14 +77,14 @@ TelloPy 0.7.0. V isti seji protokola ne menjamo; prehod je izrecno blokiran. Raz
 ker imata knjižnici nezdružljivo vzpostavljanje povezave, telemetrijo in potrdila.
 Uporabnik uporablja samo TelloDriver in isti slovar konfiguracije povsod.
 
-Menjava na native fotografije med flight() ali camera() je BLOKIRANA. Trenutno
-ni podprt hkraten let in polne fotografije v enem protokolu. To je ločena
-razvojna naloga; združitev javnega razreda tega še ne rešuje. Stari mock test
-prehoda status -> foto ni dokazoval strojne združljivosti. Pri diagnostiki native
-handshake po SDK poskusih ni odgovarjal; po uporabnikovem ponovnem vklopu drona
-je odgovoril in zajem je uspel. Zato za prehod med SDK in native primeri zahtevamo
-novo sejo in ponovni vklop drona, ne tihega samodejnega preklopa.
-
+Menjava protokola med SDK `flight()`/`camera()` in native fotografijami je BLOKIRANA.
+Po nadzorovani laboratorijski seji `native_landing_20261101_182222_459968` je
+`photo_hover()` ponovno omogočen kot eksperimentalni native primer z izrecno
+potrditvijo operaterja, svežo telemetrijo, baterijsko mejo, watchdogom in
+pristajalnim/operaterskim potrditvenim postopkom. Sama foto operacija še ni
+strojno preizkušena; uporabljaj jo samo v zavarovanem laboratoriju. En uspešen
+pristajalni potek ne potrjuje obnašanja ob vseh napakah ali izgubi zveze.
+Protokol ostaja en sam na sejo; za preklop zahtevamo novo sejo in ponovni vklop.
 Sdk adapter ohranja mejo baterije 50 %, RC ±20, impulz do 10 s in 20 Hz, land ob koncu,
 napaki/Ctrl+C ali izgubljenem takeoff ACK. Zero RC ne zagotavlja mirovanja.
 Ni OptiTrack geofence ali neodvisnega watchdog procesa. SDK ACK ni fizična
@@ -101,10 +101,11 @@ Photo-only subclass TelloPy preskoči nepotrebno video nit, sprejemno nit ob
 quit() join-a do 3 s in zapre socket. Uporablja notranje mangled worker hooks
 pripete knjižnice; pri nadgradnji jih moraš ponovno preveriti.
 
-Wi-Fi kontekst obda gonilnik: najprej zapre/pristane dron, šele nato obnovi Wi-Fi.
-Obnovi tudi ob napaki/Ctrl+C. Če je že na Tellu, ničesar ne spreminja. Začenši
-brez povezave na koncu odklopi Tello. Prisilno ubit proces ne more obnoviti Wi-Fi.
-Ne zaganjaj več primerov hkrati.
+Wi-Fi kontekst obda gonilnik: po potrjenem cleanupu obnovi Wi-Fi. Ob
+nepotrjenem native pristanku ohrani povezavo in ne zapre WLAN ročaja; operater
+mora fizično preveriti dron in znotraj kontekstov poklicati
+`confirm_native_landed()`. Če je že na Tellu, ničesar ne spreminja. Prisilno ubit
+proces ne more obnoviti Wi-Fi. Ne zaganjaj več primerov hkrati.
 
 ## Kaj je fizično preverjeno
 
@@ -129,6 +130,79 @@ na tleh; nobenega vzleta, premika ali emergency ukaza.
 
 Ne trdi, da so neničelni RC kanali, prekinitev med letom, samodejni protokolni
 preklop ali skupni let+fotografiranje že fizično preverjeni.
+
+## Incident native photo_hover (1. 11. 2026)
+
+Uporabnik je prijavil, da je Tello po vzletu ostal v zraku, ker je test po
+fotografiranju javil `Mapa rezultatov ni prazna`; program je nato obnovil prejšnji
+Wi-Fi, čeprav pristanek ni bil potrjen. Uporabnik je dron fizično spravil na tla.
+
+Dokazi v `data/speed_tests/photo_hover_20261101_174906_675682`:
+
+- `preflight.json` je bil shranjen neposredno v korensko mapo, ki je hkrati bila
+  določena kot izhod foto testa. Nato je `run_photo_reliability_test()` poklical
+  `ensure_empty_output_dir()`; zato je `FileExistsError` nastal šele po vzletu.
+  To je potrjen programski vzrok.
+- `failure.json` ima `land_send_result: true`, tri telemetrijske vzorce po ukazu,
+  zadnji svež vzorec pa `height=9`, `em_sky=1`, `em_ground=0`, `fly_mode=11`.
+  Pristanek ni bil potrjen; podatki ob zadnjem vzorcu so še kazali stanje v zraku.
+- V failure reportu ni seznama odhodnih ukazov ali njihovih zaporedij. Zato se
+  dejansko število/vrstni red UDP pošiljk za to sejo iz dnevnikov ne da dokazati.
+  Programska pot po napaki je šla enkrat skozi `flight()` `finally` v `land()`;
+  watchdog je imel svežo telemetrijo, baterijo 82 % in ni dosegel časovne meje,
+  zato dodatni watchdog klic pristanka iz tega reporta ni razviden.
+- TelloPy 0.7.0 `land()` pošlje `LAND_CMD (0x0055, type 0x68, payload 00)` z
+  zaporedno številko. `send_packet()` vrne lokalni rezultat `socket.sendto`, ne
+  potrditve fizičnega pristanka. Generični ACK se lahko korelira po ukazu/seq,
+  vendar za pristajalni uspeh nima v kodi potrjenega semantičnega statusa.
+- Med `STATE_CONNECTED` sprejemna nit pred vsakim `recvfrom()` pošlje
+  `STICK_CMD (0x0050, type 0x60)`. Vrednosti palic so bile privzeto nevtralne,
+  vendar jih report ne beleži, zato med land ukazom in zadnjim paketom ni mogoče
+  dokazati dejanskega vrstnega reda ali vpliva. To ostaja tveganje/hipoteza, ne
+  ugotovljen vzrok incidenta.
+- Povezava se je zaprla, ker je `_PhotoDriver.hover_for_photos()` v `finally`
+  zavrgel guard, `TelloDriver.photo_hover()` počistil `_active_operation`, nato
+  pa je `TelloDriver.__exit__()` poklical adapter `close()/quit()`. Zunanji
+  `drone_wifi()` vedno obnovi prejšnji profil v `finally`. To je potrjen cleanup
+  vzrok.
+
+Popravki in varovala:
+
+- Po incidentu sta bila `photo_hover.py` in javni `TelloDriver.photo_hover()`
+  blokirana. Blokada je odstranjena po pregledu nadzorovane laboratorijske seje
+  `native_landing_20261101_182222_459968`; foto let ostaja eksperimentalen in
+  zahteva obstoječe varovalke ter izrecen vnos `VZLET`.
+- `prepare_photo_hover_output()` ustvari neprekrivajoče se `preflight/` in
+  `capture/` podmape ter preizkusi zapisljivost; obstoječih rezultatov ne briše.
+  Izhodni preflight mora nastati pred morebitnim letalnim ukazom.
+- Foto backend pasivno beleži dejanske `TAKEOFF_CMD`, `LAND_CMD` in `STICK_CMD`
+  pakete, zaporedne številke, payload, čas in `send_result`; nadzira iste bajte
+  pred nespremenjenim TelloPy pošiljanjem. Odgovor beleži kot povezan samo ob
+  ujemanju command ID + sequence ID; parser sprejem je generični ACK, ne dokaz
+  uspešnega pristanka. Lažni transport testira obliko paketa in korelacijo ACK.
+- Ob nepotrjenem pristanku se sprejemna nit/adapter ohranita, `TelloDriver` zavrne
+  eksplicitni close, Wi-Fi kontekst pa preskoči obnovo in zaprtje WLAN ročaja.
+  Operater po fizičnem pregledu znotraj obeh zunanjih kontekstov pokliče
+  `drone.confirm_native_landed()`; to je dovoljenje za cleanup, ne senzorska
+  potrditev. Klic ne pošlje novega land ukaza. Brez fizične potrditve mora klicatelj
+  ostati živ in povezavo ohraniti; prisilna ustavitev procesa bo socket zaprla.
+- Primarna napaka ostane primarna; pristajalna napaka je ločeno pripeta. Če je
+  `failure.json` že shranjen, se pristajalna diagnostika dopiše po najboljših močeh;
+  napaka zapisovanja JSON ne zamenja izvirne napake.
+
+TelloPyjev heartbeat med pristajanjem ni bil spremenjen, ker vpliv nevtralnega
+`STICK_CMD` na ta firmware ni potrjen. V času incidenta native land še ni bil
+strojno preverjen; kasnejša seja 182222 je pokazala en uspešen nadzorovan
+pristajalni potek, opisan spodaj. To ne potrjuje odpovednih primerov in ne
+odobri domačega leta. Native foto let ostaja eksperimentalen, uporabi ga samo v
+zavarovanem laboratoriju z opazovalcem in fizičnim obvladovanjem. Ob izgubi zveze
+pristanek ni zagotovljen; firmware failsafe ni potrjen. Nikoli samodejni emergency
+ali SDK/native preklop.
+
+Testi `tests/test_photo_hover_safety.py` in ciljni testi `test_native_hover.py`
+uporabljajo samo simuliran backend/fake transport. Potrjujejo serializacijo paketa,
+predvzletne pogoje in izrecno potrditev, ravnanje s cleanupom in ročno potrditev. Pytest ni strojna
+potrditev pristanka.
 
 ## Janovo izhodišče in cilj seminarja
 
@@ -538,3 +612,91 @@ ker zadnja napaka ni povzrocila izklopa; ne trdimo da je to resitev. Ce se ponov
 primerjati serijske fotografije v uradni aplikaciji v loceni svezi seji in po
 moznosti zabeležiti omrezni promet za primerjavo zakljucnega handshakea. Brez
 samodejnega firmware update, menjave knjiznice ali novih ponovitev ukazov.
+
+
+## Priprava laboratorijskega native hover/landing preverjanja (1. 11. 2026)
+
+Uporabnik je v laboratoriju izrecno potrdil zavarovan prostor in pripravljeno
+neodvisno obvladovanje ter zahteval pripravo ponovitve. Takrat je foto hover
+blokada ostala do pregleda naslednjega laboratorijskega pristanka.
+Dodano ločeno TelloDriver.laboratory_hover(), skripta
+examples/test_speed/native_hover_landing.py. En vzlet po svežem guard preflightu
+in fizični potrditvi VZLET; 2 s settle + 2 s hover, brez foto/SDK/RC/emergency.
+Watchdog max20s/stale2s. Podatkovne mape in začetni zapis pred vzletom.
+Lab guard pošlje normalni LAND do12s približno vsako1s; legacy guard ostane pri
+starem enem ukazu. Nobene samodejne senzorske potrditve pristanka. Nevtralni
+stick heartbeat ostaja nespremenjen, hipoteza vpliva še ni potrjena.
+
+Ključna operaterska pot je znotraj obeh kontekstov: po napaki/land poskusu ohrani
+adapter in Wi-Fi, shrani report ter čaka LAND ali PRISTAL. LAND ponovno pošlje
+native land v isti seji, PRISTAL fizično potrdi tla in motorje ter šele nato
+omogoči cleanup. Ctrl+C/EOF v tej zanki pošljeta dodatni LAND in ne dovolita
+cleanup. Javni native_landing_pending, native_landing_report(), retry_native_land().
+land() tudi ob pending usmeri na native adapter, ne poskuša SDK preklopa.
+Diagnostika: časovna zgodovina telemetrije (zadnjih2000), flight command packets
+in responses; flight.json pred vsakim input, brez obljube PCAP ali sprotnega zapisa
+med nenadno smrtjo procesa. UI in watchdog nista zagotovilo ob popolni izgubi zveze.
+
+Wire review primarnih virov: SMerrony/tello flightCommands.go Land payload0,
+StopLanding payload1; Kragrathea/TelloLib Tello.cs land0x55/type0x68/payload00.
+Ujemata se s TelloPy; ne uvajamo drugega payload ali blokade STICK brez dokazov.
+Viri https://raw.githubusercontent.com/SMerrony/tello/master/flightCommands.go
+in https://raw.githubusercontent.com/Kragrathea/TelloLib/master/TelloLib/Tello.cs .
+47 ciljnih simuliranih testov prestane (laboratory_landing/native_hover/
+photo_hover_safety/driver). Brez strojne povezave ali leta s strani agenta.
+Naslednji korak je bil ločen laboratorijski test in pregled njegovega `flight.json`,
+opisan spodaj; sam foto let ostaja nepreizkušen na stroju.
+
+
+## Pregled strojnega native pristanka 181357 (1. 11. 2026)
+
+Seja `data/speed_tests/native_landing_20261101_181357_386153` je izvedla vzlet,
+kratko lebdenje in pristajalni postopek. Operater je po fizičnem preverjanju
+vpisal `PRISTAL`; program je nato zaprl povezavo in obnovil Wi-Fi. `flight.json`
+še ni pregledan, zato ta rezultat ni popolna validacija pristanka ali vseh
+odpovednih scenarijev. Ne odklepaj `photo_hover` na podlagi tega izida.
+
+## Pregled strojnega native pristanka 182222 (1. 11. 2026)
+
+Seja `data/speed_tests/native_landing_20261101_182222_459968` je izvedla en vzlet,
+kratko lebdenje, 12 native LAND paketov in 575 nevtralnih STICK paketov. `flight.json`
+vsebuje 168 telemetrijskih vzorcev: po LAND višina pade z 10 na 0, nato `em_sky=0`,
+`fly_mode=6` in hitrost 0 ostanejo do zadnjega vzorca. Vseh 13 ujemajočih odgovorov
+je generični ACK z neznanim semantičnim pomenom, ne potrditev pristanka. Operater
+je ločeno fizično potrdil tla in mirujoče motorje z `PRISTAL`, nato sta se povezava
+in Wi-Fi pravilno očistila. To je dokaz enega nadzorovanega pristajalnega poteka,
+ne vseh odpovednih poti ali izgube povezave. Zato je eksperimentalni `photo_hover`
+dostopen za nadzorovan laboratorijski preizkus; foto let še nima strojnega rezultata.
+
+## Projektno logiranje
+
+Ponovno uporabljeni moduli imajo `logger = logging.getLogger(__name__)`.
+`src/drone_capture/logging_config.py` vsebuje izrecno nastavitev logiranja,
+ki jo zagonski primeri kličejo ob zagonu. Sam uvoz paketa ne nastavlja root
+loggerja in ne dodaja handlerjev. Privzeti nivo je INFO; običajen potek je INFO,
+negotovost WARNING, napaka ERROR, podrobna telemetrija in polni snapshoti pa
+DEBUG. Diagnostični JSON ostane shranjen kot prej, terminal dobi kratek povzetek.
+Nastavitev preprečuje podvajanje DJITelloPy izpisov, TelloPy opozorila pa ostajajo
+vidna. `input()`/questionary pozivi in Rich tabele niso pretvorjeni v logiranje.
+
+
+## Pregled photo_hover 183705 (1. 11. 2026)
+
+Pregledana seja data/speed_tests/photo_hover_20261101_183705_132597: 9/15
+uspesnih JPEG2592x1936, vse9 polno dekodirane. Mediana zahteve1.422s, prvi
+podatek0.614s, prenos0.813s, velikost593838B. Zahteva10 brez objave/fragmentov
+po6.018s; ujemajoc odgovor00 pri0.485s, telemetrija60paketov, brez odklopa.
+Timeout se torej pojavi tudi med letom; hlajenje/premor0.5s ne odpravita tezave.
+Pregledan kontaktni list vseh9 in slika5 v polni locljivosti: brez ocitne
+korupcije JPEG, prisotni sum/mehkoba, izguba finih detajlov in svetli presvetljeni
+deli mize. Kadriranje se precej spreminja, scena vsebuje premikajocega cloveka;
+ni kontroliran zajem staticnega objekta ali dokaz uspesne rekonstrukcije.
+Kontaktni list tmp/review_hover_183705/contact.jpg, izvorni podatki ohranjeni.
+
+flight.json:1takeoff,1land,6509stick,286telemetrijskih vzorcev. Po LAND nacin12,
+a zadnji vzorec je samo +0.875s: height10/em_sky1. Ta zapis ne potrjuje koncnega
+pristanka in ne dokazuje, da je ta kasneje odpovedal; dnevnik se prehitro konca.
+Prejsnji samostojni laboratorijski pristanek ostaja locen dokaz. Pripravljenost:
+DA za postopno integracijo OptiTrack in pasivne meritve, NE za zanesljiv
+samostojni oblet. Pred foto obletom odpraviti/obvladati foto timeout, belezenje
+celotnega pristanka in povezati polozaj/orientacijo z zahtevami zajema.

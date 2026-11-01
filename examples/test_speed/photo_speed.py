@@ -1,6 +1,7 @@
 """Run all native JPEG speed experiments on the ground in one session."""
 
 from datetime import datetime
+import logging
 from pathlib import Path
 
 from rich.console import Console
@@ -13,6 +14,9 @@ from drone_capture.capture.reliability import (ensure_empty_output_dir,
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
+from drone_capture.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config.yaml"
@@ -65,16 +69,17 @@ def main():
 
 
 if __name__ == "__main__":
+    configure_logging()
     try:
         main()
     except (KeyboardInterrupt, EOFError):
-        print("Test prekinjen; obstoječe datoteke ostanejo. Pred novo sejo znova vklopi Tello.")
+        logger.warning("Test prekinjen; obstoječe datoteke ostanejo. Pred novo sejo znova vklopi Tello.")
     except Exception as exc:
         failure = write_failure_report(RUN_OUTPUT_DIR, exc, context={
             "test": "photo_speed", "phase": "connection_or_matrix",
             "partial_measurements_csv": (RUN_OUTPUT_DIR / "measurements.csv").is_file(),
         })
-        print(f"Test ustavljen [{failure['failure_kind']}]: {exc}. Delne meritve ostanejo.")
+        logger.error("Test ustavljen [%s]: %s. Delne meritve ostanejo.", failure["failure_kind"], exc)
         for observation in format_timeout_observations(failure):
-            print(f"Opažanje: {observation}")
+            logger.warning("Opažanje: %s", observation)
         raise SystemExit(1)

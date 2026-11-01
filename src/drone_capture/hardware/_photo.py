@@ -3,8 +3,10 @@
 Use on the ground, with other Tello clients closed. No takeoff command is sent.
 """
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
+import logging
 import math
 import struct
 from threading import Event, Lock, current_thread
@@ -13,6 +15,8 @@ import time
 from PIL import Image
 
 from ._photo_errors import PhotoCaptureTimeout, PhotoConnectionTimeout
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -58,8 +62,10 @@ def _record_fragment_metrics(metrics, filenum, chunk, fragment, size, now_ns):
 
 def create_photo_backend(local_port=9000):
     import tellopy
-    from tellopy._internal.tello import TELLO_CMD_FILE_SIZE, TAKE_PICTURE_COMMAND
-    from tellopy._internal.protocol import TELLO_CMD_FILE_DATA, TELLO_CMD_FILE_COMPLETE
+    from tellopy._internal.tello import (LAND_CMD, STICK_CMD, TAKEOFF_CMD,
+                                         TELLO_CMD_FILE_SIZE, TAKE_PICTURE_COMMAND)
+    from tellopy._internal.protocol import (FLIGHT_MSG, TELLO_CMD_FILE_DATA,
+                                            TELLO_CMD_FILE_COMPLETE)
 
     class PhotoBackend(tellopy.Tello):
         """Photo-only lifecycle adapter for pinned TelloPy 0.7.0.
@@ -76,6 +82,9 @@ def create_photo_backend(local_port=9000):
             self._receiver_exception = None
             self._connection_events = []
             self._last_file_completion = []
+            self._last_flight_payload = None
+            self._flight_command_packets = []
+            self._flight_command_responses = []
             super().__init__(port=local_port)
 
         def begin_photo_metrics(self, request_id, started_ns, settings):
@@ -114,10 +123,35 @@ def create_photo_backend(local_port=9000):
                 result["receiver_exception"] = self._receiver_exception
                 return result
 
+        def get_last_flight_payload(self):
+            with self._metrics_lock:
+                return self._last_flight_payload
+
+        def get_flight_command_packets(self):
+            with self._metrics_lock:
+                return [dict(item) for item in self._flight_command_packets]
+
+        def get_flight_command_responses(self):
+            with self._metrics_lock:
+                return [dict(item) for item in self._flight_command_responses]
+
         def send_packet(self, pkt):
             """Observe outgoing capture command while delegating the exact packet."""
+            flight_record = None
             try:
                 raw = bytes(pkt.get_buffer())
+                if len(raw) >= 11:
+                    command_id = struct.unpack("<H", raw[5:7])[0]
+                    if command_id in (TAKEOFF_CMD, LAND_CMD, STICK_CMD):
+                        flight_record = {
+                            "command": {TAKEOFF_CMD: "takeoff", LAND_CMD: "land", STICK_CMD: "stick"}[command_id],
+                            "command_id": command_id, "sequence_id": struct.unpack("<H", raw[7:9])[0],
+                            "packet_type": raw[4], "payload_hex": raw[9:-2].hex(),
+                            "monotonic_ns": time.perf_counter_ns(), "send_result": None,
+                            "response": None,
+                        }
+                        with self._metrics_lock:
+                            self._flight_command_packets.append(flight_record)
                 if len(raw) >= 9 and struct.unpack("<H", raw[5:7])[0] == TAKE_PICTURE_COMMAND:
                     with self._metrics_lock:
                         if self.photo_metrics is not None:
@@ -132,6 +166,10 @@ def create_photo_backend(local_port=9000):
             result = super().send_packet(pkt)
             try:
                 raw = bytes(pkt.get_buffer())
+                if flight_record is not None:
+                    with self._metrics_lock:
+                        flight_record["send_result"] = result
+                        flight_record["send_completed_monotonic_ns"] = time.perf_counter_ns()
                 cmd = struct.unpack("<H", raw[5:7])[0] if len(raw) >= 11 else None
                 payload = raw[9:-2]
                 completion = None
@@ -162,6 +200,9 @@ def create_photo_backend(local_port=9000):
             if len(data) >= 9 and data[0] == 0xCC:
                 command_id = struct.unpack("<H", data[5:7])[0]
                 sequence_id = struct.unpack("<H", data[7:9])[0]
+            if command_id == FLIGHT_MSG and len(data) >= 35:
+                with self._metrics_lock:
+                    self._last_flight_payload = (recv_time, bytes(data[9:-2]))
             with self._metrics_lock:
                 metrics = self.photo_metrics
                 if metrics is not None:
@@ -179,10 +220,23 @@ def create_photo_backend(local_port=9000):
                 if metrics is not None and result is True:
                     metrics["valid_drone_packets"] += 1
                     if command_id is not None:
-                        from tellopy._internal.tello import FLIGHT_MSG
                         if command_id == FLIGHT_MSG:
                             metrics["telemetry_packets"] += 1
                             metrics["last_telemetry_ns"] = now_ns
+                if command_id in (TAKEOFF_CMD, LAND_CMD):
+                    match = next((item for item in reversed(self._flight_command_packets)
+                                 if item["command_id"] == command_id
+                                 and item["sequence_id"] == sequence_id), None)
+                    response = {
+                        "monotonic_ns": now_ns, "command_id": command_id,
+                        "sequence_id": sequence_id, "correlated": match is not None,
+                        "parser_accepted": result is True,
+                        "status": "generic_ack_semantics_unknown" if result is True else "not_accepted",
+                        "payload_hex": bytes(data[9:-2]).hex() if len(data) >= 11 else None,
+                    }
+                    self._flight_command_responses.append(response)
+                    if match is not None:
+                        match["response"] = response
                 # TelloPy returns False for unhandled commands, including 0x0030.
                 # Correlation is an observation, not proof of a successful ACK.
                 if metrics is not None:
@@ -259,6 +313,8 @@ class _PhotoDriver:
         self._jpeg = None
         self._last_sent_quality = None
         self._request_sequence = 0
+        self._hover = None
+        self._skip_initial_quality_on_open = False
 
     def _on_file(self, event, sender, data, **kwargs):
         # TelloPy's event dispatcher is shared across instances.
@@ -281,7 +337,7 @@ class _PhotoDriver:
                     self._backend.subscribe(
                         event, lambda label=label, **kwargs:
                         self._backend.record_connection_event(label, **kwargs))
-            print(f"TelloPy: native povezava na {self.host}:8889 (lokalni UDP 9000), čakam do 10 s ...", flush=True)
+            logger.info("TelloPy: native povezava na %s:8889 (native UDP), čakam do 10 s ...", self.host)
             connection_started_ns = time.perf_counter_ns()
             try:
                 self._backend.connect()
@@ -307,7 +363,8 @@ class _PhotoDriver:
                         "missing_fragments": None, "missing_bytes": None,
                     },
                 ) from exc
-            self.set_photo_quality(self.photo_quality)
+            if not self._skip_initial_quality_on_open:
+                self.set_photo_quality(self.photo_quality)
             self._failed = False
         except BaseException:
             self.close()
@@ -334,7 +391,7 @@ class _PhotoDriver:
             raise RuntimeError("Nastavitve kakovosti JPEG ni bilo mogoče poslati.")
         self.photo_quality = quality
         self._last_sent_quality = quality
-        print(f"Zahtevana kakovost JPEG: {quality}; uporabo preveri s primerjavo fotografij.")
+        logger.info("Zahtevana kakovost JPEG: %s; uporabo preveri s primerjavo fotografij.", quality)
 
     def take_photo(self, timeout=30.0) -> Photo:
         if not math.isfinite(timeout) or timeout <= 0:
@@ -346,6 +403,8 @@ class _PhotoDriver:
         try:
             self._received.clear()
             self._jpeg = None
+            if self._last_sent_quality is None:
+                self.set_photo_quality(self.photo_quality)
             self._pending = True
             self._request_sequence += 1
             request_id = f"native-photo-{self._request_sequence:04d}"
@@ -358,7 +417,25 @@ class _PhotoDriver:
             if self._backend.take_picture() is False:
                 raise RuntimeError("Ukaza za fotografiranje ni bilo mogoce poslati.")
             wait_started_ns = time.perf_counter_ns()
-            received = self._received.wait(timeout)
+            if self._hover is None:
+                received = self._received.wait(timeout)
+            else:
+                deadline = time.monotonic() + timeout
+                received = False
+                while not received and time.monotonic() < deadline:
+                    try:
+                        self._hover.check()
+                    except RuntimeError as exc:
+                        self._annotate_hover_abort(exc, request_id, settings, started_ns,
+                                                   wait_started_ns)
+                        raise
+                    received = self._received.wait(min(0.1, max(0, deadline - time.monotonic())))
+                try:
+                    self._hover.check()
+                except RuntimeError as exc:
+                    self._annotate_hover_abort(exc, request_id, settings, started_ns,
+                                               wait_started_ns)
+                    raise
             waited_seconds = (time.perf_counter_ns() - wait_started_ns) / 1_000_000_000
             if not received:
                 elapsed = (time.perf_counter_ns() - started_ns) / 1_000_000_000
@@ -480,7 +557,54 @@ class _PhotoDriver:
         }
         return PhotoCaptureTimeout(message, diagnostics)
 
+    def _annotate_hover_abort(self, error, request_id, settings, started_ns, wait_started_ns):
+        elapsed = (time.perf_counter_ns() - started_ns) / 1_000_000_000
+        waited = (time.perf_counter_ns() - wait_started_ns) / 1_000_000_000
+        diagnostic = self._transfer_timeout(request_id, settings, started_ns, elapsed, waited).diagnostics
+        diagnostic["photo_transport_failure_kind"] = diagnostic.get("failure_kind")
+        diagnostic["failure_kind"] = "photo_aborted_by_native_flight_guard"
+        diagnostic["flight_guard_error"] = str(error)
+        diagnostic["flight_guard_diagnostics"] = getattr(error, "diagnostics", None)
+        error.diagnostics = diagnostic
+
+    @contextmanager
+    def hover_for_photos(self, min_battery, *, ground_confirmed=False,
+                         max_seconds=90, telemetry_timeout=3, laboratory_landing_retries=False):
+        from ._native_hover import _NativeHover
+        if self._hover is not None:
+            raise RuntimeError("Native let je že aktiven.")
+        guard = _NativeHover(self._backend, min_battery,
+                             ground_confirmed=ground_confirmed, max_seconds=max_seconds,
+                             telemetry_timeout=telemetry_timeout)
+        guard._laboratory_landing_retries = laboratory_landing_retries
+        self._hover = guard
+        try:
+            with guard.flight():
+                yield
+        finally:
+            if getattr(guard, "landing_unconfirmed", False) is not True:
+                self._hover = None
+
+    def confirm_hover_landed(self):
+        """Release retained native resources after operator confirms physical landing."""
+        if self._hover is None or not self._hover.landing_unconfirmed:
+            raise RuntimeError("Ni odprt native pristanek, ki caka na potrditev operaterja.")
+        self._hover.confirm_operator_landed()
+        self._hover = None
+
+    def preflight_snapshot(self, min_battery, *, timeout=5.0):
+        if self._backend is None:
+            raise RuntimeError("Native telemetrijska povezava ni odprta.")
+        from ._native_hover import _NativeHover
+        probe = _NativeHover(self._backend, min_battery)
+        return probe.snapshot_preflight(timeout=timeout)
+
     def close(self):
+        if self._hover is not None and getattr(self._hover, "landing_unconfirmed", False) is True:
+            error = RuntimeError(
+                "Native foto povezava ostane odprta, dokler operater fizicno ne potrdi pristanka.")
+            error.preserve_drone_wifi = True
+            raise error
         backend = self._backend
         if backend is None:
             return

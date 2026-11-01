@@ -258,3 +258,20 @@ def test_successful_capture_still_returns_original_jpeg_and_request_id():
     assert photo.jpeg == jpeg
     assert (photo.width, photo.height) == (16, 12)
     assert photo.request_id == "native-photo-0001"
+
+
+def test_flight_guard_abort_keeps_current_photo_transport_diagnostics():
+    backend = DiagnosticBackend()
+    driver = _PhotoDriver(backend_factory=lambda: backend)
+
+    class Guard:
+        def check(self):
+            raise RuntimeError("telemetry stale")
+
+    driver._hover = Guard()
+    with driver:
+        with pytest.raises(RuntimeError, match="telemetry stale") as caught:
+            driver.take_photo(timeout=1)
+    assert caught.value.diagnostics["failure_kind"] == "photo_aborted_by_native_flight_guard"
+    assert caught.value.diagnostics["flight_guard_error"] == "telemetry stale"
+    assert caught.value.diagnostics["request_id"] == "native-photo-0001"

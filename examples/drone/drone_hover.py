@@ -1,10 +1,14 @@
 """Vzlet, dve sekundi RC=0, pristanek. Ta skripta dejansko vzleti."""
 
 from pathlib import Path
+import logging
 
 from drone_capture.hardware.wifi import drone_wifi
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import RC, TelloDriver, validate_duration
+from drone_capture.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
 DURATION_SECONDS = 2.0
@@ -20,16 +24,17 @@ def main():
         with driver as drone:
             with drone.flight():
                 drone.pulse(COMMAND, seconds=DURATION_SECONDS)
-        print("SDK je potrdil ukaz land.")
+        logger.info("SDK je potrdil ukaz land.")
 
 
 
 if __name__ == "__main__":
+    configure_logging()
     try:
         main()
     except KeyboardInterrupt:
-        print("Prekinjeno; izveden je bil poskus pristanka, če se je let že začel.")
+        logger.warning("Prekinjeno; izveden je bil poskus pristanka, če se je let že začel.")
         raise SystemExit(130)
     except Exception as exc:
-        print(f"Napaka: {exc}")
+        logger.error("Napaka: %s", exc)
         raise SystemExit(1)

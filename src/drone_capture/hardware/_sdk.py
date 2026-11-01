@@ -12,7 +12,7 @@ from typing import Callable, Iterator, Protocol
 from ..models import RC
 from ..validation import validate_duration
 
-LOG = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # Requested bitrate in Mbit/s; native stream resolution remains unchanged.
 CAMERA_PROFILES = {1: 5, 2: 4, 3: 3, 4: 2, 5: 1}
@@ -126,13 +126,13 @@ class _SdkDriver:
         except Exception as exc:
             if "unknown command" not in str(exc).lower():
                 raise RuntimeError(f"Nastavitev kakovosti kamere ni uspela: {exc}") from exc
-            LOG.warning(
+            logger.warning(
                 "Firmware ne podpira setbitrate. Profil %s NI uporabljen; "
                 "kamera bo uporabljala privzeto bitno hitrost in izvorno ločljivost.", quality
             )
             return False
         self.camera_quality = quality
-        print(f"Profil kamere {quality}: {bitrate} Mbit/s (SDK potrjeno).")
+        logger.info("Profil kamere %s: %s Mbit/s (SDK potrjeno).", quality, bitrate)
         return True
 
     @contextmanager
@@ -194,14 +194,14 @@ class _SdkDriver:
         try:
             backend.send_rc_control(0, 0, 0, 0)
         except Exception:
-            LOG.exception("Pošiljanje RC=0 ni uspelo; vseeno poskušam pristati.")
+            logger.exception("Pošiljanje RC=0 ni uspelo; vseeno poskušam pristati.")
         for attempt in range(2):
             try:
                 backend.land()
                 self._may_be_flying = False
                 return
             except Exception:
-                LOG.exception("Pristanek ni potrjen (poskus %s/2).", attempt + 1)
+                logger.exception("Pristanek ni potrjen (poskus %s/2).", attempt + 1)
         raise RuntimeError("Pristanek NI potrjen po dveh poskusih.")
 
     def close(self) -> None:

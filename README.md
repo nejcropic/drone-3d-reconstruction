@@ -24,6 +24,8 @@ uv run --locked python examples/capturing/capture_statistics.py
 | drone_photo.py | ENTER zajame originalni JPEG, Q + ENTER konča; brez vzleta |
 | automate_capture.py | Serija po izbranem načinu iz `config.yaml`; brez vzleta ali premikov |
 | capture_statistics.py | Rich primerjava ene izbrane seje; podpira oba načina zajema |
+| photo_preflight.py | Pasivni native snapshot; brez foto ali letnih ukazov |
+| photo_hover.py | Eksperimentalni native let s fotografijami; samo zavarovan laboratorij |
 | drone_hover.py | Dejanski vzlet, 2 s RC=0, pristanek |
 | drone_movement.py | Dejanski vzlet, 1 s majhen premik naprej, pristanek |
 
@@ -76,8 +78,10 @@ zasuk v smeri ure; niso m/s ali osi OptiTrack. Omejitev je privzeto ±20 in do 1
 
 Na Windows primeri samodejno preklopijo na nastavljeni SSID, nato po zaprtju
 povezave z dronom obnovijo prejšnji Wi-Fi. Obnova se poskusi tudi ob napaki ali
-Ctrl+C. Če so že na Tellu, omrežja ne spreminjajo; če prej niso bili povezani,
-se na koncu odklopijo. Prisilno zaprtje procesa ne more izvesti obnove.
+Ctrl+C, razen če native pristanek ni potrjen; takrat se povezava in Wi-Fi ohranita
+za operaterjevo fizično preverjanje. Če so že na Tellu, omrežja ne spreminjajo;
+če prej niso bili povezani, se na koncu odklopijo. Prisilno zaprtje procesa ne
+more izvesti obnove.
 
 Uporabijo shranjeni profil; če ga ni, poskusijo začasno povezavo na odprti Tello.
 Za dron z geslom najprej shrani profil v Windows. Če se ime profila razlikuje od
@@ -107,7 +111,7 @@ standardnem omrežju Tella /24 (npr. 192.168.10.x). Sam SSID še ne pomeni,
 da je Windows zaključil DHCP.
 
 `TelloDriver` podpira `status()`, `camera()`, `take_photo()`,
-`set_camera_quality()`, `set_photo_quality()`, `flight()`, `pulse()` in `land()`.
+`set_camera_quality()`, `set_photo_quality()`, `flight()`, `photo_hover()`, `pulse()` in `land()`.
 Povezavo odpre ob prvem klicu metode. Prva uporabljena metoda izbere SDK za status/let/video ali binarni protokol
 za originalne fotografije. Menjava protokola v isti seji je blokirana.
 Na uporabnikovem dronu je native povezava po SDK timeoutih spet uspela po
@@ -117,10 +121,13 @@ ne zaganjaj SDK statusa. Samodejna menjava ni fizično potrjena.
 `with TelloDriver()` sam ne pošlje nobenega ukaza. Wi-Fi upravljajo primeri z
 zunanjim kontekstom `drone_wifi`, zato se najprej konča delo z dronom.
 
-Polne fotografije med aktivnim `flight()` ali `camera()` trenutno niso podprte:
-preklop protokola je blokiran. Vzlet in fotografiranje v istem protokolu bosta
-ločena naslednja razvojna naloga. Status in ročni premiki v svetu OptiTrack še
-niso del zaprte regulacijske zanke. API uporablja en lastnik v eni niti.
+`photo_hover()` je po enem nadzorovanem strojno izvedenem pristajalnem preizkusu
+spet dostopen kot eksperimentalna funkcija; sam let s fotografiranjem še ni bil
+strojno preverjen. Zaženi ga samo v zavarovanem laboratoriju z opazovalcem in
+neodvisnim obvladovanjem. Zahteva svežo telemetrijo, dovolj baterije, fizično
+potrditev tal pred vzletom, en vnos `VZLET`, watchdog in fizično potrditev
+pristanka pred cleanupom. Izguba povezave lahko prepreči pristanek. `flight()` in
+`camera()` ostaneta SDK operaciji; menjava protokola v isti seji je blokirana.
 
 ## Kakovost in podatki
 
@@ -287,8 +294,9 @@ Konstruktor ne zažene ničesar; vstop v kontekst zažene delovno nit.
 slike ostanejo. Privzeti `capture.write_mode: inline` zapisuje serijsko. `background` prekriva
 zapis prejšnje slike z naslednjim zajemom z eno zapisovalno nitjo in omejeno vrsto.
 Oba načina počakata na zapis in preneseta napake; foto zahteve ostanejo serijske.
-To še ne omogoča letenja s fotografiranjem: SDK/native protokolov ne mešamo,
-sočasno vodenje v native protokolu in odziv na napako zajema še zahtevata razvoj.
+BackgroundCapture ne upravlja leta. `photo_hover.py` je zdaj eksperimentalni,
+z varovalkami omejen laboratorijski primer; uspešen pristajalni preizkus sam po
+sebi ne preveri foto leta ali odziva na vse napake.
 
 Ročni preizkus: ob `capture.mode: photo` zaženi
 `uv run examples/capturing/automate_capture.py`. Preveri 10 JPEG-jev in CSV,
@@ -378,3 +386,97 @@ parser_accepted in payload_hex sta izpisana, statusni pomen ostaja neznan.
 photo_cooldown.py je trenutno nastavljen na samostojen blok 30 fotografij s
 premorom 0.5 s, da se ne ponavlja celotna matrika. Izpis načrta sledi konstantama
 DELAYS/COUNT. Za prvotno matriko nastavi DELAYS=(0.5, 0.25, 0.0), COUNT=15.
+
+### Native `photo_hover`: eksperimentalni laboratorijski preizkus
+
+Po nadzorovani laboratorijski seji `native_landing_20261101_182222_459968` je
+primer ponovno omogočen z obstoječimi varovalkami. Dejanski native foto let še
+ni bil izveden. Primer uporabljaj samo v zavarovanem laboratoriju z opazovalcem,
+neodvisnim obvladovanjem in neposrednim fizičnim nadzorom. Pasivni preflight:
+
+```powershell
+uv run --locked python examples/test_speed/photo_preflight.py
+```
+
+V seji `photo_hover_20261101_174906_675682` je `preflight.json` nastal v mapi
+zajema; poznejši `ensure_empty_output_dir()` jo je zato zavrnil šele po vzletu.
+`failure.json` kaže `land_send_result: true`, vendar zadnja sveža telemetrija še
+poroča `em_sky=1`, višino 9 in letni način 11. To ni potrjen pristanek. Poročilo
+ne beleži števila ali vrstnega reda poslanih native paketov. TelloPy 0.7.0 izvorno
+pošlje en `LAND_CMD` iz pristajalnega klica, hkrati pa sprejemna nit redno pošilja
+nevtralne `STICK_CMD`; za ta incident ni bilo packet trace-a, ki bi potrdil
+dejansko število. `send_result` potrjuje samo lokalni UDP send, ne izvedbe ukaza.
+
+Zdaj sta predvideni ločeni `preflight/` in `capture/` podmapi ter preverjanje
+zapisljivosti pred operacijo. Ob nepotrjenem pristanku gonilnik ohrani sprejemnik,
+native povezavo in Wi-Fi; `confirm_native_landed()` dovoli cleanup šele po fizični
+potrditvi operaterja. Če nadaljnji laboratorijski program ob napaki ujame izjemo,
+mora ostati znotraj obeh kontekstov, zapisati diagnostiko in počakati na vidno
+potrditev operaterja; brez potrditve ne sme zapustiti procesa ali obnoviti Wi-Fi.
+Popolna izguba zveze lahko prepreči pristanek. Firmware failsafe ni potrjen.
+
+V nadzorovani seji 182222 je bil en pristanek opažen prek trenda telemetrije in
+ločeno fizično potrjen z `PRISTAL`; ACK sam ni dokaz izvedbe. To še ne potrjuje
+odpovednih scenarijev, ponovnega pristajanja ali pristanka ob izgubi zveze.
+Simulirani pytest paketi in lažni UDP transport niso dokaz strojnega pristanka.
+Testi ne povezujejo drona in ne spreminjajo Wi-Fi.
+
+
+## Nadzorovan laboratorijski preizkus native pristanka
+
+Ločen primer brez fotografij ostaja uporaben za nadaljnjo diagnostiko pristanka.
+Po ponovnem vklopu drona ga zaženi samo v zavarovanem laboratoriju z neodvisnim
+fizičnim obvladovanjem:
+
+```powershell
+uv run --locked python examples/test_speed/native_hover_landing.py
+```
+
+Izhodno mapo in zapis plana pripravi pred povezavo/vzletom. Sledi pasivni preflight,
+nato operater potrdi tla, mirujoče motorje in prostor z vnosom VZLET. En sam native
+vzlet, potrditev nove telemetrije, 2 s umiritve, 2 s lebdenja; brez fotografij,
+SDK, bočnih premikov, yaw ali emergency. Watchdog ima 20 s omejitev in 2 s
+omejitev starosti telemetrije. Pristajalni postopek do 12 s pošilja LAND približno
+vsako sekundo; to je ponavljanje navadnega pristanka, ne vzleta ali emergency.
+Nevtralnega native heartbeat/stick mehanizma ne spreminja: njegov vpliv še ni
+strojno razjasnjen. Popolna izguba povezave lahko prepreči izvedbo vseh ukazov.
+
+Po pristajalnem poskusu povezava ostane odprta ZNOTRAJ Wi-Fi/Tello kontekstov.
+Vpiši LAND za dodatno zahtevo ali PRISTAL šele po fizičnem preverjanju tal in
+mirujočih motorjev. Šele PRISTAL dovoljuje cleanup in obnovo Wi-Fi; sam ACK ali
+telemetrija ne pomenita potrditve. Ctrl+C med letom sproži pristanek; v potrditveni
+zanki Ctrl+C/EOF ne dovolita cleanup in povzročita dodaten poskus LAND. Prisilna
+ustavitev procesa/računalnika ni obvladana s tem varovalom. Ob odsotnem stdin
+zanka ostane odprta; uporabi dogovorjeno fizično obvladovanje, ne računaj na UI.
+
+Rezultati v data/speed_tests/native_landing_*/: plan.json, preflight.json,
+error.json in flight.json s telemetrijsko zgodovino ter takeoff/land/stick paketi
+in odgovori. flight.json se osveži pred vsakim operaterjevim vnosom. To ni PCAP
+ali dokaz dostave UDP. TelloDriver.laboratory_hover() omogoča samo ta ločen
+preizkus; take_photo/pulse/SDK so v njem zavrnjeni. En strojni pristajalni potek
+je pregledan, vendar foto let in odpovedni scenariji ostajajo nepreizkušeni.
+
+Seja `native_landing_20261101_182222_459968` je poslala en takeoff, 12 LAND in
+575 nevtralnih STICK paketov ter zabeležila 168 telemetrijskih vzorcev. Po LAND
+telemetrija kaže spust z višine 10 na 0 in nato `em_sky=0`, `fly_mode=6`, hitrost
+0. Vseh 13 ACK je generičnih in njihovega pomena za uspeh pristanka ne poznamo.
+Operater je vpisal `PRISTAL` po fizičnem preverjanju tal in mirujočih motorjev;
+povezava se je nato zaprla in Wi-Fi obnovil. To potrjuje ta en nadzorovan pristanek,
+ne vseh odpovednih poti ali delovanja ob izgubi povezave.
+
+`photo_hover.py` zbere 15 JPEG low z inline zapisom, enosekundnim razmikom med
+zahtevami in 0,5 s premorom po prejemu. Pred povezavo pripravi ločeni izhodni
+mapici in shrani plan; pred vzletom shrani preflight in zahteva `VZLET`. Po foto
+napaki/watchdogu/Ctrl+C poskuša pristati. Če pristanek ni potrjen samodejno,
+povezava in Wi-Fi ostaneta odprta; fizično preveri tla in motorje, nato vpiši
+`PRISTAL`. Ne računaj na pristajalni failsafe ob izgubi povezave.
+
+## Logiranje
+
+Primeri ob zagonu izrecno nastavijo skupno logiranje iz `drone_capture`.
+Privzeti nivo je INFO; po potrebi lahko v svojem zagonskem primeru pokličeš
+`configure_logging(logging.DEBUG)` za podrobno diagnostiko. Uvoz knjižnice
+sam ne nastavlja root loggerja ali handlerjev. JSON diagnostični posnetki se
+še naprej shranjujejo v rezultatih; konzola izpiše povzetek, podrobnosti pa so
+na voljo na DEBUG. `input()`/questionary pozivi in Rich tabele ostajajo
+interaktivni izpisi.

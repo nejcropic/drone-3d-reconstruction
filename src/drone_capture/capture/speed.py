@@ -5,6 +5,7 @@ from datetime import datetime
 from io import BytesIO
 from itertools import product
 from pathlib import Path
+import logging
 import csv
 import json
 import random
@@ -15,6 +16,8 @@ from PIL import Image
 import yaml
 
 from .reliability import ensure_empty_output_dir, write_failure_report
+
+logger = logging.getLogger(__name__)
 
 
 def _save_checked(path, jpeg):
@@ -67,7 +70,7 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
         csv_writer.writeheader()
         stream.flush()
         for block, (repeat, quality, interval, write_mode) in enumerate(plan, 1):
-            print(f"[{block}/{len(plan)}] JPEG {quality}, interval {interval:g} s, zapis {write_mode}", flush=True)
+            logger.info("[%s/%s] JPEG %s, interval %g s, zapis %s", block, len(plan), quality, interval, write_mode)
             drone.set_photo_quality(quality)
             try:
                 warmup = drone.take_photo(timeout=timeout)
@@ -136,7 +139,7 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
             blocks.append(dict(quality=quality, interval=interval, write_mode=write_mode,
                                repeat=repeat, seconds=elapsed, images=count,
                                seconds_per_image=elapsed / count))
-            print(f"  {count} slik / {elapsed:.2f} s ({elapsed/count:.3f} s/sliko)", flush=True)
+            logger.info("  %s slik / %.2f s (%.3f s/sliko)", count, elapsed, elapsed / count)
             (output_dir / "blocks.json").write_text(json.dumps(blocks, indent=2), encoding="utf-8")
     summary = []
     for quality, interval, write_mode in combinations:

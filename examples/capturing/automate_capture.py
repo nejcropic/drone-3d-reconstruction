@@ -1,12 +1,16 @@
 """Capture the configured photo or video-frame series without flight."""
 
 from datetime import datetime
+import logging
 from pathlib import Path
 
 from drone_capture.capture import BackgroundCapture
 from drone_capture.config import load_capture_config, load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
+from drone_capture.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "config.yaml"
@@ -19,8 +23,8 @@ def main():
     mode = capture_config["mode"]
     session_dir = OUTPUT_ROOT / f"series_{datetime.now():%Y%m%d_%H%M%S_%f}_{mode}"
     protocol = "native TelloPy" if mode == "photo" else "SDK video"
-    print(f"Način: {mode} ({protocol}); ta seja ne bo vzletela ali premikala drona.")
-    print("Pri menjavi photo/video_frame zapri program, izklopi/vklopi Tello in nato zaženi drug način.")
+    logger.info("Način: %s (%s); ta seja ne bo vzletela ali premikala drona.", mode, protocol)
+    logger.info("Pri menjavi photo/video_frame zapri program, izklopi/vklopi Tello in nato zaženi drug način.")
     with drone_wifi(CONFIG_PATH):
         with TelloDriver(**drone_config) as drone:
             with BackgroundCapture(
@@ -35,19 +39,20 @@ def main():
                 readiness_timeout_seconds=capture_config["readiness_timeout_seconds"],
             ) as capture:
                 results = capture.wait()
-    print(f"Shranjeno {len(results)} posnetkov in capture_metadata.csv v {session_dir}")
+    logger.info("Shranjeno %s posnetkov in capture_metadata.csv v %s", len(results), session_dir)
     if results:
         if mode == "video_frame":
-            print(f"Ogrevanje videotoka: {results[0].warmup_duration_seconds:.2f} s.")
-        print(f"Zajem serije: {results[0].series_capture_duration_seconds:.2f} s.")
+            logger.info("Ogrevanje videotoka: %.2f s.", results[0].warmup_duration_seconds)
+        logger.info("Zajem serije: %.2f s.", results[0].series_capture_duration_seconds)
 
 
 if __name__ == "__main__":
+    configure_logging()
     try:
         main()
     except (KeyboardInterrupt, EOFError):
-        print("Serija prekinjena. Že shranjeni posnetki in metapodatki ostanejo.")
+        logger.warning("Serija prekinjena. Že shranjeni posnetki in metapodatki ostanejo.")
     except Exception as exc:
-        print(f"Napaka zajema: {exc}")
-        print("Po timeoutu foto povezave ali menjavi protokola izklopi/vklopi Tello pred ponovnim poskusom.")
+        logger.error("Napaka zajema: %s", exc)
+        logger.error("Po timeoutu foto povezave ali menjavi protokola izklopi/vklopi Tello pred ponovnim poskusom.")
         raise SystemExit(1)

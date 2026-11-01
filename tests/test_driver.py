@@ -13,8 +13,10 @@ class UnifiedDriverTests(unittest.TestCase):
     def setUp(self):
         self.sdk, self.photo = MagicMock(), MagicMock()
         self.sdk._may_be_flying = False
+        self.sdk.min_battery = 50
         self.sdk.flight.side_effect = lambda: nullcontext(self.sdk)
         self.sdk.camera.side_effect = lambda: nullcontext("reader")
+        self.photo.hover_for_photos.side_effect = lambda *args, **kwargs: nullcontext()
         for name, adapter in (("_SdkDriver", self.sdk), ("_PhotoDriver", self.photo)):
             patcher = patch(f"drone_capture.hardware.tello.{name}", return_value=adapter)
             patcher.start()
@@ -49,6 +51,26 @@ class UnifiedDriverTests(unittest.TestCase):
                 drone.take_photo()
         self.photo.__enter__.assert_not_called()
         self.sdk.close.assert_called_once()
+
+    def test_photo_hover_uses_native_adapter_under_guarded_context(self):
+        with self.driver as drone:
+            with drone.photo_hover(ground_confirmed=True, max_seconds=90, telemetry_timeout=3):
+                self.assertEqual(drone._active_operation, "photo_hover")
+        self.photo.hover_for_photos.assert_called_once_with(
+            50, max_seconds=90, telemetry_timeout=3, ground_confirmed=True)
+        self.photo.__enter__.assert_called_once()
+        self.sdk.__enter__.assert_not_called()
+
+    def test_preflight_snapshot_uses_native_without_quality_or_flight_commands(self):
+        self.photo.preflight_snapshot.return_value = {"sample_received": True}
+        with self.driver as drone:
+            report = drone.photo_preflight_snapshot(timeout=4)
+        self.assertEqual(report, {"sample_received": True})
+        self.photo.preflight_snapshot.assert_called_once_with(50, timeout=4)
+        self.photo.set_photo_quality.assert_not_called()
+        self.photo.take_photo.assert_not_called()
+        self.photo.hover_for_photos.assert_not_called()
+        self.sdk.__enter__.assert_not_called()
 
     def test_photo_during_preview_rejected(self):
         with self.driver as drone:

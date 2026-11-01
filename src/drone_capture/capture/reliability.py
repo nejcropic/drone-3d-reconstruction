@@ -4,16 +4,38 @@ from datetime import datetime
 from pathlib import Path
 import csv
 import json
+import logging
 import statistics
 import time
 
 from ..validation import validate_capture_interval, validate_capture_timeout
+
+logger = logging.getLogger(__name__)
 
 
 def ensure_empty_output_dir(output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     if any(output_dir.iterdir()):
         raise FileExistsError(f"Mapa rezultatov ni prazna: {output_dir}")
+
+
+def prepare_photo_hover_output(output_dir: Path) -> tuple[Path, Path, Path]:
+    """Create isolated preflight/capture folders and prove they are writable.
+
+    Existing results are never removed. Call before opening a flight operation.
+    """
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=False)
+    preflight_dir = output_dir / "preflight"
+    capture_dir = output_dir / "capture"
+    preflight_dir.mkdir()
+    capture_dir.mkdir()
+    for directory in (output_dir, preflight_dir, capture_dir):
+        probe = directory / ".write_probe"
+        with probe.open("x", encoding="utf-8") as stream:
+            stream.write("ok")
+        probe.unlink()
+    return output_dir, preflight_dir, capture_dir
 
 
 def write_failure_report(output_dir: Path, error: BaseException, *, context=None) -> dict:
@@ -26,6 +48,9 @@ def write_failure_report(output_dir: Path, error: BaseException, *, context=None
         "error_type": type(error).__name__,
         "message": str(error),
         "diagnostics": diagnostics,
+        "landing_error": getattr(error, "landing_error", None),
+        "landing_diagnostics": getattr(error, "landing_diagnostics", None),
+        "cleanup_errors": getattr(error, "cleanup_errors", []),
         "context": context or {},
     }
     # Serialize before opening the report: non-JSON protocol objects must not
@@ -39,8 +64,69 @@ def write_failure_report(output_dir: Path, error: BaseException, *, context=None
         with path.open("x", encoding="utf-8") as stream:
             stream.write(serialized)
     except FileExistsError:
-        return json.loads(path.read_text(encoding="utf-8"))
+        existing = json.loads(path.read_text(encoding="utf-8"))
+        landing_error = getattr(error, "landing_error", None)
+        landing_diagnostics = getattr(error, "landing_diagnostics", None)
+        cleanup_errors = getattr(error, "cleanup_errors", [])
+        if landing_error:
+            diagnostics = existing.get("diagnostics")
+            if isinstance(diagnostics, dict):
+                diagnostics["landing_error"] = landing_error
+                if landing_diagnostics is not None:
+                    diagnostics["landing"] = landing_diagnostics
+                if cleanup_errors:
+                    diagnostics["cleanup_errors"] = cleanup_errors
+            else:
+                existing["landing_error"] = landing_error
+        if landing_diagnostics is not None:
+            existing["landing_diagnostics"] = landing_diagnostics
+        if cleanup_errors:
+            existing["cleanup_errors"] = cleanup_errors
+        secondary = {"error_type": type(error).__name__, "message": str(error),
+                     "context": context or {}}
+        if landing_error:
+            secondary["landing_error"] = landing_error
+        if landing_diagnostics is not None:
+            secondary["landing_diagnostics"] = landing_diagnostics
+        if cleanup_errors:
+            secondary["cleanup_errors"] = cleanup_errors
+        errors = existing.get("secondary_errors", [])
+        repeats_primary = (existing.get("error_type") == secondary["error_type"]
+                           and existing.get("message") == secondary["message"]
+                           and existing.get("context", {}) == secondary["context"])
+        if not repeats_primary and secondary not in errors:
+            errors = existing.setdefault("secondary_errors", errors)
+            errors.append(secondary)
+        path.write_text(json.dumps(existing, indent=2, ensure_ascii=False,
+                                   default=lambda value: {"type": type(value).__name__,
+                                                          "repr": repr(value)}) + "\n",
+                         encoding="utf-8")
+        return existing
     return payload
+
+
+def write_failure_report_safely(output_dir: Path, error: BaseException, *, context=None) -> dict | None:
+    """Best-effort report without replacing the operation's original exception."""
+    try:
+        payload = write_failure_report(output_dir, error, context=context)
+        try:
+            error.failure_report_path = str(Path(output_dir) / "failure.json")
+        except Exception:
+            pass
+        return payload
+    except Exception as report_error:
+        detail = {"error_type": type(report_error).__name__, "message": str(report_error)}
+        try:
+            error.failure_report_error = detail
+        except Exception:
+            pass
+        logger.error("Ne morem zapisati failure.json: %s: %s", detail["error_type"], detail["message"])
+        diagnostics = getattr(error, "diagnostics", None)
+        return {
+            "failure_kind": ((diagnostics or {}).get("failure_kind") or "unclassified_failure"),
+            "error_type": type(error).__name__, "message": str(error),
+            "diagnostics": diagnostics, "failure_report_error": detail,
+        }
 
 
 def format_timeout_observations(failure: dict) -> list[str]:
@@ -95,13 +181,22 @@ def summarize_photo_reliability(output_dir: Path, rows: list[dict], *, planned: 
         "failure_kind": failure.get("failure_kind") if failure else None,
         "failure_message": failure.get("message") if failure else None,
     }
-    (output_dir / "summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    try:
+        (output_dir / "summary.json").write_text(
+            json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    except Exception as summary_error:
+        if failure is None:
+            raise
+        summary["summary_write_error"] = {
+            "error_type": type(summary_error).__name__, "message": str(summary_error),
+        }
+        logger.error("Ne morem zapisati summary.json: %s: %s", type(summary_error).__name__, summary_error)
     return summary
 
 
 def run_photo_reliability_test(drone, output_dir: Path, *, count=15, quality="low",
-                               interval_seconds=1.0, timeout=30.0, post_transfer_delay_seconds=0.0) -> dict:
+                               interval_seconds=1.0, timeout=30.0, post_transfer_delay_seconds=0.0,
+                               raise_on_failure=False) -> dict:
     """Run one native session; save each successful JPEG inline and abort on first error."""
     if type(count) is not int or count < 1:
         raise ValueError("count mora biti pozitivno celo stevilo.")
@@ -115,6 +210,7 @@ def run_photo_reliability_test(drone, output_dir: Path, *, count=15, quality="lo
               "data_packets", "duplicate_packets", "bytes", "write_seconds", "filename"]
     csv_path = output_dir / "measurements.csv"
     failure = None
+    failure_exception = None
     with csv_path.open("x", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
@@ -132,7 +228,8 @@ def run_photo_reliability_test(drone, output_dir: Path, *, count=15, quality="lo
                 try:
                     photo = drone.take_photo(timeout=timeout)
                 except Exception as exc:
-                    failure = write_failure_report(output_dir, exc, context={
+                    failure_exception = exc
+                    failure = write_failure_report_safely(output_dir, exc, context={
                         "test": "photo_reliability", "index": index + 1,
                         "successful_requests": len(rows), "planned_requests": count,
                         "quality": quality, "interval_seconds": interval_seconds,
@@ -167,16 +264,20 @@ def run_photo_reliability_test(drone, output_dir: Path, *, count=15, quality="lo
                 previous_start = started
                 previous_completed = completed
         except Exception as exc:
-            failure = write_failure_report(output_dir, exc, context={
+            failure_exception = exc
+            failure = write_failure_report_safely(output_dir, exc, context={
                 "test": "photo_reliability", "phase": "setup_or_inline_write",
                 "successful_requests": len(rows), "planned_requests": count,
                 "quality": quality, "interval_seconds": interval_seconds,
                         "post_transfer_delay_seconds": post_transfer_delay_seconds,
                 "write_mode": "inline", "timeout_seconds": timeout,
             })
-    return summarize_photo_reliability(output_dir, rows, planned=count, quality=quality,
-                                       interval_seconds=interval_seconds, failure=failure,
-                                       post_transfer_delay_seconds=post_transfer_delay_seconds)
+    summary = summarize_photo_reliability(output_dir, rows, planned=count, quality=quality,
+                                          interval_seconds=interval_seconds, failure=failure,
+                                          post_transfer_delay_seconds=post_transfer_delay_seconds)
+    if raise_on_failure and failure_exception is not None:
+        raise failure_exception
+    return summary
 
 
 def run_photo_cooldown_test(drone, output_dir: Path, *, delays=(0.5, 0.25, 0.0), count=15,
@@ -195,7 +296,7 @@ def run_photo_cooldown_test(drone, output_dir: Path, *, delays=(0.5, 0.25, 0.0),
     for index, delay in enumerate(delays, 1):
         if index > 1:
             time.sleep(delay)  # Also respect the pause across successful block boundaries.
-        print(f"Blok {index}/{len(delays)}: premor po JPEG {delay:g} s, {count} zahtev.", flush=True)
+        logger.info("Blok %s/%s: premor po JPEG %g s, %s zahtev.", index, len(delays), delay, count)
         summary = run_photo_reliability_test(
             drone, output_dir / f"block_{index:02d}_delay_{delay:g}", count=count,
             quality="low", interval_seconds=interval_seconds, timeout=timeout,

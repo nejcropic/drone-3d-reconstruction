@@ -16,7 +16,7 @@ import time
 
 from ..config import load_wifi_config
 
-LOG = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 DWORD = C.c_uint32
 
 
@@ -199,7 +199,7 @@ def drone_wifi(config_path: Path, *, backend_factory=WindowsWifi):
     profile = settings.get("profile", ssid)
     timeout = settings["timeout_seconds"]
     wifi = backend_factory()
-    changed, failed = False, False
+    changed, failed, preserve_for_operator = False, False, False
     try:
         interface = wifi.select_interface()
         previous = wifi.current(interface)
@@ -207,37 +207,42 @@ def drone_wifi(config_path: Path, *, backend_factory=WindowsWifi):
             saved = profile in wifi.profiles(interface)
             if not saved and "profile" in settings:
                 raise RuntimeError(f"Windows nima shranjenega Wi-Fi profila {profile!r}. Najprej se enkrat poveži ročno.")
-            print(f"Wi-Fi: povezujem na {ssid} ...", flush=True)
+            logger.info("Wi-Fi: povezujem na %s ...", ssid)
             changed = True  # Also restore after an interrupted/failed connection.
             if saved:
                 wifi.connect(interface, profile)
             else:
-                print("Wi-Fi: začasna povezava na odprto omrežje Tella (brez shranjenega profila).", flush=True)
+                logger.info("Wi-Fi: začasna povezava na odprto omrežje Tella (brez shranjenega profila).")
                 wifi.connect_open(interface, ssid)
             wait_for_connection(wifi, interface, profile if saved else None, ssid, timeout)
         local_ip = wifi.wait_for_ipv4(settings["drone_host"], timeout)
-        print(f"Wi-Fi: povezan na {ssid}; IPv4 {local_ip}.", flush=True)
+        logger.info("Wi-Fi: povezan na %s; IPv4 %s.", ssid, local_ip)
         yield
-    except BaseException:
+    except BaseException as exc:
         failed = True
+        preserve_for_operator = getattr(exc, "preserve_drone_wifi", False) is True
         raise
     finally:
         try:
-            if changed:
+            if preserve_for_operator:
+                logger.error("Wi-Fi ostaja na omrežju Tella; povezave ne obnavljam, ker "
+                             "native pristanek ni potrjen. Najprej fizično preveri dron.")
+            elif changed:
                 try:
                     if previous:
-                        print(f"Wi-Fi: vračam povezavo na {previous.ssid} ...", flush=True)
+                        logger.info("Wi-Fi: vračam povezavo na %s ...", previous.ssid)
                         if previous.profile:
                             wifi.connect(interface, previous.profile)
                         else:
                             wifi.connect_open(interface, previous.ssid)
                         wait_for_connection(wifi, interface, previous.profile or None, previous.ssid, timeout)
-                        print(f"Wi-Fi: povezava na {previous.ssid} obnovljena.", flush=True)
+                        logger.info("Wi-Fi: povezava na %s obnovljena.", previous.ssid)
                     else:
                         wifi.disconnect(interface)
                 except Exception:
                     if not failed:
                         raise
-                    LOG.exception("Prejšnje Wi-Fi povezave ni bilo mogoče obnoviti; poveži jo ročno.")
+                    logger.exception("Prejšnje Wi-Fi povezave ni bilo mogoče obnoviti; poveži jo ročno.")
         finally:
-            wifi.close()
+            if not preserve_for_operator:
+                wifi.close()

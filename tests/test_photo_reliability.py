@@ -26,6 +26,24 @@ def test_failure_report_serializes_protocol_state_and_displays_disconnect(tmp_pa
     assert write_failure_report(tmp_path, error) == report
 
 
+def test_failure_report_adds_landing_failure_without_replacing_photo_diagnostics(tmp_path):
+    from drone_capture.capture.reliability import write_failure_report
+
+    original = PhotoCaptureTimeout("photo timeout", {
+        "failure_kind": "photo_request_without_data", "request_id": "native-photo-9",
+    })
+    report = write_failure_report(tmp_path, original)
+    interruption = RuntimeError("Zajem prekinjen; pristanek sledi.")
+    interruption.landing_error = "Pristanek NI potrjen."
+    updated = write_failure_report(tmp_path, interruption, context={"phase": "cleanup"})
+
+    assert updated["diagnostics"]["failure_kind"] == original.diagnostics["failure_kind"]
+    assert updated["diagnostics"]["request_id"] == original.diagnostics["request_id"]
+    assert updated["diagnostics"]["landing_error"] == "Pristanek NI potrjen."
+    assert updated["secondary_errors"][0]["landing_error"] == "Pristanek NI potrjen."
+    assert updated["failure_kind"] == report["failure_kind"]
+
+
 def test_reliability_run_keeps_successful_jpeg_and_reports_first_timeout(tmp_path):
     buffer = BytesIO()
     Image.new("RGB", (24, 16), "green").save(buffer, format="JPEG")
