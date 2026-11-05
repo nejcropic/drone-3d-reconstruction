@@ -83,3 +83,39 @@ Ne enači uspešnega dekodiranja, ostrosti ali programske simulacije s temi doka
 - [SDK/native konflikt](https://github.com/hanyazou/TelloPy/issues/95): protokolov ne mešamo.
 - [Uporabnikova forum tema](https://tellopilots.com/threads/python-not-working-with-tello.6853/):
   SDK vzlet/pristanek in tekstovni UDP; brez rešitve native JPEG timeouta.
+
+## OptiTrack — laboratorijsko preverjanje 5. 11. 2026
+
+Delujoča povezava na istem računalniku:
+- Motive 2.3.7, NatNet 3.1.
+- Motive Local Interface: loopback.
+- Broadcast Frame Data in Rigid Bodies: On.
+- Transport: Unicast.
+- server_address in client_address: 127.0.0.1.
+- command_port: 1510, data_port: 1511.
+- TELLO_RB Streaming ID: 15; rigid_body_id: 15.
+
+check_optitrack.py je prejel veljavno pozo RB 15, staro 16 ms.
+Pred tem je tracking_flag_false pomenil neveljavno sledenje telesu.
+
+Seja session_20261105_122613_075608:
+2172 meritev v 18,094 s, približno 120 meritev/s.
+Prekinjena pred načrtovanimi 30 s. Povprečje ne potrjuje odsotnosti
+izpadov ali veljavnosti vseh poz.
+
+Ročni premiki so bili glede na dron, s približno stalno orientacijo.
+V seji session_20261105_123023_388234 so razločeni premiki:
++X približno 1,00 m, −X 1,10 m, −Z 0,79 m, +Z 0,85 m,
++Y 0,69 m in −Y 0,66 m.
+
+Potrjeno: +Y pomeni gor.
+Začasna razlaga: desno približno +X, naprej približno +Z.
+Predznaka vodoravnih smeri zahtevata še potrditev zaporedja premikov
+druge seje. To ni splošna preslikava osi drona: po zasuku se spremeni.
+
+Koordinate ostajajo izvorne osi Motive v metrih.
+Kvaternion je qx,qy,qz,qw. NatNet timestamp ni čas ekspozicije slike.
+
+Naslednji korak: potrditi vodoravni smeri z ločenima ročnima premikoma,
+nato preveriti neprekinjenost in veljavnost poz ter odmik TELLO_RB
+od kamere. Samodejno vodenje in povezava z zajemom še nista preverjena.
