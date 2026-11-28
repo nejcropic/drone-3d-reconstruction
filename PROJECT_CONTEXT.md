@@ -22,6 +22,9 @@ in rekonstrukcija iz naših podatkov še nista potrjena.
 - OptiTrack je v laboratoriju sprejel veljavno pozo TELLO_RB (ID 15).
   Zapis je v 18,094 s zbral 2172 meritev. Os +Y kaže navzgor. Podrobnosti in
   odprta vprašanja o vodoravnih smereh so v [meritvah](docs/context/MERITVE.md).
+- `OptiTrackDriver.reconnect()` ponovno odpre pasivni sprejem NatNet. Offline
+  primer `examples.drone.simulate_optitrack_hold` preverja držanje točke pri 20 Hz
+  ter nadaljevanje proti istemu cilju po kratkem izpadu sledenja z umetnimi pozami.
 - Native foto timeout se pojavlja tudi med letom, kljub odgovoru na ukaz in živi
   telemetriji. Premor0.5s ni rešitev; vzrok ostaja neznan.
 - Ločena laboratorijska pristanka sta uspela. Foto let183705 je zajel9/15 slik,
@@ -46,7 +49,8 @@ in rekonstrukcija iz naših podatkov še nista potrjena.
    vodoravnih smeri glede na zasuk drona, veljavnost poz in odmik kamere od TELLO_RB.
 2. Zapisovati položaj/orientacijo skupaj z zahtevami zajema; ekspozicijskega časa
    ne poznamo natančno. Urediti beleženje celotnega pristanka po foto napaki.
-3. Obravnavati JPEG timeout in preveriti nadzorovano držanje položaja, nato oblet.
+3. Obravnavati JPEG timeout. Potrditi preslikavo in varnostni postopek za
+   nadzorovano držanje položaja, nato laboratorijsko preveriti držanje in oblet.
 4. Primerjati photo/video_frame z dejansko rekonstrukcijo istega statičnega objekta;
    nato prilagodljivo vodenje/izbor slik, več višin, mreža, merilo in MuJoCo.
 

@@ -12,8 +12,9 @@ logger = logging.getLogger(__name__)
 class OptiTrackDriver:
     """Receive raw Motive rigid-body measurements over NatNet.
 
-    Construction is offline. ``connect()`` starts the private NatNet client;
-    pose axes and the xyzw quaternion are passed through without Tello mapping.
+    Construction is offline. One lifecycle owner should call ``connect()``,
+    ``reconnect()``, and ``close()``. ``connect()`` starts the private NatNet
+    client; pose axes and the xyzw quaternion pass through without Tello mapping.
     """
 
     def __init__(self, server_address="127.0.0.1", client_address="127.0.0.1",
@@ -54,6 +55,11 @@ class OptiTrackDriver:
         if adapter is not None:
             adapter.close()
 
+    def reconnect(self):
+        """Replace the NatNet session; this may block and belongs outside control loops."""
+        self.close()
+        return self.connect()
+
     def __enter__(self):
         return self.connect()
 
@@ -68,15 +74,21 @@ class OptiTrackDriver:
 
     @property
     def latest_measurement(self) -> OptiTrackMeasurement | None:
-        if self._adapter is None:
+        adapter = self._adapter
+        if adapter is None:
             return None
-        return self._adapter.latest_measurement()
+        measurement = adapter.latest_measurement()
+        return measurement if adapter is self._adapter else None
 
     @property
     def latest_status(self) -> OptiTrackSnapshot:
-        if self._adapter is None:
+        adapter = self._adapter
+        if adapter is None:
             return OptiTrackSnapshot(OptiTrackSampleState.NO_DATA, None, None, 0)
-        return self._adapter.latest_snapshot()
+        snapshot = adapter.latest_snapshot()
+        if adapter is not self._adapter:
+            return OptiTrackSnapshot(OptiTrackSampleState.NO_DATA, None, None, 0)
+        return snapshot
 
     def wait_for_new_measurement(self, timeout=None) -> OptiTrackSnapshot:
         if self._adapter is None:

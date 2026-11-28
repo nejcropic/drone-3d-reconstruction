@@ -538,11 +538,32 @@ okvir ne podeduje zadnje veljavne poze. Sledeni markerji določajo pozo togega
 telesa, ne optičnega središča kamere; intrinzične/extrinzične kalibracije in
 časovne poravnave z ekspozicijo še ni.
 
+`OptiTrackDriver.reconnect()` pasivno zapre in ponovno odpre NatNet sprejem z
+istimi nastavitvami. Klic lahko blokira, zato ga izvedi zunaj časovno kritične
+krmilne zanke. Po ponovni povezavi preveri stanje poze prek `latest_status`.
+
 Pred laboratorijskim zajemom: najprej zaženi `check_optitrack.py` z mirujočim
 vidnim rigid bodyjem; zabeleži rezultat. Nato ročno premakni telo samo po X,
 potem Y, potem Z, pri vsakem preveri predznak in merilo; zasukaj ga in preveri,
 da se kvaternion spreminja brez preslikave. Zakrij markerje ali telo odstrani iz
 kamer, preveri `tracking_invalid`/`stale`, nato obnovi sledenje. Na koncu zaženi
 `record_optitrack.py` in primerjaj CSV, frame številke, časovne oznake ter invalid
-vrstice z Motive prikazom. Vsi pytest testi so simulirani; strojna potrditev pred
-laboratorijem ni bila izvedena.
+vrstice z Motive prikazom.
+
+### Offline simulacija držanja točke
+
+Primer zaženemo brez povezave z dronom ali Motive:
+
+```powershell
+uv run --locked python -m examples.drone.simulate_optitrack_hold
+```
+
+Primer poda umetne poze v 50-ms korakih. Janov regulator PD iz vsake poze
+izračuna popravek in ga glede na zasuk preslika v RC kanale drona. Ob izgubi
+sledenja vrne nevtralni RC. Če v manj kot 0,2 s prejme tri zaporedne sveže,
+različne in prostorsko skladne meritve, ponastavi oceno hitrosti in nadaljuje
+proti istemu cilju. Sicer sproži `TimeoutError`.
+
+Pri delu s pravim Motive sprejem že teče v niti NatNet. Regulator pri vsakem
+ciklu potrebuje le zadnje stanje poze. Dron lahko ob nevtralnem RC še vedno
+odnaša. Držanje točke je doslej preverjeno s simuliranimi meritvami.

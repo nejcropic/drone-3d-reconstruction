@@ -1,5 +1,6 @@
 import csv
 import struct
+import threading
 import time
 
 import pytest
@@ -9,7 +10,7 @@ from drone_capture.hardware._natnet import OptiTrackTimeout, _NatNetAdapter
 from drone_capture.hardware._vendor.natnet.NatNetClient import NatNetClient as VendorNatNetClient
 from drone_capture.hardware._vendor.natnet import NatNetClient as natnet_module
 from drone_capture.hardware.optitrack import OptiTrackDriver
-from drone_capture.models import OptiTrackSampleState
+from drone_capture.models import OptiTrackSampleState, OptiTrackSnapshot
 from drone_capture.storage.optitrack import append_optitrack_measurement, open_optitrack_csv
 
 
@@ -87,6 +88,127 @@ def test_constructor_is_offline_and_cleanup_is_idempotent():
     driver.close()
     driver.close()
     assert created[0].close_calls == 1
+
+
+def test_reconnect_closes_old_adapter_and_connects_fresh_adapter_with_same_settings():
+    created = []
+
+    class FakeAdapter:
+        def __init__(self, config):
+            self.settings = dict(config)
+            self.close_calls = 0
+            self.connect_calls = 0
+            created.append(self)
+
+        def connect(self):
+            self.connect_calls += 1
+
+        def close(self):
+            self.close_calls += 1
+
+        def latest_measurement(self):
+            return None
+
+        def latest_snapshot(self):
+            raise AssertionError
+
+    driver = OptiTrackDriver(rigid_body_id=7, _adapter_factory=FakeAdapter).connect()
+    old = created[0]
+
+    assert driver.reconnect() is driver
+    assert old.close_calls == 1
+    assert old.connect_calls == 1
+    assert len(created) == 2
+    assert created[1].settings == old.settings
+    assert created[1].connect_calls == 1
+
+
+def test_reconnect_failure_leaves_driver_disconnected_for_later_retry():
+    created = []
+
+    class FakeAdapter:
+        def __init__(self, _config):
+            self.close_calls = 0
+            created.append(self)
+
+        def connect(self):
+            if len(created) == 2:
+                raise OSError("offline")
+
+        def close(self):
+            self.close_calls += 1
+
+        def latest_measurement(self):
+            return None
+
+        def latest_snapshot(self):
+            raise AssertionError
+
+    driver = OptiTrackDriver(_adapter_factory=FakeAdapter).connect()
+    with pytest.raises(OSError, match="offline"):
+        driver.reconnect()
+    assert created[0].close_calls == 1
+    assert driver.latest_measurement is None
+    driver.reconnect()
+    assert len(created) == 3
+
+
+def test_reconnect_does_not_open_new_adapter_if_old_adapter_close_fails():
+    created = []
+
+    class FakeAdapter:
+        def __init__(self, _config):
+            created.append(self)
+            self.close_calls = 0
+
+        def connect(self):
+            pass
+
+        def close(self):
+            self.close_calls += 1
+            if len(created) == 1:
+                raise OSError("shutdown failed")
+
+    driver = OptiTrackDriver(_adapter_factory=FakeAdapter).connect()
+    with pytest.raises(OSError, match="shutdown failed"):
+        driver.reconnect()
+    assert len(created) == 1
+    assert driver.latest_measurement is None
+
+
+def test_latest_status_discards_result_from_adapter_replaced_during_read():
+    reading = threading.Event()
+    resume = threading.Event()
+    created = []
+
+    class FakeAdapter:
+        def __init__(self, _config):
+            created.append(self)
+
+        def connect(self):
+            pass
+
+        def close(self):
+            pass
+
+        def latest_snapshot(self):
+            if self is created[0]:
+                reading.set()
+                assert resume.wait(1)
+                return OptiTrackSnapshot(OptiTrackSampleState.VALID, object(), 0, 1)
+            return OptiTrackSnapshot(OptiTrackSampleState.NO_DATA, None, None, 0)
+
+    driver = OptiTrackDriver(_adapter_factory=FakeAdapter).connect()
+    result = []
+    reader = threading.Thread(target=lambda: result.append(driver.latest_status))
+    reader.start()
+    assert reading.wait(1)
+    driver.reconnect()
+    resume.set()
+    reader.join(1)
+
+    assert not reader.is_alive()
+    assert result[0].state is OptiTrackSampleState.NO_DATA
 
 
 def test_context_cleanup_runs_when_caller_is_interrupted():
