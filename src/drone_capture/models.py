@@ -1,4 +1,4 @@
-"""Validated body-frame RC commands and bounded test durations."""
+"""Capture records, image statistics, OptiTrack samples, and validated RC commands."""
 
 from dataclasses import dataclass
 from enum import StrEnum

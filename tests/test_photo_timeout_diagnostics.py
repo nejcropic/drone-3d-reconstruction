@@ -5,8 +5,10 @@ import time
 from PIL import Image
 import pytest
 
-from drone_capture.hardware._photo import (_PhotoDriver, _observe_file_size_packet,
-                                           _record_fragment_metrics, create_photo_backend)
+from drone_capture.hardware._photo import _PhotoDriver
+from drone_capture.hardware._photo_backend import (
+    _observe_file_size_packet, _record_fragment_metrics, create_photo_backend,
+)
 from drone_capture.hardware.tello import PhotoCaptureTimeout, PhotoConnectionTimeout
 
 

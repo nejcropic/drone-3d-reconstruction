@@ -33,7 +33,6 @@ class _NatNetAdapter:
         self._last_frame_number = None
         self._last_source_timestamp = None
         self._measurements = deque()
-        self._last_callback_error = None
 
     def connect(self):
         if self._running:
@@ -99,8 +98,6 @@ class _NatNetAdapter:
             "tracking_valid": reported_valid and pos is not None and quat is not None,
             "invalid_reason": reason,
         }
-        if reported_valid and (pos_error or quat_error):
-            measurement_values["tracking_valid"] = False
         with self._condition:
             self._pending_rigid_body = measurement_values
 
@@ -110,7 +107,6 @@ class _NatNetAdapter:
         frame_number = frame.get("frame_number", frame.get("frameNumber"))
         if type(frame_number) is not int or not 0 <= frame_number <= 0xFFFFFFFF:
             with self._condition:
-                self._last_callback_error = "NatNet frame callback nima veljavne številke okvirja."
                 self._pending_rigid_body = None
             logger.warning("Zavračam NatNet okvir brez veljavne številke.")
             return
@@ -173,9 +169,8 @@ class _NatNetAdapter:
             self._measurements.append((measurement, self._generation))
             self._condition.notify_all()
 
-    def _snapshot_for(self, measurement, generation, now=None):
-        now = time.monotonic() if now is None else now
-        age = max(0.0, now - measurement.received_monotonic_seconds)
+    def _snapshot_for(self, measurement, generation):
+        age = max(0.0, time.monotonic() - measurement.received_monotonic_seconds)
         if age > self.settings["stale_after_seconds"]:
             state = OptiTrackSampleState.STALE
         elif not measurement.tracking_valid:

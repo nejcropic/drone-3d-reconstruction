@@ -133,6 +133,12 @@ def test_config_loads_natnet_options_and_validates_addresses(tmp_path):
         load_optitrack_config(config)
 
 
+def test_yaml_defaults_match_offline_driver_settings(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text("optitrack:\n  user_note: lab\n", encoding="utf-8")
+    assert load_optitrack_config(config) == OptiTrackDriver().session_metadata["settings"]
+
+
 @pytest.mark.parametrize(("tracking_flag", "expected"), [(1, True), (0, False)])
 def test_jans_actual_natnet_parser_calls_four_argument_rigid_listener(tracking_flag, expected):
     client = VendorNatNetClient()

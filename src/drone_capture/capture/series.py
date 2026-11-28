@@ -39,9 +39,8 @@ def _wait_for_new_frame(reader, previous_frame, deadline):
 def _wait_for_video_ready(reader, *, warmup_seconds, readiness_timeout_seconds):
     started = time.monotonic()
     deadline = started + readiness_timeout_seconds
-    previous_frame = reader.frame
+    latest_frame = reader.frame
     first_valid_at = None
-    latest_frame = previous_frame
     while True:
         frame = reader.frame
         now = time.monotonic()
@@ -68,7 +67,7 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
                    post_transfer_delay_seconds=0.0) -> list[CaptureResult]:
     """Capture one configured mode; save JPEG bytes unchanged or source RGB as PNG.
 
-    ``drone`` is an unopened public ``TelloDriver``. Photo uses its native
+    ``drone`` is an open public ``TelloDriver``. Photo uses its native
     protocol; video_frame uses its SDK camera protocol. Switching modes requires
     a new process/session and a Tello power cycle.
 
@@ -88,11 +87,8 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
         validate_video_readiness(warmup_seconds, readiness_timeout_seconds)
 
     output_dir.mkdir(parents=True, exist_ok=False)
-    metadata_path = output_dir / "capture_metadata.csv"
     results = []
     warmup_duration = None
-    series_capture_started = None
-    series_capture_duration = None
     last_video_frame = None
     camera = drone.camera() if mode == "video_frame" else nullcontext(None)
     pending_write = None
@@ -104,31 +100,17 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
             )
         if mode == "photo" and drone.photo_quality != photo_quality:
             drone.set_photo_quality(photo_quality)
-        series_capture_started = time.monotonic()
-        previous_request_started = None
-        previous_photo_completed = None
+        capture_started = time.monotonic()
+        next_request_at = capture_started
         for index in range(count):
-            if stop_event is not None and stop_event.is_set():
+            if _stopped_before_request(next_request_at, stop_event):
                 break
-            if previous_request_started is not None:
-                deadline = previous_request_started + interval_seconds
-                if mode == "photo":
-                    deadline = max(deadline, previous_photo_completed + post_transfer_delay_seconds)
-                remaining = deadline - time.monotonic()
-                if remaining > 0:
-                    if stop_event is not None:
-                        if stop_event.wait(remaining):
-                            break
-                    else:
-                        time.sleep(remaining)
-            if stop_event is not None and stop_event.is_set():
-                break
-            previous_request_started = time.monotonic()
+            next_request_at = time.monotonic() + interval_seconds
             requested_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
             started = time.monotonic()
             if mode == "photo":
                 photo = drone.take_photo(timeout=timeout_seconds)
-                previous_photo_completed = time.monotonic()
+                next_request_at = max(next_request_at, time.monotonic() + post_transfer_delay_seconds)
                 payload = photo.jpeg
                 width, height = photo.width, photo.height
                 duration = photo.transfer_seconds
@@ -146,32 +128,42 @@ def capture_series(drone, output_dir: Path, *, mode="photo", photo_quality="low"
 
             filename = f"{datetime.now():%Y%m%d_%H%M%S_%f}_{mode}_{index + 1:03d}.{extension}"
             requested_quality = photo_quality if mode == "photo" else "not_applicable"
-            record = CaptureMetadata(
-                mode=mode, photo_quality=requested_quality, filename=filename,
-                width=width, height=height, byte_size=len(payload), requested_at=requested_at,
-                duration_seconds=duration, duration_basis=duration_basis,
-            )
-            if pending_write is not None:
-                pending_write.result()
-            if write_mode == "background":
-                pending_write = writer.submit(_save_record, output_dir, metadata_path, payload, record)
-            else:
-                _save_record(output_dir, metadata_path, payload, record)
-            results.append(CaptureResult(
+            result = CaptureResult(
                 mode=mode, requested_photo_quality=requested_quality,
                 filename=filename, requested_at=requested_at,
                 capture_duration_seconds=duration, duration_basis=duration_basis,
                 width=width, height=height, size_bytes=len(payload),
-            ))
+            )
+            if pending_write is not None:
+                pending_write.result()
+            if write_mode == "background":
+                pending_write = writer.submit(_save_record, output_dir, payload, result)
+            else:
+                _save_record(output_dir, payload, result)
+            results.append(result)
         if pending_write is not None:
             pending_write.result()
-        series_capture_duration = time.monotonic() - series_capture_started
-    results = [replace(result, warmup_duration_seconds=warmup_duration,
-                       series_capture_duration_seconds=series_capture_duration)
-               for result in results]
-    return results
+        capture_duration = time.monotonic() - capture_started
+    return [replace(result, warmup_duration_seconds=warmup_duration,
+                    series_capture_duration_seconds=capture_duration)
+            for result in results]
 
 
-def _save_record(output_dir, metadata_path, payload, record):
-    save_image_bytes(output_dir / record.filename, payload)
-    append_capture_metadata(metadata_path, record)
+def _stopped_before_request(deadline, stop_event):
+    remaining = max(0.0, deadline - time.monotonic())
+    if stop_event is not None:
+        return stop_event.wait(remaining) or stop_event.is_set()
+    if remaining:
+        time.sleep(remaining)
+    return False
+
+
+def _save_record(output_dir, payload, result):
+    save_image_bytes(output_dir / result.filename, payload)
+    record = CaptureMetadata(
+        mode=result.mode, photo_quality=result.requested_photo_quality, filename=result.filename,
+        width=result.width, height=result.height, byte_size=result.size_bytes,
+        requested_at=result.requested_at, duration_seconds=result.capture_duration_seconds,
+        duration_basis=result.duration_basis,
+    )
+    append_capture_metadata(output_dir / "capture_metadata.csv", record)

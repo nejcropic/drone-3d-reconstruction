@@ -46,9 +46,11 @@ def run_comparison(photo_root: Path, output_root: Path):
         return None
     image_a = load_bgr_image(session_a.folder / record_a.filename)
     image_b = load_bgr_image(session_b.folder / record_b.filename)
+    registration, registration_error = None, None
     try:
-        align_images(image_a, image_b)
-    except (ValueError, cv2.error):
+        registration = align_images(image_a, image_b)
+    except (ValueError, cv2.error) as exc:
+        registration_error = str(exc)
         roi = None
     else:
         roi = choose_roi(image_b)
@@ -56,6 +58,7 @@ def run_comparison(photo_root: Path, output_root: Path):
         session_a, session_b, record_a, record_b, image_a, image_b,
         contact_tiles_a=load_capture_thumbnails(session_a),
         contact_tiles_b=load_capture_thumbnails(session_b), roi=roi,
+        registration=registration, registration_error=registration_error,
     )
     alignment = artifacts.report.get("alignment")
     if alignment:

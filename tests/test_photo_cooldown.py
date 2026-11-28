@@ -7,19 +7,17 @@ from drone_capture.capture.reliability import run_photo_reliability_test, run_ph
 
 @pytest.mark.parametrize("delay,expected", [(0, [0, 2, 4]), (0.25, [0, 2.25, 4.5]),
                                            (0.5, [0, 2.5, 5])])
-def test_pause_is_after_completion_not_request_start(tmp_path, monkeypatch, delay, expected):
+def test_pause_is_after_completion_not_request_start(tmp_path, monkeypatch, clock, delay, expected):
     import drone_capture.capture.reliability as module
-    clock = [0.0]
     starts = []
-    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(module.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(module, "time", clock)
 
     class Drone:
         def set_photo_quality(self, quality): pass
 
         def take_photo(self, timeout):
-            starts.append(clock[0])
-            clock[0] += 2
+            starts.append(clock.monotonic())
+            clock.sleep(2)
             return SimpleNamespace(jpeg=b"unchanged")
 
     summary = run_photo_reliability_test(Drone(), tmp_path / "run", count=3,

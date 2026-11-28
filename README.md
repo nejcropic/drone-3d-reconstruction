@@ -1,7 +1,7 @@
 # Tello za 3D-rekonstrukcijo
 
 Python gonilnik za krmiljenje, videoprikaz in zajem originalnih fotografij Tella.
-Trenutno razvijava osnovne funkcije doma; OptiTrack in oblet še nista vključena.
+Pasivni sprejem in zapis poz OptiTracka sta laboratorijsko preverjena. Samostojen oblet ostaja odprt.
 [Stanje projekta in naslednji koraki](PROJECT_CONTEXT.md).
 
 ## Zagon
@@ -27,7 +27,7 @@ uv run --locked python examples/capturing/capture_statistics.py
 | photo_preflight.py | Pasivni native snapshot; brez foto ali letnih ukazov |
 | photo_hover.py | Eksperimentalni native let s fotografijami; samo zavarovan laboratorij |
 | drone_hover.py | Dejanski vzlet, 2 s RC=0, pristanek |
-| drone_movement.py | Dejanski vzlet, 1 s majhen premik naprej, pristanek |
+| drone_movement.py | Po potrditvi VZLET izvede po dva kratka premika desno, levo, naprej in nazaj z nevtralnimi premori ter pristane |
 
 Prvi štirje primeri so uporabni za delo na tleh. Uvoz skripte ne odpira omrežnih
 povezav. Serijo nastavlja `config.yaml`; trajanje in RC letalnih primerov sta
@@ -154,18 +154,14 @@ povezave obnovi prejšnje omrežje.
 
 ## Struktura in ponovna uporaba
 
-- `src/drone_capture/models.py`, `validation.py`, `config.py`: podatkovni modeli,
-  skupna validacija in YAML nastavitve.
-- `capture/`: ponovno uporabne operacije zajema in shranjevanja fotografij/serij.
-- `hardware/`: edini javni gonilnik `TelloDriver`, zasebna SDK/native adapterja
-  ter Wi-Fi življenjski cikel.
-- `storage/`: CSV normalizacija, nalaganje sej/slik in zapis primerjalnih artefaktov.
-- `analysis/`: statistika, slikovni kazalniki, SIFT/RANSAC in primerjalne slike;
-  ne uporablja izbirnikov ali GUI.
-- `ui/`: `questionary`, Rich, izbira ROI in odpiranje izhodne mape.
-- `examples/capturing/` in `examples/drone/`: kratke zagonske skripte brez CLI.
-- `tests/`: ciljni pytest testi; `_old/`, `docs/` in `data/` ohranjajo izvorne
-  dokumente, meritve in uporabnikove posnetke.
+| Kaj spreminjaš | Kje začeti |
+|---|---|
+| Zaporedje zajema fotografij ali videa | [Primer serije](examples/capturing/automate_capture.py) pokliče `BackgroundCapture`, ki zažene [capture_series](src/drone_capture/capture/series.py). |
+| Naslove ali druge nastavitve OptiTracka | [Branje YAML](src/drone_capture/config.py) in [gonilnik](src/drone_capture/hardware/optitrack.py) uporabljata [skupna pravila](src/drone_capture/validation.py). |
+| Primerjavo shranjenih slik | [Interaktivni primerjalnik](src/drone_capture/ui/comparison.py) vodi izbiro sej in izreza. [Analiza](src/drone_capture/analysis/comparison.py) sestavi slike in poročilo. |
+| Krmiljenje drona | Začni pri [TelloDriver](src/drone_capture/hardware/tello.py). Pred spremembami leta ali zapiranja povezave preberi [varnost letenja](docs/context/VARNOST_LETENJA.md). |
+
+Razdelitev preostalih modulov in pomen meritev opisuje [arhitektura](docs/context/ARHITEKTURA.md).
 
 Knjižnične funkcije lahko kličeš s potmi in običajnimi argumenti, UI pa po želji
 izbere sejo in prikaže rezultat:

@@ -1,6 +1,6 @@
 # Trenutno stanje projekta
 
-Posodobljeno: 1. november 2026. Kratek vstopni dokument za nadaljevanje dela.
+Posodobljeno: 28. november 2026. Kratek vstopni dokument za nadaljevanje dela.
 Navodila uporabe so v [README](README.md), pravila dela v [AGENTS](AGENTS.md).
 
 ## Cilj in trenutna faza
@@ -9,7 +9,7 @@ Tello + OptiTrack → zajem statičnega objekta → COLMAP/Gaussian splatting �
 metrična vizualna in trkovna geometrija za MuJoCo.
 
 Pripravljena je modularna knjižnica za krmiljenje, zajem in offline analizo.
-Naslednja faza je postopna povezava z OptiTrackom. Zanesljiv samostojen oblet
+Pasivni sprejem poz iz OptiTracka je laboratorijsko preverjen. Zanesljiv samostojen oblet
 in rekonstrukcija iz naših podatkov še nista potrjena.
 
 ## Kaj deluje in kaj ostaja odprto
@@ -19,8 +19,9 @@ in rekonstrukcija iz naših podatkov še nista potrjena.
   Firmware zavrača video bitrate/resolution nastavitve. Branje video cachea ni
   primerljivo s celotnim časom zahteve JPEG.
 - Zajem/meritve/CSV, primerjava slik, skupni YAML, logging in samodejni Wi-Fi so pripravljeni.
-- Pasivni `OptiTrackDriver`, pregled in časovno omejen CSV zapis so implementirani;
-  preverjeni samo s simuliranimi testi, brez laboratorijske povezave.
+- OptiTrack je v laboratoriju sprejel veljavno pozo TELLO_RB (ID 15).
+  Zapis je v 18,094 s zbral 2172 meritev. Os +Y kaže navzgor. Podrobnosti in
+  odprta vprašanja o vodoravnih smereh so v [meritvah](docs/context/MERITVE.md).
 - Native foto timeout se pojavlja tudi med letom, kljub odgovoru na ukaz in živi
   telemetriji. Premor0.5s ni rešitev; vzrok ostaja neznan.
 - Ločena laboratorijska pristanka sta uspela. Foto let183705 je zajel9/15 slik,
@@ -40,10 +41,9 @@ in rekonstrukcija iz naših podatkov še nista potrjena.
 
 ## Naslednji koraki
 
-1. V Motive preveriti IP/stream mode in rigid-body ID, nato mirujoč RB pregledati z
-   `check_optitrack.py`; ročno premakniti po posameznih oseh, zasukati, začasno
-   izgubiti sledenje in pregledati `record_optitrack.py` CSV. Adapter ostaja
-   pasiven; osi/enote in pozo kamere laboratorijsko še potrditi.
+1. Geometrijo osnovnega obleta je mogoče načrtovati v svetovnih koordinatah Motive
+   (vodoravna ravnina XZ, višina Y). Pred povezavo z vodenjem potrditi preslikavo
+   vodoravnih smeri glede na zasuk drona, veljavnost poz in odmik kamere od TELLO_RB.
 2. Zapisovati položaj/orientacijo skupaj z zahtevami zajema; ekspozicijskega časa
    ne poznamo natančno. Urediti beleženje celotnega pristanka po foto napaki.
 3. Obravnavati JPEG timeout in preveriti nadzorovano držanje položaja, nato oblet.

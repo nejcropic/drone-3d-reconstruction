@@ -7,7 +7,10 @@ za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 - `hardware/tello.py:TelloDriver`: edini javni gonilnik; zasebni `_sdk.py`,
   `_photo.py`, `_native_hover.py` izvajajo protokole in nadzor.
+  `_photo_backend.py` vsebuje prilagoditve TelloPy za sprejemno nit in opazovanje paketov.
+  `_photo_errors.py` iz meritev prenosa JPEG sestavi diagnostiko ob časovni prekoračitvi.
 - `config.py`, `models.py`, `validation.py`: YAML, podatkovni modeli in validacija.
+  YAML in konstruktor `OptiTrackDriver` uporabljata ista pravila iz `validation.py`.
   Zgodovinski YAML ključ `min_baterry` se preslika v Python `min_battery`.
 - `capture/`: fotografije, serije, background zajem in merilni postopki.
 - `storage/`: CSV, združljivost starih metapodatkov, seje, slike in zapis analiz.

@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from io import BytesIO
 from itertools import product
 from pathlib import Path
 import logging
@@ -15,6 +14,7 @@ import time
 from PIL import Image
 import yaml
 
+from ..validation import validate_capture_interval, validate_capture_timeout, validate_photo_quality
 from .reliability import ensure_empty_output_dir, write_failure_report
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,6 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
     if (type(repeats) is not int or repeats < 1 or type(count) is not int or count < 2
             or not qualities or not intervals or not write_modes):
         raise ValueError("Test potrebuje ponovitve in vsaj dve sliki na kombinacijo.")
-    from ..validation import validate_capture_interval, validate_capture_timeout, validate_photo_quality
     for quality in qualities:
         validate_photo_quality(quality)
     for interval in intervals:
@@ -71,20 +70,20 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
         stream.flush()
         for block, (repeat, quality, interval, write_mode) in enumerate(plan, 1):
             logger.info("[%s/%s] JPEG %s, interval %g s, zapis %s", block, len(plan), quality, interval, write_mode)
+            failure_context = {
+                "test": "photo_speed", "block": block, "repeat": repeat, "quality": quality,
+                "interval_seconds": interval, "write_mode": write_mode, "timeout_seconds": timeout,
+            }
             drone.set_photo_quality(quality)
             try:
                 warmup = drone.take_photo(timeout=timeout)
             except BaseException as exc:
                 write_failure_report(output_dir, exc, context={
-                    "test": "photo_speed", "phase": "block_warmup", "block": block,
-                    "repeat": repeat, "quality": quality, "interval_seconds": interval,
-                    "write_mode": write_mode, "successful_requests": len(rows),
-                    "timeout_seconds": timeout,
+                    **failure_context, "phase": "block_warmup", "successful_requests": len(rows),
                 })
                 raise
             _save_checked(output_dir / f"block_{block:02d}_warmup.jpg", warmup.jpeg)
             pending = None
-            block_rows = []
             previous = None
             began = time.monotonic()
 
@@ -94,7 +93,6 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
                 csv_writer.writerow(row)
                 stream.flush()
                 rows.append(row)
-                block_rows.append(row)
 
             with ThreadPoolExecutor(max_workers=1) as writer:
                 for index in range(count):
@@ -109,10 +107,8 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
                             finish(pending)
                             pending = None
                         write_failure_report(output_dir, exc, context={
-                            "test": "photo_speed", "phase": "measured_photo", "block": block,
-                            "repeat": repeat, "quality": quality, "interval_seconds": interval,
-                            "write_mode": write_mode, "index": index + 1,
-                            "successful_requests": len(rows), "timeout_seconds": timeout,
+                            **failure_context, "phase": "measured_photo", "index": index + 1,
+                            "successful_requests": len(rows),
                         })
                         raise
                     filename = f"block_{block:02d}_{index + 1:03d}_{quality}.jpg"
@@ -141,16 +137,19 @@ def run_photo_speed_test(drone, output_dir: Path, *, qualities=("low", "high"),
                                seconds_per_image=elapsed / count))
             logger.info("  %s slik / %.2f s (%.3f s/sliko)", count, elapsed, elapsed / count)
             (output_dir / "blocks.json").write_text(json.dumps(blocks, indent=2), encoding="utf-8")
+    return _write_speed_summary(output_dir, qualities, combinations, rows, blocks)
+
+
+def _write_speed_summary(output_dir, qualities, combinations, rows, blocks):
     summary = []
     for quality, interval, write_mode in combinations:
         selected = [b for b in blocks if (b["quality"], b["interval"], b["write_mode"]) ==
                     (quality, interval, write_mode)]
         data = [r for r in rows if (r["quality"], r["interval"], r["write_mode"]) ==
                 (quality, interval, write_mode)]
+        times = [block["seconds_per_image"] for block in selected]
         entry = dict(quality=quality, interval=interval, write_mode=write_mode,
-                     seconds_per_image=statistics.median(b["seconds_per_image"] for b in selected),
-                     block_range=[min(b["seconds_per_image"] for b in selected),
-                                  max(b["seconds_per_image"] for b in selected)])
+                     seconds_per_image=statistics.median(times), block_range=[min(times), max(times)])
         for field in ("request_seconds", "first_data_seconds", "data_transfer_seconds",
                       "validation_seconds", "write_seconds", "bytes", "duplicate_packets", "quantization_mean"):
             values = [r[field] for r in data if r[field] is not None]

@@ -47,10 +47,7 @@ def normalize_capture_row(row: dict) -> CaptureMetadata:
     quality = row.get("requested_photo_quality") or row.get("requested_quality") or "n/a"
     if mode == "video_frame":
         quality = "n/a"
-    try:
-        byte_size = _optional_int(row.get("bytes"), "bytes") or 0
-    except ValueError:
-        raise
+    byte_size = _optional_int(row.get("bytes"), "bytes") or 0
     basis = row.get("duration_basis") or ("ukaz-do-prejema-JPEG" if mode == "photo" else "branje-video-sličice")
     return CaptureMetadata(
         mode=mode, photo_quality=quality, filename=filename,
