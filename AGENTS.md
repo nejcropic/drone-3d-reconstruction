@@ -11,3 +11,4 @@
 - Distinguish simulated tests from hardware evidence; consult context before hardware changes.
 - Use pytest for tests; new tests use pytest style. Run: uv run --locked pytest -q
 - Update context/README when behavior changes; replace stale facts instead of appending duplicates.
+- The primary orchestrator coordinates and reviews work. Use Luna for testing, review, documentation, and routine implementation; use Sol only for genuinely complex implementation. For testing-only tasks, use Luna exclusively.
