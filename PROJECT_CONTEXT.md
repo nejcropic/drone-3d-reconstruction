@@ -33,8 +33,9 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 - Premikanje kadra je vidno. Brez zunanje reference nimamo potrjene metrične
   napake položaja ali dovolj zanesljivega držanja točke za načrtovan oblet.
 - Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
-  30 slik. Glede na izbor po sredini je zvišal mediano ostrine za 13 % in
-  dal 28 manj 3D-točk v izrezu. [Primerjava](docs/LABORATORIJSKI_NACRT_2026-12-03.md#hibridni-izbor-po-kotu-in-ostrini)
+  30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
+  Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.
+  [Primerjava](docs/LABORATORIJSKI_NACRT_2026-12-03.md#hibridni-izbor-po-kotu-in-ostrini)
 - Offline predvajanje Janovih poz beleži odločitve o upočasnitvi in zajemu.
   Ob umetnih izpadih blokira zajem in nadaljuje po treh svežih pozah.
   [Predvajanje](docs/LABORATORIJSKI_NACRT_2026-12-03.md#offline-predvajanje-pravil-prilagodljivega-obleta)

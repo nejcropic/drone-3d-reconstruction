@@ -79,6 +79,8 @@ Hibrid je glede na izbor po sredini zvišal mediano ostrine za 13 %, povečal na
 
 Rezultati so v `tmp/izbor-pogledov-pilot/hibrid-20261128/`. [Izbor po sektorjih](../tmp/izbor-pogledov-pilot/hibrid-20261128/selection.json) · [Poročilo](../tmp/izbor-pogledov-pilot/hibrid-20261128/rezultat.json) · [Dnevnik](../tmp/izbor-pogledov-pilot/hibrid-20261128.log)
 
+Ponovitev ob pripravi commita je izbrala iste slike in znova registrirala vseh 30 pri vsakem postopku. Število točk v izrezu je bilo 633 pri izboru po sredini, 591 pri izboru po ostrini in 639 pri hibridu. Razlika med hibridom in izborom po sredini je v dveh zagonih znašala −28 in +6 točk. Izbora zato še ne moremo zanesljivo razvrstiti po tem merilu. [Poročilo ponovitve](../tmp/izbor-pogledov-pilot/hibrid-commit-check/rezultat.json)
+
 Za ponovitev zaženi `python scripts/compare_orbit_views.py --output tmp/izbor-pogledov-pilot/hibrid-ponovitev` v okolju z OpenCV in PyCOLMAP 4.2.1. Za vsak zagon uporabi novo izhodno mapo. Za ta poskus in za pripravo Splatfacta potrebuješ Janov izvorni arhiv v lokalni mapi `_old/`.
 
 ### Offline predvajanje pravil prilagodljivega obleta
