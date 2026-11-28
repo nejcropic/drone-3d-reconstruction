@@ -1,95 +1,26 @@
 # Project rules
 
-## Communication
+- Reply in Slovenian. Write code, comments and docstrings in English. Briefly report changes, test results and unresolved issues.
+- Start with [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md). Read only relevant linked docs and consult [README.md](README.md) for usage or setup. Use targeted searches and reuse findings. For behavior or architecture changes, update affected docs in place and keep technical detail there.
+- Fix the root cause with the smallest maintainable change. Follow existing conventions, remove superseded code, preserve public APIs unless explicitly asked to change them, and measure before optimizing. Avoid unrelated refactors and unnecessary dependencies.
+- Keep shared settings in `config.yaml` and preserve user values. Protect `_old/`, source documents, `data/`, `.venv`, `.uv-cache`, and user moves and edits. Change generated files only when required.
+- Before modifying files in a subdirectory, follow any applicable
+  nested AGENTS.md. Do not load unrelated nested instructions.
 
-- Reply in Slovenian. Write code, comments and docstrings in English.
-- Keep changes focused and reports concise.
-- Report changes, test results and unresolved issues.
+## Tello and flight safety
 
-## Context efficiency
+- Before hardware-related changes, read and follow [flight safety](docs/context/VARNOST_LETENJA.md). Preserve all safeguards, including flight limits, landing on failure and protocol-switch guards. Never trigger emergency commands automatically.
+- Keep `TelloDriver` in `src/drone_capture/hardware/tello.py` as the public Tello driver and protocol adapters private. Imports and constructors must neither connect to nor fly the drone.
+- Keep driver cleanup inside the Wi-Fi context. If native landing is unconfirmed, keep the adapter, receiver and Wi-Fi active for operator recovery. Use one protocol per session. Switching SDK/native requires a new session and drone restart.
+- Simulate hardware in tests. Never connect to, energize or fly physical hardware during tests. Hardware validation requires explicit user authorization. Report simulated and hardware evidence separately.
 
-- Use PROJECT_CONTEXT.md as the project index.
-- Read only relevant linked documentation, including flight safety
-  before hardware-related changes.
-- Consult README.md when usage or setup is relevant.
-- Use targeted searches to locate definitions, usages and dependencies.
-- Do not reread unchanged files or repeatedly analyze unchanged code.
-- Avoid unrelated files, full repository scans and excessive tool output.
+## Verification
 
-## Engineering principles
+- For code changes, run `uv run --locked pytest -q <relevant-test-path>` first. Also run `uv run --locked pytest -q` for shared behavior, public API, protocol, concurrency or flight safety changes.
+- Cover relevant edge cases, failures and regressions in pytest style. Never weaken tests to pass. Review the final diff and report only verification actually performed.
 
-- Prefer simple, readable and maintainable implementations.
-- Solve the root cause with the smallest coherent change.
-- Avoid overengineering, speculative abstractions and redundant checks.
-- Follow existing architecture, naming and coding conventions.
-- Preserve public APIs unless explicitly required to change them.
-- Avoid unrelated refactoring and unnecessary dependencies.
-- Remove obsolete code when replacing an implementation.
-- Measure before optimizing; do not assume performance improvements.
+## Models and delegation
 
-## Project architecture
-
-- Public API: hardware/tello.py:TelloDriver.
-- Keep protocol adapters private.
-- Examples: examples/drone and examples/capturing, without CLI/argv.
-- Shared settings: config.yaml. Preserve existing user values.
-- Imports and constructors must not connect to or fly the drone.
-- Wi-Fi context must wrap drone cleanup.
-- One protocol per session. SDK/native changes require a new session
-  and drone restart.
-
-## Flight safety
-
-- Preserve flight limits, landing on failure and protocol-switch guards.
-- Never weaken safety mechanisms to simplify implementation.
-- Never automatically trigger emergency commands.
-- Never connect to, energize or fly physical hardware during tests.
-- Hardware validation requires explicit user authorization.
-- Consult relevant flight safety documentation before hardware changes.
-- Distinguish simulated tests from actual hardware evidence.
-
-## File protection
-
-- Preserve \_old/, source documents, data/, .venv and .uv-cache.
-- Do not undo the user's file moves or unrelated modifications.
-- Do not modify generated files unless required by the task.
-
-## Testing and verification
-
-- Use pytest. New tests must follow pytest style.
-- Run targeted tests first:
-  uv run --locked pytest -q <relevant-test-path>
-- Run the full suite for shared behavior, public API, protocol,
-  concurrency or flight safety changes:
-  uv run --locked pytest -q
-- Cover relevant edge cases, failures and regressions.
-- Never weaken tests merely to make them pass.
-- Never claim successful verification without executed tests.
-- Review the final diff for correctness and unintended changes.
-
-## Documentation
-
-- Update PROJECT_CONTEXT.md, linked documentation and README.md
-  where affected by behavioral or architectural changes.
-- Replace stale facts instead of appending duplicates.
-- Do not document obvious implementation details.
-- Avoid unnecessary documentation changes.
-
-## Model selection and delegation
-
-- Prefer a single agent for small, straightforward or sequential tasks.
-- Use Luna for routine implementation, targeted exploration,
-  mechanical refactoring, tests and documentation.
-- Use Sol for nontrivial implementation, debugging and code review.
-- Use Astra for complex architecture, difficult debugging and
-  critical safety or concurrency reviews when available.
-- For routine testing-only tasks, use Luna exclusively.
-- Escalate model capability when complexity or failed attempts justify it.
-- The primary orchestrator owns architectural decisions, integration
-  and final verification when delegation is used.
-- Delegate only bounded, independent tasks with clear acceptance criteria.
-- Avoid recursive delegation, overlapping edits and duplicate analysis.
-- Subagents must return concise findings, file references,
-  test results and unresolved issues.
-- Do not spawn agents merely to run commands or repeat completed work.
-- Prefer correctness and safety over minimizing token consumption.
+- Use one agent for straightforward or sequential work. Keep exploration, planning and review proportional to complexity and risk.
+- When model selection is available, prefer Luna for routine work and use it exclusively for routine testing-only tasks. Use Sol for nontrivial implementation, debugging or review, and Astra when available for complex architecture, difficult debugging or critical safety or concurrency reviews. Escalate when complexity or failed attempts justify it. Prioritize correctness and safety over token savings.
+- Delegate only bounded, independent work with clear acceptance criteria. Avoid recursive delegation, overlapping edits and duplicated work, including command-only delegation. Subagents report concise findings, file references, test results and open issues. The primary agent owns architecture, integration and final verification.
