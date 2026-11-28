@@ -9,8 +9,9 @@ Tello + OptiTrack → zajem statičnega objekta → COLMAP/Gaussian splatting �
 metrična vizualna in trkovna geometrija za MuJoCo.
 
 Pripravljena je modularna knjižnica za krmiljenje, zajem in offline analizo.
-Pasivni sprejem poz iz OptiTracka je laboratorijsko preverjen. Zanesljiv samostojen oblet
-in rekonstrukcija iz naših podatkov še nista potrjena.
+Pasivni sprejem poz iz OptiTracka je laboratorijsko preverjen. COLMAP je iz domačega
+ročnega zajema zgradil redki model prizora. Lastni samodejni oblet s Tellom in
+rekonstrukcija objekta iz tega obleta ostajata odprta.
 
 ## Kaj deluje in kaj ostaja odprto
 
@@ -31,6 +32,16 @@ in rekonstrukcija iz naših podatkov še nista potrjena.
   nato timeout; njegov dnevnik ne vsebuje konca pristanka. Let ostaja eksperimentalen.
 - Premikanje kadra je vidno. Brez zunanje reference nimamo potrjene metrične
   napake položaja ali dovolj zanesljivega držanja točke za načrtovan oblet.
+- Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
+  30 slik. Glede na izbor po sredini je zvišal mediano ostrine za 13 % in
+  dal 28 manj 3D-točk v izrezu. [Primerjava](docs/LABORATORIJSKI_NACRT_2026-12-03.md#hibridni-izbor-po-kotu-in-ostrini)
+- Offline predvajanje Janovih poz beleži odločitve o upočasnitvi in zajemu.
+  Ob umetnih izpadih blokira zajem in nadaljuje po treh svežih pozah.
+  [Predvajanje](docs/LABORATORIJSKI_NACRT_2026-12-03.md#offline-predvajanje-pravil-prilagodljivega-obleta)
+- Pripravljen je paket Janovih slik za Splatfacto. MuJoCo je na testni mreži
+  potrdil merilo, orientacijo in stik s tlemi. Učenje in metrična rekonstrukcija
+  dejanskega objekta ostajata odprta.
+  [Podatki in test](docs/LABORATORIJSKI_NACRT_2026-12-03.md#priprava-podatkov-za-splatfacto-in-preizkus-mujoco)
 
 ## Preberi samo dokument za trenutno nalogo
 
@@ -40,22 +51,23 @@ in rekonstrukcija iz naših podatkov še nista potrjena.
 | Spremembe leta, pristanka, watchdoga ali cleanupa | **[Varnost letenja in incident](docs/context/VARNOST_LETENJA.md)** |
 | Dokazi kakovosti, hitrosti, timeoutov in poti sej | [Meritve](docs/context/MERITVE.md) |
 | Janova rešitev, koordinatni sistem in vprašanja mentorju | [Pregled izhodišča](docs/PREGLED_IZHODISCA.md) |
+| Domači poskusi, naslednji koraki in dvourni obisk | [Laboratorijski načrt](docs/LABORATORIJSKI_NACRT_2026-12-03.md) |
 | Izvorna navodila paketa | [Začni tukaj](docs/00_ZACNI_TUKAJ_NEJC.md) |
 
 ## Naslednji koraki
 
-1. Geometrijo osnovnega obleta je mogoče načrtovati v svetovnih koordinatah Motive
-   (vodoravna ravnina XZ, višina Y). Pred povezavo z vodenjem potrditi preslikavo
-   vodoravnih smeri glede na zasuk drona, veljavnost poz in odmik kamere od TELLO_RB.
-2. Zapisovati položaj/orientacijo skupaj z zahtevami zajema; ekspozicijskega časa
-   ne poznamo natančno. Urediti beleženje celotnega pristanka po foto napaki.
-3. Obravnavati JPEG timeout. Potrditi preslikavo in varnostni postopek za
-   nadzorovano držanje položaja, nato laboratorijsko preveriti držanje in oblet.
-4. Primerjati photo/video_frame z dejansko rekonstrukcijo istega statičnega objekta;
-   nato prilagodljivo vodenje/izbor slik, več višin, mreža, merilo in MuJoCo.
+1. Doma primerjati krog in vijačnico okoli vaze pri podobnem številu pogledov
+   in z enakimi nastavitvami rekonstrukcije.
+2. V laboratoriju na tleh potrditi vodoravne smeri pri dveh zasukih in izmeriti
+   odmik kamere od TELLO_RB. Pred obletom povezati beleženje poz in zajema ter
+   preveriti držanje položaja in varnostne odzive.
+3. Ločeno primerjati JPEG z video sličicami na podobni poti in osnovni krog z
+   izboljšano potjo pri istem načinu zajema. Pred ponovitvijo foto leta urediti
+   beleženje celotnega pristanka po foto napaki.
 
-Seminar zahteva vsaj3 osnovne in3 izboljšane ponovitve na statičnem objektu,
-primerjavo časa/slik/rekonstrukcije, članek4 strani, PPTX in video do2min.
+Seminar zahteva vsaj tri osnovne in tri izboljšane ponovitve na statičnem objektu,
+primerjavo sledenja, časa, slik in rekonstrukcije, model Gaussian splatting,
+metrični paket MuJoCo, štiristranski članek, PPTX in video do dveh minut.
 Janov baseline:150 slik, zaključen oblet19.428s; FAIL je ocena Y/yaw meril,
 ne nedokončan let. Končni naučeni checkpoint in uporabna mreža nista priložena.
 
