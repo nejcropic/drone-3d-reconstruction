@@ -43,10 +43,6 @@ class OptiTrackDriver:
         try:
             adapter.connect()
         except BaseException:
-            try:
-                adapter.close()
-            except Exception:
-                logger.exception("NatNet cleanup je odpovedal po neuspešni povezavi.")
             self._adapter = None
             raise
         logger.info("OptiTrack/NatNet sprejem je pripravljen za rigid body ID %d.",

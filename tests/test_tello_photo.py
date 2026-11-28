@@ -1,6 +1,6 @@
 from io import BytesIO
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from PIL import Image
 
@@ -28,7 +28,12 @@ class PhotoTests(unittest.TestCase):
         self.backend.takeoff.assert_not_called()
         self.backend.land.assert_not_called()
         self.backend.quit.assert_called_once()
-        self.backend.unsubscribe.assert_called_once()
+        self.backend.unsubscribe.assert_has_calls([
+            call(self.backend.EVENT_FILE_RECEIVED, self.driver._on_file),
+            call(self.backend.EVENT_CONNECTED, self.driver._on_connection_event),
+            call(self.backend.EVENT_DISCONNECTED, self.driver._on_connection_event),
+        ])
+        self.assertEqual(self.backend.unsubscribe.call_count, 3)
 
     def test_jpeg_quality_packet_high_and_low(self):
         with self.driver as drone:

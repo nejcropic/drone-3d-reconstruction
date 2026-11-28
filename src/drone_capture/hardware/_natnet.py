@@ -38,16 +38,16 @@ class _NatNetAdapter:
         if self._running:
             raise RuntimeError("NatNet adapter je že povezan.")
         client = self._client
-        client.set_server_address(self.settings["server_address"])
-        client.set_client_address(self.settings["client_address"])
-        client.set_use_multicast(self.settings["use_multicast"])
-        client.multicast_address = self.settings["multicast_address"]
-        client.command_port = self.settings["command_port"]
-        client.data_port = self.settings["data_port"]
-        client.set_print_level(0)
-        client.rigid_body_listener = self._on_rigid_body
-        client.new_frame_listener = self._on_frame
         try:
+            client.set_server_address(self.settings["server_address"])
+            client.set_client_address(self.settings["client_address"])
+            client.set_use_multicast(self.settings["use_multicast"])
+            client.multicast_address = self.settings["multicast_address"]
+            client.command_port = self.settings["command_port"]
+            client.data_port = self.settings["data_port"]
+            client.set_print_level(0)
+            client.rigid_body_listener = self._on_rigid_body
+            client.new_frame_listener = self._on_frame
             if client.run() is False:
                 raise OSError("NatNet odjemalec ni mogel odpreti UDP vtičnic.")
             self._running = True
@@ -64,7 +64,10 @@ class _NatNetAdapter:
                 f"NatNet strežnik ni odgovoril na NAT_CONNECT v "
                 f"{self.settings['connect_timeout_seconds']:g} s.")
         except BaseException:
-            self.close()
+            try:
+                self.close()
+            except BaseException:
+                logger.exception("NatNet cleanup je odpovedal po neuspešni povezavi.")
             raise
 
     @staticmethod

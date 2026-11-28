@@ -111,9 +111,11 @@ standardnem omrežju Tella /24 (npr. 192.168.10.x). Sam SSID še ne pomeni,
 da je Windows zaključil DHCP.
 
 `TelloDriver` podpira `status()`, `camera()`, `take_photo()`,
-`set_camera_quality()`, `set_photo_quality()`, `flight()`, `photo_hover()`, `pulse()` in `land()`.
-Povezavo odpre ob prvem klicu metode. Prva uporabljena metoda izbere SDK za status/let/video ali binarni protokol
-za originalne fotografije. Menjava protokola v isti seji je blokirana.
+`set_camera_quality()`, `set_photo_quality()`, `flight()`, `photo_hover()`,
+`pulse()`, `rc_sequence()` in `land()`. Povezavo odpre ob prvi operaciji, ki jo potrebuje.
+Prvi izbrani protokol ostane zaklenjen tudi, če se njegovo odpiranje ne posreči;
+SDK in native ne poskušaj zamenjati v isti seji. Native callbacki so vezani na
+konkretno povezovalno sejo, zato za novo native sejo vzpostavi novo povezavo.
 Na uporabnikovem dronu je native povezava po SDK timeoutih spet uspela po
 izklopu/vklopu. Ob prehodu med SDK in native primeri zato najprej zaključi
 program, izklopi/vklopi Tello in nato zaženi drugi primer; pred fotografiranjem
@@ -121,13 +123,23 @@ ne zaganjaj SDK statusa. Samodejna menjava ni fizično potrjena.
 `with TelloDriver()` sam ne pošlje nobenega ukaza. Wi-Fi upravljajo primeri z
 zunanjim kontekstom `drone_wifi`, zato se najprej konča delo z dronom.
 
-`photo_hover()` je po enem nadzorovanem strojno izvedenem pristajalnem preizkusu
-spet dostopen kot eksperimentalna funkcija; sam let s fotografiranjem še ni bil
-strojno preverjen. Zaženi ga samo v zavarovanem laboratoriju z opazovalcem in
-neodvisnim obvladovanjem. Zahteva svežo telemetrijo, dovolj baterije, fizično
+`photo_hover()` je eksperimentalna funkcija. Ločeni laboratorijski preizkusi
+pristanka brez fotografiranja so bili strojno izvedeni. Foto let je bil poskušen:
+zajel je 9 od 15 slik, nato pa je deseta zahteva potekla; zapis ne potrjuje konca
+pristanka. Zaženi ga samo v zavarovanem laboratoriju z opazovalcem in neodvisnim
+obvladovanjem. Zahteva svežo telemetrijo, dovolj baterije, fizično
 potrditev tal pred vzletom, en vnos `VZLET`, watchdog in fizično potrditev
 pristanka pred cleanupom. Izguba povezave lahko prepreči pristanek. `flight()` in
 `camera()` ostaneta SDK operaciji; menjava protokola v isti seji je blokirana.
+
+`rc_sequence(commands)` pokliči znotraj `flight()`. Sprejme seznam ali terko z
+1–200 pripravljenimi `RC` vzorci in jih pošilja na nominalnih 20 Hz, največ 10 s;
+privzeta meja vsakega kanala je ±20 (`rc_limit`). Med vzorci ne pošilja ničelnih
+ukazov, ob koncu pa poskusi poslati RC=0. Če je vzorec vsaj 25 ms po roku,
+zaporedje prekine pred poznim vzorcem in sproži `TimeoutError` z n/N. S tem
+prepreči rafal zamujenih ukazov. Števec pomeni klice transporta, ne potrditve
+sprejema. Zaporedje ne uporablja povratne informacije in ni dokaz delovanja v
+dejanskem letu; RC omejitve in varovala leta še vedno veljajo.
 
 ## Kakovost in podatki
 
@@ -387,9 +399,10 @@ DELAYS/COUNT. Za prvotno matriko nastavi DELAYS=(0.5, 0.25, 0.0), COUNT=15.
 
 ### Native `photo_hover`: eksperimentalni laboratorijski preizkus
 
-Po nadzorovani laboratorijski seji `native_landing_20261101_182222_459968` je
-primer ponovno omogočen z obstoječimi varovalkami. Dejanski native foto let še
-ni bil izveden. Primer uporabljaj samo v zavarovanem laboratoriju z opazovalcem,
+Po dveh ločenih nadzorovanih laboratorijskih preizkusih pristanka brez fotografij
+je primer omogočen z obstoječimi varovalkami. Foto let 183705 je zajel 9 od 15
+slik, nato je deseta zahteva potekla; zapis ne vsebuje konca pristanka. Primer
+uporabljaj samo v zavarovanem laboratoriju z opazovalcem,
 neodvisnim obvladovanjem in neposrednim fizičnim nadzorom. Pasivni preflight:
 
 ```powershell

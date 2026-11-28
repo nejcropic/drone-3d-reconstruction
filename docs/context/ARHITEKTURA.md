@@ -25,7 +25,19 @@ za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 Uvozi in konstruktorji ne povezujejo drona. SDK status/flight/camera uporablja
 DJITelloPy 2.5.0; originalni JPEG in eksperimentalni native let TelloPy 0.7.0.
-En protokol na sejo; menjavo blokiramo in zahtevamo novo sejo ter ponovni vklop.
+Priklic `check_rc()` je offline; povezavo odpre prva operacija, ki jo potrebuje.
+Prvi izbrani protokol se zaklene pred odpiranjem povezave in ostane izbran tudi,
+če se odpiranje ne posreči. Za drug protokol začni novo sejo in ponovno vklopi
+dron; native callbacki pripadajo konkretni povezovalni seji.
+
+`TelloDriver.rc_sequence()` sprejme pripravljen seznam ali terko 1–200 `RC`
+vrednosti znotraj `flight()`. Vzorci se pošiljajo na nominalnih 20 Hz (največ 10 s), brez
+vmesnih ničelnih ukazov; na koncu gonilnik poskusi poslati RC=0. Privzeti
+`rc_limit` je ±20. Če je vzorec vsaj 25 ms po roku, se zaporedje prekine z
+`TimeoutError` z n/N; pozni vzorec se ne pošlje, zato se zamujeni ukazi ne
+pošiljajo v rafalu. Števec pomeni klice transporta,
+ne potrditve sprejema. To ni povratna informacija ali strojni dokaz. `pulse()`
+ostaja ločen API.
 
 ## Zajem in časovne meritve
 
@@ -75,6 +87,8 @@ mangled hooks so vezane na pripeto različico. Ob nadgradnji jih ponovno preveri
 Windows Native WLAN API, shranjen profil ali začasna odprta povezava; brez shranjevanja
 gesel. Po asociaciji počaka še na IPv4 pot v Tello podomrežje (odpravljen DHCP race).
 Wi-Fi kontekst obda gonilnik. Nepotrjen native pristanek zadrži cleanup in obnovo;
+ohrani tudi WLAN ročico in Tello povezavo za operaterjevo ukrepanje. Napaka pri
+cleanupu ne prekrije prvotne napake; ob uspešnem delu se napaka cleanup-a sporoči.
 postopek je v [VARNOST_LETENJA](VARNOST_LETENJA.md). Prisilno ubit proces ni obvladan.
 
 ## Analiza slik

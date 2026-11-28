@@ -7,12 +7,13 @@ photos. Changing protocols requires closing the session and restarting Tello.
 from contextlib import contextmanager
 import logging
 import math
+import time
 
 from ..models import RC
 from ..validation import validate_duration
 from ._photo import Photo, _PhotoDriver
 from ._photo_errors import PhotoCaptureTimeout, PhotoConnectionTimeout
-from ._sdk import _SdkDriver
+from ._sdk import _SdkDriver, _run_cleanup
 
 __all__ = ["TelloDriver", "RC", "Photo", "PhotoCaptureTimeout", "PhotoConnectionTimeout",
            "validate_duration"]
@@ -27,6 +28,7 @@ class TelloDriver:
                                camera_quality=camera_quality, wait_for_state=wait_for_state)
         self._photo = _PhotoDriver(host=host, photo_quality=photo_quality)
         self._opened = False
+        self._selected = None
         self._current = None
         self._active_operation = None
 
@@ -56,7 +58,7 @@ class TelloDriver:
                 "Po fizicni potrditvi poklici confirm_native_landed().")
             error.preserve_drone_wifi = True
             raise error
-        self.close()
+        _run_cleanup(self.close, exc)
 
     def _use(self, adapter):
         if not self._opened:
@@ -65,11 +67,12 @@ class TelloDriver:
             return adapter
         if self._active_operation or self._sdk._may_be_flying:
             raise RuntimeError("Med letom ali videoprikazom ne moreš preklopiti protokola za fotografije.")
-        if self._current is not None:
+        if self._selected is not None and self._selected is not adapter:
             raise RuntimeError(
                 "Menjava SDK/native protokola v isti seji ni podprta. Zaključi sejo, "
                 "izklopi/vklopi Tello in nato zaženi primer za drugi protokol."
             )
+        self._selected = adapter
         adapter.__enter__()
         self._current = adapter
         return adapter
@@ -109,28 +112,29 @@ class TelloDriver:
         return adapter.preflight_snapshot(self._sdk.min_battery, timeout=timeout)
 
     @contextmanager
-    def camera(self):
+    def _operation(self, adapter, name):
         if self._active_operation:
             raise RuntimeError("Let ali videoprikaz je že aktiven.")
-        adapter = self._use(self._sdk)
-        self._active_operation = "camera"
+        self._use(adapter)
+        self._active_operation = name
         try:
-            with adapter.camera() as reader:
-                yield reader
+            yield adapter
         finally:
-            self._active_operation = None
+            if (adapter is self._photo
+                    and getattr(adapter._hover, "landing_unconfirmed", False) is True):
+                self._active_operation = "native_landing_unconfirmed"
+            else:
+                self._active_operation = None
+
+    @contextmanager
+    def camera(self):
+        with self._operation(self._sdk, "camera") as adapter, adapter.camera() as reader:
+            yield reader
 
     @contextmanager
     def flight(self):
-        if self._active_operation:
-            raise RuntimeError("Let ali videoprikaz je že aktiven.")
-        adapter = self._use(self._sdk)
-        self._active_operation = "flight"
-        try:
-            with adapter.flight():
-                yield self
-        finally:
-            self._active_operation = None
+        with self._operation(self._sdk, "flight") as adapter, adapter.flight():
+            yield self
 
     @contextmanager
     def photo_hover(self, *, ground_confirmed=False, max_seconds=90, telemetry_timeout=3):
@@ -138,21 +142,11 @@ class TelloDriver:
         if (not math.isfinite(max_seconds) or not 10 <= max_seconds <= 120
                 or not math.isfinite(telemetry_timeout) or not 0.5 <= telemetry_timeout <= 5):
             raise ValueError("photo_hover zahteva 10..120 s leta in 0.5..5 s telemetrijskega timeouta.")
-        if self._active_operation:
-            raise RuntimeError("Let ali videoprikaz je že aktiven.")
-        adapter = self._use(self._photo)
-        self._active_operation = "photo_hover"
-        try:
-            with adapter.hover_for_photos(self._sdk.min_battery, max_seconds=max_seconds,
-                                           telemetry_timeout=telemetry_timeout,
-                                           ground_confirmed=ground_confirmed):
-                yield self
-        finally:
-            if (self._photo._hover is not None
-                    and getattr(self._photo._hover, "landing_unconfirmed", False) is True):
-                self._active_operation = "native_landing_unconfirmed"
-            else:
-                self._active_operation = None
+        with self._operation(self._photo, "photo_hover") as adapter, adapter.hover_for_photos(
+            self._sdk.min_battery, max_seconds=max_seconds, telemetry_timeout=telemetry_timeout,
+            ground_confirmed=ground_confirmed,
+        ):
+            yield self
 
     @property
     def native_landing_pending(self):
@@ -167,26 +161,16 @@ class TelloDriver:
         """
         if ground_confirmed is not True:
             raise ValueError("Operater mora potrditi tla, mirujoče motorje in zavarovan prostor.")
-        if self._active_operation:
-            raise RuntimeError("Druga operacija je že aktivna.")
-        adapter = self._use(self._photo)
-        self._active_operation = "laboratory_hover"
-        try:
-            with adapter.hover_for_photos(self._sdk.min_battery, max_seconds=20,
-                                           telemetry_timeout=2, ground_confirmed=True,
-                                           laboratory_landing_retries=True):
-                # Guard checks remain active while main thread waits.
-                import time
-                deadline = time.monotonic() + 2
-                while time.monotonic() < deadline:
-                    adapter._hover.check()
-                    time.sleep(0.05)
-                yield
-        finally:
-            if adapter._hover is not None and adapter._hover.landing_unconfirmed:
-                self._active_operation = "native_landing_unconfirmed"
-            else:
-                self._active_operation = None
+        with self._operation(self._photo, "laboratory_hover") as adapter, adapter.hover_for_photos(
+            self._sdk.min_battery, max_seconds=20, telemetry_timeout=2, ground_confirmed=True,
+            laboratory_landing_retries=True,
+        ):
+            # Guard checks remain active while main thread waits.
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                adapter._hover.check()
+                time.sleep(0.05)
+            yield
 
     def native_landing_report(self):
         if self._photo._hover is None:
@@ -207,9 +191,20 @@ class TelloDriver:
         self._active_operation = None
 
     def pulse(self, command: RC, seconds: float) -> None:
+        self._require_sdk_flight()
+        self._sdk.pulse(command, seconds)
+
+    def rc_sequence(self, commands: list[RC] | tuple[RC, ...]) -> None:
+        """Dispatch 1–200 prepared body-frame samples at 20 Hz, then attempt RC=0.
+
+        Raises TimeoutError if a sample's scheduled time is missed by 25 ms or more.
+        """
+        self._require_sdk_flight()
+        self._sdk.rc_sequence(commands)
+
+    def _require_sdk_flight(self) -> None:
         if self._active_operation != "flight":
             raise RuntimeError("RC je dovoljen samo v aktivnem flight() bloku.")
-        self._sdk.pulse(command, seconds)
 
     def land(self) -> None:
         if self._active_operation in ("photo_hover", "laboratory_hover", "native_landing_unconfirmed"):
@@ -244,6 +239,7 @@ class TelloDriver:
             if self._current is not None:
                 self._current.close()
         finally:
+            self._selected = None
             self._current = None
             self._opened = False
             self._active_operation = None

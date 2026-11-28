@@ -280,6 +280,53 @@ def test_connect_timeout_closes_natnet_client_and_close_is_idempotent():
     assert client.new_frame_listener is None
 
 
+def test_natnet_connect_error_survives_shutdown_error():
+    client = FakeNatNetClient(run_result=False)
+    client.shutdown = lambda: (_ for _ in ()).throw(OSError("shutdown failed"))
+    adapter = _NatNetAdapter(settings(), client_factory=lambda: client)
+    with pytest.raises(OSError, match="UDP vtičnic"):
+        adapter.connect()
+
+
+def test_natnet_setup_error_survives_shutdown_error():
+    client = FakeNatNetClient()
+
+    def fail_setup(_address):
+        raise ValueError("setup failed")
+
+    client.set_server_address = fail_setup
+    client.shutdown = lambda: (_ for _ in ()).throw(OSError("shutdown failed"))
+    adapter = _NatNetAdapter(settings(), client_factory=lambda: client)
+    with pytest.raises(ValueError, match="setup failed"):
+        adapter.connect()
+
+
+def test_driver_does_not_repeat_adapter_cleanup_after_connect_failure():
+    class FailedAdapter:
+        def __init__(self, _settings):
+            self.close_calls = 0
+
+        def connect(self):
+            raise ValueError("connect failed")
+
+        def close(self):
+            self.close_calls += 1
+            raise OSError("cleanup failed")
+
+    created = []
+
+    def factory(config):
+        adapter = FailedAdapter(config)
+        created.append(adapter)
+        return adapter
+
+    driver = OptiTrackDriver(_adapter_factory=factory)
+    with pytest.raises(ValueError, match="connect failed"):
+        driver.connect()
+    assert created[0].close_calls == 0
+    assert driver.latest_measurement is None
+
+
 def test_csv_keeps_complete_rows_when_recording_is_interrupted(tmp_path):
     adapter = _NatNetAdapter(settings(), client_factory=FakeNatNetClient)
     adapter._on_rigid_body(1, (1, 2, 3), (0, 0, 0, 1), True)

@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import pytest
+
 from drone_capture.hardware.wifi import WifiConnection, drone_wifi
 
 
@@ -84,6 +86,40 @@ class WifiTests(unittest.TestCase):
         self.wifi.connect.side_effect = [None, OSError("restore failed")]
         with self.assertRaisesRegex(OSError, "restore failed"), drone_wifi(self.path, backend_factory=self.factory):
             pass
+
+
+def _wifi_fixture(tmp_path, monkeypatch):
+    path = tmp_path / "config.yaml"
+    path.write_text("wifi:\n  enabled: true\n  ssid: TELLO-99B4A\n", encoding="utf-8")
+    wifi = Mock()
+    wifi.current.return_value = WifiConnection("Home profile", "Home SSID")
+    wifi.profiles.return_value = ["Home profile", "TELLO-99B4A"]
+    wifi.select_interface.return_value = "interface"
+    monkeypatch.setattr("drone_capture.hardware.wifi.wait_for_connection", Mock())
+    return path, wifi
+
+
+def test_close_failure_does_not_hide_body_error(tmp_path, monkeypatch, caplog):
+    path, wifi = _wifi_fixture(tmp_path, monkeypatch)
+    wifi.close.side_effect = OSError("close failed")
+
+    with pytest.raises(ValueError, match="original"):
+        with drone_wifi(path, backend_factory=lambda: wifi):
+            raise ValueError("original")
+
+    assert "WLAN ročice ni bilo mogoče zapreti" in caplog.text
+
+
+def test_close_failure_does_not_hide_restore_failure(tmp_path, monkeypatch, caplog):
+    path, wifi = _wifi_fixture(tmp_path, monkeypatch)
+    wifi.connect.side_effect = [None, OSError("restore failed")]
+    wifi.close.side_effect = OSError("close failed")
+
+    with pytest.raises(OSError, match="restore failed"):
+        with drone_wifi(path, backend_factory=lambda: wifi):
+            pass
+
+    assert "WLAN ročice ni bilo mogoče zapreti" in caplog.text
 
 
 if __name__ == "__main__":

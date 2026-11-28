@@ -40,6 +40,7 @@ class _PhotoDriver:
         self.photo_quality = photo_quality
         self._factory = backend_factory
         self._backend = None
+        self._subscriptions = []
         self._received = Event()
         self._lock = Lock()
         self._pending = False
@@ -56,6 +57,13 @@ class _PhotoDriver:
             self._jpeg = bytes(data)
             self._received.set()
 
+    def _on_connection_event(self, event, sender, **kwargs):
+        if sender is self._backend:
+            for name in ("EVENT_CONNECTED", "EVENT_DISCONNECTED"):
+                if event is getattr(self._backend, name, None):
+                    self._backend.record_connection_event(name.removeprefix("EVENT_").lower(), **kwargs)
+                    return
+
     def __enter__(self):
         if self._backend is not None:
             raise RuntimeError("Povezava za fotografije je že odprta.")
@@ -64,13 +72,12 @@ class _PhotoDriver:
         try:
             self._backend.tello_addr = (self.host, 8889)
             self._backend.subscribe(self._backend.EVENT_FILE_RECEIVED, self._on_file)
+            self._subscriptions.append((self._backend.EVENT_FILE_RECEIVED, self._on_file))
             for event_name in ("EVENT_CONNECTED", "EVENT_DISCONNECTED"):
                 event = getattr(self._backend, event_name, None)
                 if event is not None:
-                    label = event_name.removeprefix("EVENT_").lower()
-                    self._backend.subscribe(
-                        event, lambda label=label, **kwargs:
-                        self._backend.record_connection_event(label, **kwargs))
+                    self._backend.subscribe(event, self._on_connection_event)
+                    self._subscriptions.append((event, self._on_connection_event))
             logger.info("TelloPy: native povezava na %s:8889 (native UDP), čakam do 10 s ...", self.host)
             connection_started_ns = time.perf_counter_ns()
             try:
@@ -156,15 +163,11 @@ class _PhotoDriver:
             else:
                 deadline = time.monotonic() + timeout
                 received = False
-                while not received and time.monotonic() < deadline:
-                    try:
-                        self._hover.check()
-                    except RuntimeError as exc:
-                        self._annotate_hover_abort(exc, request_id, settings, started_ns,
-                                                   wait_started_ns)
-                        raise
-                    received = self._received.wait(min(0.1, max(0, deadline - time.monotonic())))
                 try:
+                    while not received and time.monotonic() < deadline:
+                        self._hover.check()
+                        received = self._received.wait(
+                            min(0.1, max(0, deadline - time.monotonic())))
                     self._hover.check()
                 except RuntimeError as exc:
                     self._annotate_hover_abort(exc, request_id, settings, started_ns,
@@ -257,13 +260,21 @@ class _PhotoDriver:
         if backend is None:
             return
         self._pending = False
+        cleanup_error = None
         try:
-            backend.unsubscribe(backend.EVENT_FILE_RECEIVED, self._on_file)
+            for event, handler in self._subscriptions:
+                try:
+                    backend.unsubscribe(event, handler)
+                except BaseException as exc:
+                    cleanup_error = cleanup_error or exc
         finally:
+            self._subscriptions.clear()
             try:
                 backend.quit()
             finally:
                 self._backend = None
+        if cleanup_error is not None:
+            raise cleanup_error
 
     def __exit__(self, exc_type, exc, traceback):
         self.close()
