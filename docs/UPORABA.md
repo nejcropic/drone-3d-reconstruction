@@ -111,6 +111,35 @@ uv run --locked python scripts/analyze_baseline.py
   `tmp/review/baseline/`. Meni **Analiza** omogoča še predvajanje arhivskih poz
   z rezultati v `data/orbit_replay/`.
 
+### Primerjava obletov
+
+V meniju **Analiza → Primerjava obletov** s preslednico izberi eno ali več sej.
+Če je Janov arhiv v `_old/`, je njegova seja na seznamu samodejno. Za vsako
+lastno sejo v `data/orbits/<seja>/` shrani par datotek:
+
+- `flight.csv` z vrsticami iz vrednotenega obleta. Uporabi stolpce
+  `elapsed,tracking_valid,pose_age,x,y,z,yaw,x_ref,y_ref,z_ref,yaw_ref`.
+  Čas in starost poze sta v sekundah, položaji v metrih in zasuki v stopinjah.
+  `elapsed` naj narašča. Pri `tracking_valid=False` so meritve položaja in
+  zasuka lahko prazne. `radial_error` v metrih je izbiren.
+- `capture_metadata.csv` s stolpci `circle_elapsed_s,filename,write_success`.
+  V `circle_elapsed_s` prepiši čas pripadajočega vzorca iz `flight.csv`.
+  Dodaj izbirne stolpce `accepted`, `reason` in `actual_orbit_progress_deg`
+  za izbor, razlog in doseženi kot. Zavrnjeni poskusi imajo lahko prazno ime
+  slike. Uporabi `True` ali `False` za logične vrednosti.
+
+Rezultati so v `data/analysis/orbits_*/`. `summary.csv` ima eno vrstico na
+oblet, `captures.csv` pa pozo, starost in odločitev za vsak zajem. Datoteki SVG
+odpri v brskalniku za pogled poti XZ in potek napak. Uporabna slika je uspešno
+shranjen posnetek, ki ga je izbral zajemni postopek. Če `accepted` manjka, se
+upoštevajo vse uspešno shranjene slike. Razpon zajema je čas med prvim in
+zadnjim uspešno shranjenim posnetkom. Krožna vrzel vključuje stik konca in
+začetka obleta ter se izračuna, ko imajo vsi uporabni posnetki zapisan kot.
+
+Janova referenca je določena iz doseženega kota. Pri časovno predpisani poti
+uporabi referenčne koordinate za čas vsakega vzorca. Pomen izračunov opisuje
+[arhitektura analize obletov](context/ARHITEKTURA.md#analiza-obletov).
+
 ## Namenske meritve JPEG na tleh
 
 Po SDK seji pred temi meritvami ponovno vklopi Tello. Ohrani isti prizor,

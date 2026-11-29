@@ -23,8 +23,8 @@ Na Windows dvoklikni ustrezno datoteko ali iz korena zaženi program z uv.
 
 V meniju **Meritve** lahko pripraviš CSV načrt poti brez povezave, preveriš
 ali snemaš OptiTrack, preveriš stanje Tella ali zajameš serijo slik na tleh.
-**Analiza** prikaže statistiko zajema, primerja posnetke in predvaja
-referenčni oblet iz arhiva.
+**Analiza** prikaže statistiko zajema, primerja posnetke in oblete ter
+predvaja referenčni oblet iz arhiva.
 
 ## Nastavitve in rezultati
 

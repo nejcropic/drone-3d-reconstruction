@@ -107,3 +107,18 @@ RANSAC homografija, ROI; overview, contact sheet, aligned_view, detail in summar
 Homografija globinske scene je približek. Obe podrobnosti uporabljata Lanczos brez
 ostrenja. Tabela povzema seji, vizualni detajl le izbrani par. Kontrast/Laplacian nista
 merilo kakovosti rekonstrukcije; ni samodejne zanesljive detekcije pokvarjenih sličic.
+
+## Analiza obletov
+
+`analysis/orbits.py` poveže zajem in krmilni vzorec po istem relativnem
+času obleta. RMSE položaja uporabi evklidsko razdaljo do zapisane reference,
+RMSE zasuka pa najkrajšo kotno razliko. Oba izračuna uporabita le vzorce z
+`tracking_valid=True`. Radialni RMSE iz izbirnega stolpca poroča ločeno.
+Pri Janovi referenci iz doseženega kota je odmik od zapisane reference
+označen z `reference_basis=measured_angle`.
+
+Najdaljši neveljavni interval se meri od prvega neveljavnega vzorca do
+prvega naslednjega veljavnega oziroma do konca zapisa. Delež veljavnih
+poz temelji na številu vzorcev. Največji razmik med vzorci je ločena
+metrika. Starost poze in razlog zavrnitve ostaneta v izvozu zajemov.
+[Oblika vhodnih datotek in izvoz](../UPORABA.md#primerjava-obletov)
