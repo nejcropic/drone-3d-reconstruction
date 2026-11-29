@@ -66,6 +66,38 @@ def load_capture_config(path: Path) -> dict:
             "warmup_seconds": warmup, "readiness_timeout_seconds": readiness_timeout}
 
 
+def load_trajectory_config(path: Path) -> dict:
+    """Load the station geometry and the total number of capture viewpoints."""
+    settings = _required_section(path, "trajectory")
+
+    def finite_number(value):
+        try:
+            return type(value) in (int, float) and math.isfinite(value)
+        except OverflowError:
+            return False
+
+    pattern = settings.get("pattern")
+    if pattern not in ("stacked_circles", "vertical_zigzag"):
+        raise ValueError("trajectory.pattern mora biti stacked_circles ali vertical_zigzag.")
+    center = settings.get("center_xz_m")
+    if not isinstance(center, list) or len(center) != 2 or not all(map(finite_number, center)):
+        raise ValueError("trajectory.center_xz_m mora vsebovati dve končni števili.")
+    radius = settings.get("radius_m")
+    if (not finite_number(radius) or radius <= 0
+            or not all(math.isfinite(float(value) + sign * float(radius))
+                       for value in center for sign in (-1, 1))):
+        raise ValueError("trajectory.radius_m mora biti pozitiven in dati končne koordinate poti.")
+    heights = settings.get("heights_y_m")
+    if (not isinstance(heights, list) or not heights or not all(map(finite_number, heights))
+            or any(a >= b for a, b in zip(heights, heights[1:]))):
+        raise ValueError("trajectory.heights_y_m mora biti neprazen strogo naraščajoč seznam končnih višin.")
+    count = settings.get("view_count")
+    if type(count) is not int or count < 3:
+        raise ValueError("trajectory.view_count mora biti celo število, najmanj 3.")
+    return {"pattern": pattern, "center_xz_m": tuple(center), "radius_m": radius,
+            "heights_y_m": tuple(heights), "view_count": count}
+
+
 def load_wifi_config(path: Path) -> dict:
     config = _read_config(path)
     settings = config.get("wifi", {})

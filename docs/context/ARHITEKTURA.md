@@ -1,6 +1,6 @@
 # Arhitektura in tehnične omejitve
 
-Posodobljeno: 1. 11. 2026. Za uporabo in ukaze glej [README](../../README.md),
+Posodobljeno: 1. 11. 2026. Za uporabo in ukaze glej [navodila](../UPORABA.md),
 za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 ## Razdelitev kode
@@ -21,7 +21,11 @@ za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
   Tello odvisnosti ali regulatorja. Podrobni izvor, koordinate, callback in
   odprti laboratorijski pregledi so v [Pregledu izhodišča](../PREGLED_IZHODISCA.md).
 - `logging_config.py`: eksplicitna nastavitev standardnega logging ob zagonu primera;
-  uvoz knjižnice ne nastavlja root loggerja. Interaktivni pozivi niso log sporočila.
+  datotečni handler sprejema `DEBUG`, terminalski handler pa upošteva
+  `logging.console_level` iz YAML ali izbiro iz menija meritev.
+  Zasebna adapterja po nastavitvi datotečnega logiranja usmerita sporočila
+  DJITelloPy in TelloPy v root logger. Na nivoju `INFO` iz knjižnic v terminal
+  pridejo le opozorila in napake. Uvoz knjižnice ne nastavlja root loggerja.
 
 Uvozi in konstruktorji ne povezujejo drona. SDK status/flight/camera uporablja
 DJITelloPy 2.5.0; originalni JPEG in eksperimentalni native let TelloPy 0.7.0.
@@ -29,6 +33,11 @@ Priklic `check_rc()` je offline; povezavo odpre prva operacija, ki jo potrebuje.
 Prvi izbrani protokol se zaklene pred odpiranjem povezave in ostane izbran tudi,
 če se odpiranje ne posreči. Za drug protokol začni novo sejo in ponovno vklopi
 dron; native callbacki pripadajo konkretni povezovalni seji.
+
+Viri protokolov in knjižnic so [DJITelloPy](https://github.com/damiafuentes/DJITelloPy),
+[TelloPy](https://github.com/hanyazou/TelloPy),
+[SDK 2.0](https://dl-cdn.ryzerobotics.com/downloads/Tello/Tello%20SDK%202.0%20User%20Guide.pdf)
+in [izvedba JPEG v TelloLib](https://github.com/Kragrathea/TelloLib/blob/master/TelloLib/Tello.cs).
 
 `TelloDriver.rc_sequence()` sprejme pripravljen seznam ali terko 1–200 `RC`
 vrednosti znotraj `flight()`. Vzorci se pošiljajo na nominalnih 20 Hz (največ 10 s), brez

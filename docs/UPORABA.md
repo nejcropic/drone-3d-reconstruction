@@ -1,0 +1,157 @@
+# Navodila za uporabo
+
+Za namestitev in menija glej [README](../README.md). Spodnje ukaze zaženi iz
+korena repozitorija. Skupne nastavitve so v [config.yaml](../config.yaml).
+
+## Povezava s Tellom
+
+Na Windows `wifi.enabled: true` samodejno vzpostavi povezavo z nastavljeno
+mrežo. Program počaka na ustrezno IPv4 pot do drona in po zaprtju gonilnika
+poskusi obnoviti prejšnje omrežje. Če native pristanek ostane nepotrjen, povezavo
+ohrani za operaterja. Za dron z geslom vnaprej shrani profil v Windows. Če se
+ime profila razlikuje od imena omrežja, nastavi `wifi.profile`. Za ročno
+povezavo uporabi `wifi.enabled: false`. Primerov za isti dron ne zaganjaj
+sočasno. Ob timeoutu preveri Wi-Fi, druge odjemalce, VPN in požarni zid.
+
+`photo` uporablja native TelloPy, stanje drona in `video_frame` pa SDK.
+Pred menjavo protokola končaj program in ponovno vklopi Tello. Če je cilj
+originalni JPEG, začni native sejo neposredno. Pred dejanskim vzletom
+preberi [varnost letenja](context/VARNOST_LETENJA.md).
+
+## Zajem na tleh
+
+| Skripta | Uporaba |
+|---|---|
+| [check_drone_status.py](../examples/capturing/check_drone_status.py) | Preveri baterijo in telemetrijo prek SDK. |
+| [drone_camera.py](../examples/drone/drone_camera.py) | Prikaže video. S shrani PNG v `data/camera/`, Q ali Esc konča. |
+| [drone_photo.py](../examples/capturing/drone_photo.py) | Enter zajame originalni JPEG v `data/photos/`, Q + Enter konča. Meritve so v `capture_metrics.csv`. |
+| [automate_capture.py](../examples/capturing/automate_capture.py) | Izvede serijo iz `config.yaml` in shrani slike ter `capture_metadata.csv` v novo mapo pod `data/photos/`. |
+
+```powershell
+uv run --locked python examples/capturing/automate_capture.py
+```
+
+Pod `capture` določi način, število slik in razmik začetkov zahtev.
+`photo` shrani izvorni JPEG. Z `drone.photo_quality` nastaviš kompresijo
+(`low` ali `high`). `video_frame` počaka na pripravljene sličice in izvede
+ogrevanje, nato jih shrani kot PNG v izvorni ločljivosti. Po zajemu preveri
+prve PNG-je in v izpisu primerjaj trajanje ogrevanja in serije. Pomen
+časov in načina zapisovanja opisuje [arhitektura zajema](context/ARHITEKTURA.md#zajem-in-časovne-meritve).
+
+## Načrt večvišinskega zajema
+
+Pod `trajectory` nastavi središče predmeta `center_xz_m`, vodoravni
+`radius_m` in absolutne višine `heights_y_m` od najnižje do najvišje.
+`view_count` določa skupno število pogledov, tudi med višinami. Mere
+prilagodi prostoru in preveri kader na vseh višinah.
+
+- `stacked_circles` naredi krog na vsaki višini in preide med višinami pri istem XZ.
+- `vertical_zigzag` razdeli en obrat na loke, med njimi napreduje navzgor in
+  navzdol ter konča na začetni višini. Pri eni višini obe poti naredita en krog.
+
+```powershell
+uv run --locked python -m examples.drone.plan_capture_trajectory > trajectory.csv
+```
+
+CSV ima koordinate X/Y/Z in vodoravno smer pogleda proti predmetu
+(`look_x`, `look_z`). `capture=1` označuje načrtovane posnetke,
+`capture=0` pa zaključne točke. Načrt je namenjen pregledu in ročnemu
+zajemu brez povezave z dronom.
+
+## OptiTrack in Motive
+
+V Motive omogoči NatNet streaming rigid bodyjev. V odseku `optitrack` nastavi
+`server_address` na naslov računalnika z Motive, `client_address` na naslov
+lokalnega vmesnika ter uskladi `use_multicast` in `rigid_body_id`.
+Loopback `127.0.0.1` uporabi, če sta Motive in Python na istem računalniku.
+Uskladi `command_port`, pri multicastu pa še `data_port` in `multicast_address`. Unicast
+sprejemnik za podatke uporabi prosta lokalna vrata. Preveri še dostop prek
+UDP požarnega zidu. [Laboratorijsko preverjene nastavitve](context/MERITVE.md#optitrack--laboratorijsko-preverjanje-5-11-2026)
+
+```powershell
+uv run --locked python examples/optitrack/check_optitrack.py
+uv run --locked python examples/optitrack/record_optitrack.py
+```
+
+Najprej preveri veljavno pozo mirujočega telesa. Nato ločeno premakni telo
+po X, Y in Z ter preveri predznake, merilo in zasuk. Pred zajemom preizkusi še
+izgubo in vrnitev sledenja. Snemalnik privzeto 30 sekund zapisuje ciljne
+okvire, tudi neveljavne vzorce, v `data/optitrack/session_*/measurements.csv`.
+`session.json` hrani omrežne nastavitve in razpoložljive različice strežnika.
+Koordinate so v metrih in oseh Motive, kvaternion je `(qx, qy, qz, qw)`.
+Čas NatNet označuje izvorni okvir.
+
+`OptiTrackDriver.reconnect()` ponovno odpre pasivni sprejem z istimi
+nastavitvami. Klic lahko blokira. Po njem preveri `latest_status` in
+svežino poze. [Podrobnosti sprejema in koordinat](PREGLED_IZHODISCA.md)
+
+Simulacija držanja točke uporablja umetne poze in pokaže nadaljevanje
+po kratkem izpadu ter prekinitev po daljšem izpadu.
+
+```powershell
+uv run --locked python -m examples.drone.simulate_optitrack_hold
+```
+
+## Analiza brez drona
+
+```powershell
+uv run --locked python examples/capturing/capture_statistics.py
+uv run --locked python examples/capturing/compare_captures.py
+uv run --locked python scripts/analyze_baseline.py
+```
+
+- **Statistika zajema** povzame eno sejo iz `data/photos/` in podpira
+  starejše foto CSV-je. Prikaže ločljivost, velikost, trajanje, kontrast in robove.
+  Čas prenosa JPEG in branje sličice iz videopredpomnilnika merita različna postopka.
+- **Primerjava posnetkov** uporabi izbrani sliki iz dveh sej. Detajl označi
+  na sliki B, Enter ga potrdi, Esc izbere sredinski izrez. Pregled, poravnava,
+  izrezi in `summary.json` se shranijo v `data/analysis/comparison_<čas>/`.
+  Ob nezanesljivi poravnavi orodje ohrani pregledne slike in izpiše opozorilo.
+- **Analiza izhodišča** prebere Janov arhiv v `_old/` in shrani rezultate v
+  `tmp/review/baseline/`. Meni **Analiza** omogoča še predvajanje arhivskih poz
+  z rezultati v `data/orbit_replay/`.
+
+## Namenske meritve JPEG na tleh
+
+Po SDK seji pred temi meritvami ponovno vklopi Tello. Ohrani isti prizor,
+položaj in osvetlitev ter zagotovi hlajenje. Vsak preizkus shrani svoje
+rezultate pod `data/speed_tests/`. Ob foto timeoutu se ustavi in zapiše
+`failure.json`. Pred novim poskusom ponovno vklopi Tello.
+
+| Skripta v `examples/test_speed/` | Kaj meri |
+|---|---|
+| [photo_speed.py](../examples/test_speed/photo_speed.py) | Matrika JPEG kakovosti, razmika in načina zapisovanja. Veljavni načrt določajo konstante na vrhu skripte. `plan.json` dokumentira zagon, `recommended.yaml` pa nastane po dokončani matriki. |
+| [photo_reliability.py](../examples/test_speed/photo_reliability.py) | Do 15 JPEG low z inline zapisom in najmanj 1 s med začetki zahtev. Shrani izvirnike, CSV in povzetek. |
+| [photo_cooldown.py](../examples/test_speed/photo_cooldown.py) | Trenutno 30 zahtev v enem bloku s premorom 0,5 s. Za prvotno primerjavo nastavi `DELAYS = (0.5, 0.25, 0.0)` in `COUNT = 15`. Vrstni red blokov in starost skupne seje lahko vplivata na rezultat. |
+
+Pomen diagnostičnih polj razlaga [arhitektura](context/ARHITEKTURA.md#native-diagnostika),
+rezultate posameznih sej pa [meritve](context/MERITVE.md).
+
+## Uporaba knjižnice
+
+```python
+from pathlib import Path
+from drone_capture.config import load_drone_config
+from drone_capture.hardware.tello import TelloDriver
+from drone_capture.hardware.wifi import drone_wifi
+
+config_path = Path("config.yaml")
+with drone_wifi(config_path):
+    with TelloDriver(**load_drone_config(config_path)) as drone:
+        photo = drone.take_photo()
+        Path("photo.jpg").write_bytes(photo.jpeg)
+```
+
+Za serijski zajem uporabi `capture_series` ali `BackgroundCapture`. Pri
+`BackgroundCapture` se nit zažene ob vstopu v kontekst. `wait()` vrne
+rezultate ali sproži napako niti, `stop()` zahteva ustavitev med zahtevami.
+Izhod počaka na tekočo zahtevo pred zaprtjem gonilnika in Wi-Fi.
+[Primer serijskega zajema](../examples/capturing/automate_capture.py)
+
+Za analizo iz lastne kode uporabi `load_capture_session` in `iter_capture_images`
+iz `drone_capture.storage` ter `analyze_capture_session` iz
+`drone_capture.analysis.statistics`.
+
+`configure_logging(logging.DEBUG)` v lastni zagonski skripti vklopi podroben
+terminalski izpis. Primeri, ki kličejo `configure_logging()`, pišejo podrobni
+dnevnik pod `data/logs/` v delovni mapi.

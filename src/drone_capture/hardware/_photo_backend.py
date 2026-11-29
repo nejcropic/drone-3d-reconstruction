@@ -1,8 +1,15 @@
 """TelloPy packet observation and receiver-thread lifecycle for native JPEG capture."""
 
+import logging
 import struct
 from threading import Event, Lock, current_thread
 import time
+
+from ..logging_config import _has_file_logging
+
+
+class _NativeLog(logging.LoggerAdapter):
+    warn = logging.LoggerAdapter.warning
 
 
 def _observe_file_size_packet(metrics, data, command_id):
@@ -263,6 +270,13 @@ def create_photo_backend(local_port=9000):
                 if self._receiver_thread.is_alive():
                     raise RuntimeError("Sprejemna nit TelloPy se ni ustavila v 3 s.")
 
+    use_file_logging = _has_file_logging()
+    if use_file_logging:
+        # TelloPy shares this logger with its receiver and creates workers in __init__.
+        from tellopy._internal import tello
+
+        tello.log = _NativeLog(logging.getLogger("tellopy"), {})
     drone = PhotoBackend()
-    drone.set_loglevel(drone.LOG_WARN)
+    if not use_file_logging:
+        drone.set_loglevel(drone.LOG_WARN)
     return drone

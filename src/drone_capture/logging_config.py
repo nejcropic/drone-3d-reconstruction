@@ -1,19 +1,65 @@
-"""Explicit, dependency-light console logging setup for project entry points."""
+"""Configure console summaries and diagnostic files for project entry points."""
 
+from datetime import datetime
 import logging
+import os
+from pathlib import Path
 import sys
 
+from .config import _read_config
 
-def configure_logging(level=logging.INFO):
-    """Configure console logging when an example starts; imports stay quiet."""
+
+CONSOLE_LEVEL_ENV = "DRONE_CAPTURE_LOG_LEVEL"
+_FILE_HANDLER_NAME = "drone_capture.file"
+_DRONE_LOGGERS = {"djitellopy", "tellopy"}
+
+
+class _ConsoleHandler(logging.StreamHandler):
+    def filter(self, record):
+        if (self.level > logging.DEBUG and record.levelno < logging.WARNING
+                and record.name.partition(".")[0] in _DRONE_LOGGERS):
+            return False
+        return super().filter(record)
+
+
+def _configured_console_level():
+    level = os.environ.get(CONSOLE_LEVEL_ENV)
+    if level is None:
+        try:
+            settings = _read_config(Path("config.yaml")).get("logging", {})
+        except FileNotFoundError:
+            settings = {}
+        if not isinstance(settings, dict):
+            raise ValueError("logging mora biti slovar nastavitev.")
+        level = settings.get("console_level", "INFO")
+    if level not in ("INFO", "DEBUG"):
+        raise ValueError("Nivo logiranja v terminalu mora biti INFO ali DEBUG.")
+    return level
+
+
+def _has_file_logging():
+    return any(handler.name == _FILE_HANDLER_NAME for handler in logging.getLogger().handlers)
+
+
+def configure_logging(level=None):
+    """Write DEBUG logs to data/logs and show the selected detail on stderr."""
+    if level is None:
+        level = _configured_console_level()
     root = logging.getLogger()
-    if not root.handlers:
-        handler = logging.StreamHandler(sys.stderr)
-        handler.setFormatter(logging.Formatter(
+    console = next((handler for handler in root.handlers if isinstance(handler, _ConsoleHandler)), None)
+    if console is None:
+        console = _ConsoleHandler(sys.stderr)
+        console.setFormatter(logging.Formatter(
             "%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S"))
-        root.addHandler(handler)
-    root.setLevel(level)
-
-    # DJITelloPy owns a StreamHandler. Keep its warnings, but avoid forwarding
-    # the same records to the root handler installed above.
-    logging.getLogger("djitellopy").propagate = False
+    console.setLevel(level)
+    if not _has_file_logging():
+        directory = Path("data") / "logs"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{datetime.now():%Y%m%d_%H%M%S_%f}_{os.getpid()}.log"
+        file_handler = logging.FileHandler(path, mode="x", encoding="utf-8")
+        file_handler.name = _FILE_HANDLER_NAME
+        file_handler.setLevel(logging.DEBUG)
+        file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        root.addHandler(file_handler)
+    root.addHandler(console)
+    root.setLevel(logging.DEBUG)

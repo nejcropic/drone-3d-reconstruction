@@ -9,6 +9,7 @@ import logging
 import time
 from typing import Callable, Iterator, Protocol
 
+from ..logging_config import _has_file_logging
 from ..models import RC
 from ..validation import validate_duration
 
@@ -69,8 +70,10 @@ def create_backend(host: str) -> Backend:
     # Lazy import keeps help, dry-run and unit tests completely offline.
     from djitellopy import Tello
 
-    # DJITelloPy installs its own handler; do not also emit via the root logger.
-    Tello.LOGGER.propagate = False
+    Tello.LOGGER.propagate = _has_file_logging()
+    if Tello.LOGGER.propagate:
+        Tello.LOGGER.removeHandler(Tello.HANDLER)
+        Tello.LOGGER.setLevel(logging.DEBUG)
     # Do not automatically repeat an unacknowledged takeoff.
     return Tello(host=host, retry_count=1)
 
