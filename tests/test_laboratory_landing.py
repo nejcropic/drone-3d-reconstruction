@@ -8,13 +8,11 @@ from drone_capture.hardware._native_hover import _NativeHover
 from drone_capture.hardware.tello import TelloDriver
 
 
-def test_laboratory_landing_repeats_bounded_and_never_auto_confirms(monkeypatch):
+def test_laboratory_landing_repeats_bounded_and_never_auto_confirms(monkeypatch, clock):
     import drone_capture.hardware._native_hover as module
-    clock = [0.0]
     calls = []
-    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(module.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
-    guard = _NativeHover(SimpleNamespace(land=lambda: calls.append(clock[0]) or True), 50)
+    monkeypatch.setattr(module, "time", clock)
+    guard = _NativeHover(SimpleNamespace(land=lambda: calls.append(clock.monotonic()) or True), 50)
     guard._takeoff_attempted = True
     guard._laboratory_landing_retries = True
     guard.LAND_TIMEOUT = 3

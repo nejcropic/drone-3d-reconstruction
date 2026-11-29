@@ -1,6 +1,7 @@
-"""Validated body-frame RC commands and bounded test durations."""
+"""Capture records, image statistics, OptiTrack samples, and validated RC commands."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 
@@ -70,6 +71,54 @@ class SessionStatistics:
     edge_response_range: tuple[float, float]
 
 
+class OptiTrackSampleState(StrEnum):
+    NO_DATA = "no_data"
+    TRACKING_INVALID = "tracking_invalid"
+    STALE = "stale"
+    VALID = "valid"
+
+
+@dataclass(frozen=True)
+class OptiTrackMeasurement:
+    """Raw Motive rigid-body pose; world position is metres, quaternion is xyzw."""
+
+    rigid_body_id: int
+    frame_number: int
+    x_m: float | None
+    y_m: float | None
+    z_m: float | None
+    qx: float | None
+    qy: float | None
+    qz: float | None
+    qw: float | None
+    tracking_valid: bool
+    reported_tracking_valid: bool
+    source_timestamp_seconds: float | None
+    received_monotonic_seconds: float
+    session_generation: int
+    invalid_reason: str | None = None
+
+    @property
+    def position_m(self) -> tuple[float, float, float] | None:
+        if self.x_m is None or self.y_m is None or self.z_m is None:
+            return None
+        return self.x_m, self.y_m, self.z_m
+
+    @property
+    def quaternion_xyzw(self) -> tuple[float, float, float, float] | None:
+        if any(value is None for value in (self.qx, self.qy, self.qz, self.qw)):
+            return None
+        return self.qx, self.qy, self.qz, self.qw
+
+
+@dataclass(frozen=True)
+class OptiTrackSnapshot:
+    state: OptiTrackSampleState
+    measurement: OptiTrackMeasurement | None
+    age_seconds: float | None
+    generation: int
+
+
 @dataclass(frozen=True)
 class RC:
     """SDK units: +right, +forward, +up, +clockwise; not metres/second."""
@@ -89,4 +138,5 @@ class RC:
 
 
 __all__ = ["CaptureMetadata", "CaptureMode", "CaptureResult", "CaptureSession",
-           "ImageIndicators", "RC", "SessionStatistics"]
+           "ImageIndicators", "OptiTrackMeasurement", "OptiTrackSampleState",
+           "OptiTrackSnapshot", "RC", "SessionStatistics"]

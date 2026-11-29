@@ -3,10 +3,12 @@ from io import BytesIO
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+from PIL import Image
+
 from drone_capture.hardware.tello import RC, TelloDriver
 from drone_capture.hardware._sdk import _SdkDriver
 from drone_capture.hardware._photo import _PhotoDriver
-from PIL import Image
 
 
 class UnifiedDriverTests(unittest.TestCase):
@@ -129,6 +131,52 @@ class UnifiedDriverTests(unittest.TestCase):
         photo_transport.quit.assert_called_once()
         sdk_transport.takeoff.assert_not_called()
         photo_transport.takeoff.assert_not_called()
+
+
+def test_connection_failure_still_pins_protocol(monkeypatch):
+    sdk, photo = MagicMock(), MagicMock()
+    sdk._may_be_flying = False
+    sdk.__enter__.side_effect = [TimeoutError("connection failed"), sdk]
+    monkeypatch.setattr("drone_capture.hardware.tello._SdkDriver", lambda **kwargs: sdk)
+    monkeypatch.setattr("drone_capture.hardware.tello._PhotoDriver", lambda **kwargs: photo)
+
+    with TelloDriver() as drone:
+        with pytest.raises(TimeoutError, match="connection failed"):
+            drone.status()
+        with pytest.raises(RuntimeError, match="isti seji"):
+            drone.take_photo()
+        assert drone.status() is sdk.status.return_value
+    assert sdk.__enter__.call_count == 2
+    photo.__enter__.assert_not_called()
+
+
+def test_rc_sequence_requires_public_flight_context(monkeypatch):
+    sdk = MagicMock()
+    sdk._may_be_flying = False
+    sdk.flight.return_value = nullcontext()
+    monkeypatch.setattr("drone_capture.hardware.tello._SdkDriver", lambda **kwargs: sdk)
+    commands = [RC(lr=10), RC(fb=10)]
+
+    with TelloDriver() as drone:
+        with pytest.raises(RuntimeError, match="flight"):
+            drone.rc_sequence(commands)
+        sdk.__enter__.assert_not_called()
+        with drone.flight():
+            drone.rc_sequence(commands)
+    sdk.rc_sequence.assert_called_once_with(commands)
+
+
+def test_cleanup_preserves_wifi_marker_on_primary_error(monkeypatch):
+    drone = TelloDriver()
+    landing_error = RuntimeError("landing unconfirmed")
+    landing_error.preserve_drone_wifi = True
+    monkeypatch.setattr(drone, "close", MagicMock(side_effect=landing_error))
+
+    with pytest.raises(ValueError, match="original") as failure:
+        with drone:
+            raise ValueError("original")
+    assert failure.value.preserve_drone_wifi is True
+    assert any("landing unconfirmed" in note for note in failure.value.__notes__)
 
 
 if __name__ == "__main__":

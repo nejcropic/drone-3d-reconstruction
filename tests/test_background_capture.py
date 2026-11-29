@@ -6,24 +6,29 @@ import pytest
 from drone_capture.capture import BackgroundCapture, capture_series
 
 
-def test_photo_interval_is_start_spacing_without_catchup(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("cooldown", "expected_starts", "duration"), [
+    (0.0, [0.0, 1.0, 3.0], 3.25),
+    (0.5, [0.0, 1.0, 3.5], 3.75),
+])
+def test_photo_spacing_respects_interval_and_transfer_cooldown(
+    tmp_path, monkeypatch, clock, cooldown, expected_starts, duration
+):
     import drone_capture.capture.series as series
-    clock = [0.0]
     starts = []
-    monkeypatch.setattr(series.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(series.time, "sleep", lambda delay: clock.__setitem__(0, clock[0] + delay))
+    monkeypatch.setattr(series, "time", clock)
 
     class Drone:
         photo_quality = "low"
 
         def take_photo(self, timeout):
-            starts.append(clock[0])
-            clock[0] += [0.25, 2.0, 0.25][len(starts) - 1]
+            starts.append(clock.monotonic())
+            clock.sleep([0.25, 2.0, 0.25][len(starts) - 1])
             return SimpleNamespace(jpeg=b"jpeg", width=10, height=10, transfer_seconds=0.25)
 
-    results = capture_series(Drone(), tmp_path / "spacing", count=3, interval_seconds=1)
-    assert starts == [0.0, 1.0, 3.0]
-    assert results[0].series_capture_duration_seconds == 3.25
+    results = capture_series(Drone(), tmp_path / "spacing", count=3, interval_seconds=1,
+                             post_transfer_delay_seconds=cooldown)
+    assert starts == expected_starts
+    assert results[0].series_capture_duration_seconds == duration
 
 
 def test_background_stop_finishes_inflight_photo_and_preserves_file(tmp_path):

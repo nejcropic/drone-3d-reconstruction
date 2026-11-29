@@ -188,6 +188,19 @@ def wait_for_drone_ipv4(host, timeout):
         time.sleep(0.25)
 
 
+def _restore_connection(wifi, interface, previous, timeout):
+    if previous is None:
+        wifi.disconnect(interface)
+        return
+    logger.info("Wi-Fi: vračam povezavo na %s ...", previous.ssid)
+    if previous.profile:
+        wifi.connect(interface, previous.profile)
+    else:
+        wifi.connect_open(interface, previous.ssid)
+    wait_for_connection(wifi, interface, previous.profile or None, previous.ssid, timeout)
+    logger.info("Wi-Fi: povezava na %s obnovljena.", previous.ssid)
+
+
 @contextmanager
 def drone_wifi(config_path: Path, *, backend_factory=WindowsWifi):
     """Switch on entry and restore the original profile after drone cleanup."""
@@ -223,26 +236,26 @@ def drone_wifi(config_path: Path, *, backend_factory=WindowsWifi):
         preserve_for_operator = getattr(exc, "preserve_drone_wifi", False) is True
         raise
     finally:
+        cleanup_error = None
         try:
             if preserve_for_operator:
                 logger.error("Wi-Fi ostaja na omrežju Tella; povezave ne obnavljam, ker "
                              "native pristanek ni potrjen. Najprej fizično preveri dron.")
             elif changed:
-                try:
-                    if previous:
-                        logger.info("Wi-Fi: vračam povezavo na %s ...", previous.ssid)
-                        if previous.profile:
-                            wifi.connect(interface, previous.profile)
-                        else:
-                            wifi.connect_open(interface, previous.ssid)
-                        wait_for_connection(wifi, interface, previous.profile or None, previous.ssid, timeout)
-                        logger.info("Wi-Fi: povezava na %s obnovljena.", previous.ssid)
-                    else:
-                        wifi.disconnect(interface)
-                except Exception:
-                    if not failed:
-                        raise
-                    logger.exception("Prejšnje Wi-Fi povezave ni bilo mogoče obnoviti; poveži jo ročno.")
+                _restore_connection(wifi, interface, previous, timeout)
+        except BaseException as exc:
+            if failed:
+                logger.exception("Wi-Fi cleanup ni uspel; poveži se ročno.")
+            else:
+                cleanup_error = exc
         finally:
             if not preserve_for_operator:
-                wifi.close()
+                try:
+                    wifi.close()
+                except BaseException as exc:
+                    if failed or cleanup_error is not None:
+                        logger.exception("WLAN ročice ni bilo mogoče zapreti.")
+                    else:
+                        cleanup_error = exc
+        if cleanup_error is not None:
+            raise cleanup_error

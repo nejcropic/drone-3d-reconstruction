@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import Mock
 
+import pytest
+
 from drone_capture.models import RC
 from drone_capture.hardware._sdk import _SdkDriver
 
@@ -196,6 +198,134 @@ class DriverTests(unittest.TestCase):
         for value in (True, 1.5, -101, 101):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 RC(lr=value)
+
+
+def test_rc_sequence_replaces_commands_at_20_hz_and_neutralizes():
+    backend = FakeTello()
+    now = 0.0
+    sent = []
+    commands = [RC(lr=10), RC(fb=9), RC(yaw=-8)]
+    planned = [command.channels for command in commands]
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+        commands.clear()
+
+    backend.send_rc_control = lambda *channels: sent.append((now, channels))
+    driver = _SdkDriver(backend_factory=lambda host: backend, clock=lambda: now, sleep=sleep)
+    with driver as drone, drone.flight():
+        drone.rc_sequence(commands)
+        assert [time for time, _ in sent] == pytest.approx([0, 0.05, 0.1, 0.15])
+        assert [channels for _, channels in sent] == planned + [RC().channels]
+
+
+@pytest.mark.parametrize("commands", [[], [RC()] * 201, [RC(lr=10), RC(lr=21)]])
+def test_rc_sequence_validates_all_commands_before_sending(commands):
+    backend = FakeTello()
+    driver = _SdkDriver(backend_factory=lambda host: backend)
+    with driver as drone, drone.flight():
+        with pytest.raises(ValueError):
+            drone.rc_sequence(commands)
+        assert backend.events == [("connect", True), "battery?", "takeoff"]
+
+
+def test_rc_sequence_deadline_avoids_sending_stale_commands():
+    backend = FakeTello()
+    now = 0.0
+
+    def oversleep(seconds):
+        nonlocal now
+        now += 0.2
+
+    driver = _SdkDriver(backend_factory=lambda host: backend, clock=lambda: now, sleep=oversleep)
+    with driver as drone, drone.flight():
+        with pytest.raises(TimeoutError, match="1/2"):
+            drone.rc_sequence([RC(lr=10), RC(fb=10)])
+        assert backend.events[-2:] == [(10, 0, 0, 0), (0, 0, 0, 0)]
+
+
+def test_rc_sequence_stays_on_schedule_despite_send_cost_and_wakeup_jitter():
+    backend = FakeTello()
+    now = 2.0
+    sent_at = []
+
+    def send(*channels):
+        nonlocal now
+        if any(channels):
+            sent_at.append(now)
+        now += 0.002
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds + 0.001
+
+    backend.send_rc_control = send
+    driver = _SdkDriver(backend_factory=lambda host: backend, clock=lambda: now, sleep=sleep)
+    with driver as drone, drone.flight():
+        drone.rc_sequence([RC(lr=10)] * 200)
+
+    assert sent_at == pytest.approx([2.0 + index * 0.05 for index in range(200)], abs=0.0011)
+
+
+def test_rc_sequence_stops_on_missed_slot_before_whole_sequence_deadline():
+    backend = FakeTello()
+    now = 0.0
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds + 0.03
+
+    driver = _SdkDriver(backend_factory=lambda host: backend, clock=lambda: now, sleep=sleep)
+    with driver as drone, drone.flight():
+        with pytest.raises(TimeoutError, match="1/10"):
+            drone.rc_sequence([RC(lr=10)] * 10)
+        assert backend.events[-2:] == [(10, 0, 0, 0), (0, 0, 0, 0)]
+
+
+def test_rc_sequence_and_landing_errors_preserve_primary_error():
+    backend = FakeTello()
+    backend.zero_fails = True
+    backend.land_failures = 100
+
+    def interrupted_sleep(seconds):
+        raise KeyboardInterrupt("RC interrupted")
+
+    driver = _SdkDriver(backend_factory=lambda host: backend, sleep=interrupted_sleep)
+    with pytest.raises(KeyboardInterrupt, match="RC interrupted") as failure:
+        with driver as drone, drone.flight():
+            drone.rc_sequence([RC(fb=10)])
+    assert (0, 0, 0, 0) in backend.events
+    assert "land" in backend.events
+    assert backend.events[-1] == "end"
+    assert len(failure.value.__notes__) == 3
+
+
+def test_manually_landed_flight_does_not_send_another_land_on_exit():
+    backend = FakeTello()
+    driver = _SdkDriver(backend_factory=lambda host: backend)
+    with driver as drone, drone.flight():
+        drone.land()
+    assert backend.events.count("land") == 1
+
+
+def test_camera_preserves_body_error_when_both_cleanup_actions_fail():
+    backend = FakeTello()
+    backend.set_video_bitrate = Mock()
+    backend.streamon = Mock()
+    backend.streamoff = Mock(side_effect=OSError("streamoff failed"))
+    reader = Mock()
+    reader.stop.side_effect = OSError("reader stop failed")
+    backend.get_frame_read = lambda: reader
+    driver = _SdkDriver(backend_factory=lambda host: backend)
+
+    with pytest.raises(ValueError, match="original") as failure:
+        with driver as drone, drone.camera():
+            raise ValueError("original")
+    backend.streamoff.assert_called_once()
+    reader.stop.assert_called_once()
+    assert any("streamoff failed" in note for note in failure.value.__notes__)
+    assert any("reader stop failed" in note for note in failure.value.__notes__)
 
 
 if __name__ == "__main__":

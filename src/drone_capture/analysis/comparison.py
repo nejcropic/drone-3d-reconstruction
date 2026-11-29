@@ -68,8 +68,9 @@ def _labels(record_a, record_b, image_a, image_b):
 def build_comparison(session_a: CaptureSession, session_b: CaptureSession,
                      record_a: CaptureMetadata, record_b: CaptureMetadata,
                      image_a_bgr: np.ndarray, image_b_bgr: np.ndarray, *,
-                     contact_tiles_a, contact_tiles_b, roi=None) -> ComparisonArtifacts:
-    """Build unchanged comparison content in memory; perform no prompting or file writes."""
+                     contact_tiles_a, contact_tiles_b, roi=None,
+                     registration=None, registration_error=None) -> ComparisonArtifacts:
+    """Build comparison content in memory, reusing UI registration when supplied."""
     label_a, label_b = _labels(record_a, record_b, image_a_bgr, image_b_bgr)
     overview = image_panel([image_a_bgr, image_b_bgr], [label_a, label_b])
     sheet = contact_sheet(contact_tiles_a, contact_tiles_b)
@@ -88,9 +89,13 @@ def build_comparison(session_a: CaptureSession, session_b: CaptureSession,
             "Both detail panels use Lanczos interpolation, without sharpening.",
         ],
     }
+    if registration_error is not None:
+        report["alignment_error"] = registration_error
+        return ComparisonArtifacts(report, overview, sheet, None, None)
     aligned_view = detail = None
     try:
-        transform, alignment = align_images(image_a_bgr, image_b_bgr)
+        transform, alignment = (registration if registration is not None
+                                else align_images(image_a_bgr, image_b_bgr))
         report["alignment"] = alignment
         x, y, width, height = default_roi(image_b_bgr) if roi is None else roi
         if (width <= 0 or height <= 0 or x < 0 or y < 0

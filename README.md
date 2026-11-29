@@ -1,7 +1,7 @@
 # Tello za 3D-rekonstrukcijo
 
 Python gonilnik za krmiljenje, videoprikaz in zajem originalnih fotografij Tella.
-Trenutno razvijava osnovne funkcije doma; OptiTrack in oblet še nista vključena.
+Pasivni sprejem in zapis poz OptiTracka sta laboratorijsko preverjena. Samostojen oblet ostaja odprt.
 [Stanje projekta in naslednji koraki](PROJECT_CONTEXT.md).
 
 ## Zagon
@@ -27,7 +27,7 @@ uv run --locked python examples/capturing/capture_statistics.py
 | photo_preflight.py | Pasivni native snapshot; brez foto ali letnih ukazov |
 | photo_hover.py | Eksperimentalni native let s fotografijami; samo zavarovan laboratorij |
 | drone_hover.py | Dejanski vzlet, 2 s RC=0, pristanek |
-| drone_movement.py | Dejanski vzlet, 1 s majhen premik naprej, pristanek |
+| drone_movement.py | Po potrditvi VZLET izvede po dva kratka premika desno, levo, naprej in nazaj z nevtralnimi premori ter pristane |
 
 Prvi štirje primeri so uporabni za delo na tleh. Uvoz skripte ne odpira omrežnih
 povezav. Serijo nastavlja `config.yaml`; trajanje in RC letalnih primerov sta
@@ -111,9 +111,11 @@ standardnem omrežju Tella /24 (npr. 192.168.10.x). Sam SSID še ne pomeni,
 da je Windows zaključil DHCP.
 
 `TelloDriver` podpira `status()`, `camera()`, `take_photo()`,
-`set_camera_quality()`, `set_photo_quality()`, `flight()`, `photo_hover()`, `pulse()` in `land()`.
-Povezavo odpre ob prvem klicu metode. Prva uporabljena metoda izbere SDK za status/let/video ali binarni protokol
-za originalne fotografije. Menjava protokola v isti seji je blokirana.
+`set_camera_quality()`, `set_photo_quality()`, `flight()`, `photo_hover()`,
+`pulse()`, `rc_sequence()` in `land()`. Povezavo odpre ob prvi operaciji, ki jo potrebuje.
+Prvi izbrani protokol ostane zaklenjen tudi, če se njegovo odpiranje ne posreči;
+SDK in native ne poskušaj zamenjati v isti seji. Native callbacki so vezani na
+konkretno povezovalno sejo, zato za novo native sejo vzpostavi novo povezavo.
 Na uporabnikovem dronu je native povezava po SDK timeoutih spet uspela po
 izklopu/vklopu. Ob prehodu med SDK in native primeri zato najprej zaključi
 program, izklopi/vklopi Tello in nato zaženi drugi primer; pred fotografiranjem
@@ -121,13 +123,23 @@ ne zaganjaj SDK statusa. Samodejna menjava ni fizično potrjena.
 `with TelloDriver()` sam ne pošlje nobenega ukaza. Wi-Fi upravljajo primeri z
 zunanjim kontekstom `drone_wifi`, zato se najprej konča delo z dronom.
 
-`photo_hover()` je po enem nadzorovanem strojno izvedenem pristajalnem preizkusu
-spet dostopen kot eksperimentalna funkcija; sam let s fotografiranjem še ni bil
-strojno preverjen. Zaženi ga samo v zavarovanem laboratoriju z opazovalcem in
-neodvisnim obvladovanjem. Zahteva svežo telemetrijo, dovolj baterije, fizično
+`photo_hover()` je eksperimentalna funkcija. Ločeni laboratorijski preizkusi
+pristanka brez fotografiranja so bili strojno izvedeni. Foto let je bil poskušen:
+zajel je 9 od 15 slik, nato pa je deseta zahteva potekla; zapis ne potrjuje konca
+pristanka. Zaženi ga samo v zavarovanem laboratoriju z opazovalcem in neodvisnim
+obvladovanjem. Zahteva svežo telemetrijo, dovolj baterije, fizično
 potrditev tal pred vzletom, en vnos `VZLET`, watchdog in fizično potrditev
 pristanka pred cleanupom. Izguba povezave lahko prepreči pristanek. `flight()` in
 `camera()` ostaneta SDK operaciji; menjava protokola v isti seji je blokirana.
+
+`rc_sequence(commands)` pokliči znotraj `flight()`. Sprejme seznam ali terko z
+1–200 pripravljenimi `RC` vzorci in jih pošilja na nominalnih 20 Hz, največ 10 s;
+privzeta meja vsakega kanala je ±20 (`rc_limit`). Med vzorci ne pošilja ničelnih
+ukazov, ob koncu pa poskusi poslati RC=0. Če je vzorec vsaj 25 ms po roku,
+zaporedje prekine pred poznim vzorcem in sproži `TimeoutError` z n/N. S tem
+prepreči rafal zamujenih ukazov. Števec pomeni klice transporta, ne potrditve
+sprejema. Zaporedje ne uporablja povratne informacije in ni dokaz delovanja v
+dejanskem letu; RC omejitve in varovala leta še vedno veljajo.
 
 ## Kakovost in podatki
 
@@ -154,18 +166,14 @@ povezave obnovi prejšnje omrežje.
 
 ## Struktura in ponovna uporaba
 
-- `src/drone_capture/models.py`, `validation.py`, `config.py`: podatkovni modeli,
-  skupna validacija in YAML nastavitve.
-- `capture/`: ponovno uporabne operacije zajema in shranjevanja fotografij/serij.
-- `hardware/`: edini javni gonilnik `TelloDriver`, zasebna SDK/native adapterja
-  ter Wi-Fi življenjski cikel.
-- `storage/`: CSV normalizacija, nalaganje sej/slik in zapis primerjalnih artefaktov.
-- `analysis/`: statistika, slikovni kazalniki, SIFT/RANSAC in primerjalne slike;
-  ne uporablja izbirnikov ali GUI.
-- `ui/`: `questionary`, Rich, izbira ROI in odpiranje izhodne mape.
-- `examples/capturing/` in `examples/drone/`: kratke zagonske skripte brez CLI.
-- `tests/`: ciljni pytest testi; `_old/`, `docs/` in `data/` ohranjajo izvorne
-  dokumente, meritve in uporabnikove posnetke.
+| Kaj spreminjaš | Kje začeti |
+|---|---|
+| Zaporedje zajema fotografij ali videa | [Primer serije](examples/capturing/automate_capture.py) pokliče `BackgroundCapture`, ki zažene [capture_series](src/drone_capture/capture/series.py). |
+| Naslove ali druge nastavitve OptiTracka | [Branje YAML](src/drone_capture/config.py) in [gonilnik](src/drone_capture/hardware/optitrack.py) uporabljata [skupna pravila](src/drone_capture/validation.py). |
+| Primerjavo shranjenih slik | [Interaktivni primerjalnik](src/drone_capture/ui/comparison.py) vodi izbiro sej in izreza. [Analiza](src/drone_capture/analysis/comparison.py) sestavi slike in poročilo. |
+| Krmiljenje drona | Začni pri [TelloDriver](src/drone_capture/hardware/tello.py). Pred spremembami leta ali zapiranja povezave preberi [varnost letenja](docs/context/VARNOST_LETENJA.md). |
+
+Razdelitev preostalih modulov in pomen meritev opisuje [arhitektura](docs/context/ARHITEKTURA.md).
 
 Knjižnične funkcije lahko kličeš s potmi in običajnimi argumenti, UI pa po želji
 izbere sejo in prikaže rezultat:
@@ -391,9 +399,10 @@ DELAYS/COUNT. Za prvotno matriko nastavi DELAYS=(0.5, 0.25, 0.0), COUNT=15.
 
 ### Native `photo_hover`: eksperimentalni laboratorijski preizkus
 
-Po nadzorovani laboratorijski seji `native_landing_20261101_182222_459968` je
-primer ponovno omogočen z obstoječimi varovalkami. Dejanski native foto let še
-ni bil izveden. Primer uporabljaj samo v zavarovanem laboratoriju z opazovalcem,
+Po dveh ločenih nadzorovanih laboratorijskih preizkusih pristanka brez fotografij
+je primer omogočen z obstoječimi varovalkami. Foto let 183705 je zajel 9 od 15
+slik, nato je deseta zahteva potekla; zapis ne vsebuje konca pristanka. Primer
+uporabljaj samo v zavarovanem laboratoriju z opazovalcem,
 neodvisnim obvladovanjem in neposrednim fizičnim nadzorom. Pasivni preflight:
 
 ```powershell
@@ -482,3 +491,79 @@ sam ne nastavlja root loggerja ali handlerjev. JSON diagnostični posnetki se
 še naprej shranjujejo v rezultatih; konzola izpiše povzetek, podrobnosti pa so
 na voljo na DEBUG. `input()`/questionary pozivi in Rich tabele ostajajo
 interaktivni izpisi.
+
+## OptiTrack / Motive (pasivni sprejem)
+
+`OptiTrackDriver` prejema rigid-body podatke prek Janove NaturalPoint NatNet
+Python vzorčne implementacije, izolirane v `src/drone_capture/hardware/_vendor/`
+z ohranjenimi licenčnimi glavami. Uvoz in konstrukcija ne odpirata omrežja.
+Primeri ne ustvarjajo `TelloDriver`, ne spreminjajo Wi-Fi in ne pošiljajo ukazov
+Tellu.
+
+V Motive omogoči NatNet streaming. Nastavitve so v korenskem `config.yaml` pod
+`optitrack`: `server_address` je naslov računalnika z Motive, `client_address`
+lokalni vmesnik sprejemnega računalnika, `use_multicast` izbere način, `command_port`
+je NatNet command port, `data_port` se uporablja za multicast bind, `multicast_address`
+pa mora ustrezati skupini v Motive. V izvornem unicast odjemalcu se data socket
+veže na ephemeral port, zato `data_port` tam ni uporabljen. Zgodovinske vrednosti
+`127.0.0.1`, unicast in rigid-body ID `1` veljajo samo za prej uporabljeno
+postavitev, kjer sta Motive in Python tekla na istem računalniku. Pri dveh
+računalnikih loopback ni naslov strežnika: uporabi dejanski IP Motive in ustrezen
+lokalni IP odjemalca. Preveri tudi firewall za UDP in Motiveovo nastavitev
+streaminga; podatkovnega načina ne spreminjaj na slepo.
+
+Najprej preveri trenutno meritev:
+
+```powershell
+uv run --locked python examples/optitrack/check_optitrack.py
+```
+
+Za 30-sekundni zapis v novo mapo `data/optitrack/session_*/`:
+
+```powershell
+uv run --locked python examples/optitrack/record_optitrack.py
+```
+
+CSV zapiše vsak prejeti ciljni rigid-body okvir, vključno z neveljavnimi oziroma
+manjkajočimi vzorci; flush po vsaki vrstici ohrani delni rezultat ob prekinitvi.
+`session.json` hrani omrežne nastavitve in razpoložljive različice strežnika.
+API loči `no_data`, `tracking_invalid`, `stale` in `valid`; stale starost temelji
+na lokalnem monotonic času prejema. NatNetov `timestamp` je virski čas okvirja,
+ne čas ekspozicije fotografije.
+
+Položaj je ohranjen v Motive metrih in izvornih oseh (zgodovinsko Y navpično,
+vodoravno X/Z); kvaternion ostane `(qx,qy,qz,qw)`. Ni preslikave v Tello koordinate.
+`tracking_valid` sledi bitu 0 rigid-body parametra v NatNet 2.6+ parserju; invalid
+okvir ne podeduje zadnje veljavne poze. Sledeni markerji določajo pozo togega
+telesa, ne optičnega središča kamere; intrinzične/extrinzične kalibracije in
+časovne poravnave z ekspozicijo še ni.
+
+`OptiTrackDriver.reconnect()` pasivno zapre in ponovno odpre NatNet sprejem z
+istimi nastavitvami. Klic lahko blokira, zato ga izvedi zunaj časovno kritične
+krmilne zanke. Po ponovni povezavi preveri stanje poze prek `latest_status`.
+
+Pred laboratorijskim zajemom: najprej zaženi `check_optitrack.py` z mirujočim
+vidnim rigid bodyjem; zabeleži rezultat. Nato ročno premakni telo samo po X,
+potem Y, potem Z, pri vsakem preveri predznak in merilo; zasukaj ga in preveri,
+da se kvaternion spreminja brez preslikave. Zakrij markerje ali telo odstrani iz
+kamer, preveri `tracking_invalid`/`stale`, nato obnovi sledenje. Na koncu zaženi
+`record_optitrack.py` in primerjaj CSV, frame številke, časovne oznake ter invalid
+vrstice z Motive prikazom.
+
+### Offline simulacija držanja točke
+
+Primer zaženemo brez povezave z dronom ali Motive:
+
+```powershell
+uv run --locked python -m examples.drone.simulate_optitrack_hold
+```
+
+Primer poda umetne poze v 50-ms korakih. Janov regulator PD iz vsake poze
+izračuna popravek in ga glede na zasuk preslika v RC kanale drona. Ob izgubi
+sledenja vrne nevtralni RC. Če v manj kot 0,2 s prejme tri zaporedne sveže,
+različne in prostorsko skladne meritve, ponastavi oceno hitrosti in nadaljuje
+proti istemu cilju. Sicer sproži `TimeoutError`.
+
+Pri delu s pravim Motive sprejem že teče v niti NatNet. Regulator pri vsakem
+ciklu potrebuje le zadnje stanje poze. Dron lahko ob nevtralnem RC še vedno
+odnaša. Držanje točke je doslej preverjeno s simuliranimi meritvami.

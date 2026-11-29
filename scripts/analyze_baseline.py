@@ -16,21 +16,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=Path("_old"))
-    parser.add_argument("--output", type=Path, default=Path("tmp/review/baseline"))
-    args = parser.parse_args()
-    source, output = args.source.resolve(), args.output.resolve()
-    if output == source or source in output.parents:
-        parser.error("Output must be outside the original source directory.")
-    output.mkdir(parents=True, exist_ok=True)
-    session = source / "DATASET/capture_20260826_172530"
-    with (session / "capture_metadata.csv").open(encoding="utf-8-sig", newline="") as f:
-        metadata = list(csv.DictReader(f))
-    with (source / "REZULTATI/finalni_let_2_9_1.csv").open(encoding="utf-8-sig", newline="") as f:
-        flight = list(csv.DictReader(f))
-    metrics, decoded, hashes = [], {}, []
+def measure_images(session, metadata):
+    metrics, hashes = [], set()
     for row in metadata:
         path = session / row["filename"]
         image = cv2.imread(str(path))
@@ -45,25 +32,47 @@ def main():
                         "brightness": float(gray.mean()),
                         "dark_fraction": float((gray <= 5).mean()),
                         "bright_fraction": float((gray >= 250).mean())})
-        decoded[path.name] = image
-        hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
+        hashes.add(hashlib.sha256(path.read_bytes()).hexdigest())
+    return metrics, hashes
+
+
+def write_contact_sheet(path, session, metadata, progress):
+    selected = [int(np.argmin(abs(progress - angle))) for angle in range(0, 360, 30)]
+    sheet = Image.new("RGB", (4 * 320, 3 * 265), "#eeeeee")
+    draw = ImageDraw.Draw(sheet)
+    for i, index in enumerate(selected):
+        row = metadata[index]
+        pixels = cv2.imread(str(session / row["filename"]))
+        thumb = Image.fromarray(cv2.cvtColor(pixels, cv2.COLOR_BGR2RGB))
+        thumb.thumbnail((320, 240))
+        x, y = (i % 4) * 320, (i // 4) * 265
+        sheet.paste(thumb, (x, y))
+        draw.text((x + 5, y + 242), f'#{index+1} | {progress[index]:.1f} deg', fill="black")
+    sheet.save(path, quality=90)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=Path("_old"))
+    parser.add_argument("--output", type=Path, default=Path("tmp/review/baseline"))
+    args = parser.parse_args()
+    source, output = args.source.resolve(), args.output.resolve()
+    if output == source or source in output.parents:
+        parser.error("Output must be outside the original source directory.")
+    output.mkdir(parents=True, exist_ok=True)
+    session = source / "DATASET/capture_20260826_172530"
+    with (session / "capture_metadata.csv").open(encoding="utf-8-sig", newline="") as f:
+        metadata = list(csv.DictReader(f))
+    with (source / "REZULTATI/finalni_let_2_9_1.csv").open(encoding="utf-8-sig", newline="") as f:
+        flight = list(csv.DictReader(f))
+    metrics, hashes = measure_images(session, metadata)
     with (output / "image_quality.csv").open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(metrics[0]))
         writer.writeheader()
         writer.writerows(metrics)
     progress = np.array([float(r["actual_orbit_progress_deg"]) for r in metadata])
     times = np.array([float(r["circle_elapsed_s"]) for r in metadata])
-    selected = [int(np.argmin(abs(progress - angle))) for angle in range(0, 360, 30)]
-    sheet = Image.new("RGB", (4 * 320, 3 * 265), "#eeeeee")
-    draw = ImageDraw.Draw(sheet)
-    for i, index in enumerate(selected):
-        row = metadata[index]
-        thumb = Image.fromarray(cv2.cvtColor(decoded[row["filename"]], cv2.COLOR_BGR2RGB))
-        thumb.thumbnail((320, 240))
-        x, y = (i % 4) * 320, (i // 4) * 265
-        sheet.paste(thumb, (x, y))
-        draw.text((x + 5, y + 242), f'#{index+1} | {progress[index]:.1f} deg', fill="black")
-    sheet.save(output / "contact_sheet.jpg", quality=90)
+    write_contact_sheet(output / "contact_sheet.jpg", session, metadata, progress)
     # Standard COLMAP little-endian binary counts; do not execute any config.
     reconstruction = source / "REKONSTRUKCIJA"
     counts = {}
@@ -77,7 +86,7 @@ def main():
     report = {
         "image_count": len(metrics), "metadata_rows": len(metadata), "flight_rows": len(flight),
         "dimensions": sorted({(m["width"], m["height"]) for m in metrics}),
-        "duplicate_jpeg_bytes": len(hashes) - len(set(hashes)),
+        "duplicate_jpeg_bytes": len(metrics) - len(hashes),
         "actual_angle_spacing_deg": stats(np.diff(progress)),
         "capture_time_spacing_s": stats(np.diff(times)),
         "capture_pose_age_ms": stats([float(r["pose_age_ms"]) for r in metadata]),

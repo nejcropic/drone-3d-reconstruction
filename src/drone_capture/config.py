@@ -5,7 +5,7 @@ import math
 
 import yaml
 from .validation import (validate_capture_count, validate_capture_interval,
-                         validate_capture_mode, validate_photo_quality,
+                         validate_capture_mode, validate_optitrack_settings, validate_photo_quality,
                          validate_video_readiness)
 
 
@@ -17,10 +17,15 @@ def _read_config(path: Path) -> dict:
     return config
 
 
+def _required_section(path: Path, name: str) -> dict:
+    section = _read_config(path).get(name)
+    if not isinstance(section, dict):
+        raise ValueError(f"config.yaml mora vsebovati slovar '{name}'.")
+    return section
+
+
 def load_drone_config(path: Path) -> dict:
-    drone = _read_config(path).get("drone")
-    if not isinstance(drone, dict):
-        raise ValueError("config.yaml mora vsebovati slovar 'drone'.")
+    drone = _required_section(path, "drone")
     host = drone.get("host")
     battery = drone.get("min_baterry")
     quality = drone.get("camera_quality", 1)
@@ -40,9 +45,7 @@ def load_drone_config(path: Path) -> dict:
 
 def load_capture_config(path: Path) -> dict:
     """Load mode and series settings without passing them to TelloDriver."""
-    capture = _read_config(path).get("capture")
-    if not isinstance(capture, dict):
-        raise ValueError("config.yaml mora vsebovati slovar 'capture'.")
+    capture = _required_section(path, "capture")
     mode = capture.get("mode")
     validate_capture_mode(mode)
     count = capture.get("count")
@@ -80,3 +83,27 @@ def load_wifi_config(path: Path) -> dict:
     return {**settings, "timeout_seconds": timeout,
             "drone_host": config.get("drone", {}).get("host", "192.168.10.1")}
 
+
+def load_optitrack_config(path: Path) -> dict:
+    """Load only the address, transport, rigid-body, and freshness options supported by NatNetClient."""
+    settings = _required_section(path, "optitrack")
+
+    defaults = {
+        "server_address": "127.0.0.1",
+        "client_address": "127.0.0.1",
+        "command_port": 1510,
+        "data_port": 1511,
+        "multicast_address": "239.255.42.99",
+        "use_multicast": False,
+        "rigid_body_id": 1,
+        "connect_timeout_seconds": 5.0,
+        "stale_after_seconds": 0.1,
+    }
+    options = {name: settings.get(name, default) for name, default in defaults.items()}
+    try:
+        validate_optitrack_settings(options)
+    except ValueError as exc:
+        raise ValueError(f"optitrack.{exc}") from exc
+    for name in ("connect_timeout_seconds", "stale_after_seconds"):
+        options[name] = float(options[name])
+    return options

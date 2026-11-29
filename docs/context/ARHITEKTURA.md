@@ -7,19 +7,37 @@ za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 - `hardware/tello.py:TelloDriver`: edini javni gonilnik; zasebni `_sdk.py`,
   `_photo.py`, `_native_hover.py` izvajajo protokole in nadzor.
+  `_photo_backend.py` vsebuje prilagoditve TelloPy za sprejemno nit in opazovanje paketov.
+  `_photo_errors.py` iz meritev prenosa JPEG sestavi diagnostiko ob časovni prekoračitvi.
 - `config.py`, `models.py`, `validation.py`: YAML, podatkovni modeli in validacija.
+  YAML in konstruktor `OptiTrackDriver` uporabljata ista pravila iz `validation.py`.
   Zgodovinski YAML ključ `min_baterry` se preslika v Python `min_battery`.
 - `capture/`: fotografije, serije, background zajem in merilni postopki.
 - `storage/`: CSV, združljivost starih metapodatkov, seje, slike in zapis analiz.
 - `analysis/`: statistika in SIFT/RANSAC poravnava, strukturirani rezultati.
 - `ui/`: questionary, Rich, izbira ROI in prikaz rezultatov.
 - `examples/drone`, `examples/capturing`, `examples/test_speed`: zagonski primeri.
+- `hardware/optitrack.py:OptiTrackDriver`: ločen pasivni NatNet sprejemnik; nima
+  Tello odvisnosti ali regulatorja. Podrobni izvor, koordinate, callback in
+  odprti laboratorijski pregledi so v [Pregledu izhodišča](../PREGLED_IZHODISCA.md).
 - `logging_config.py`: eksplicitna nastavitev standardnega logging ob zagonu primera;
   uvoz knjižnice ne nastavlja root loggerja. Interaktivni pozivi niso log sporočila.
 
 Uvozi in konstruktorji ne povezujejo drona. SDK status/flight/camera uporablja
 DJITelloPy 2.5.0; originalni JPEG in eksperimentalni native let TelloPy 0.7.0.
-En protokol na sejo; menjavo blokiramo in zahtevamo novo sejo ter ponovni vklop.
+Priklic `check_rc()` je offline; povezavo odpre prva operacija, ki jo potrebuje.
+Prvi izbrani protokol se zaklene pred odpiranjem povezave in ostane izbran tudi,
+če se odpiranje ne posreči. Za drug protokol začni novo sejo in ponovno vklopi
+dron; native callbacki pripadajo konkretni povezovalni seji.
+
+`TelloDriver.rc_sequence()` sprejme pripravljen seznam ali terko 1–200 `RC`
+vrednosti znotraj `flight()`. Vzorci se pošiljajo na nominalnih 20 Hz (največ 10 s), brez
+vmesnih ničelnih ukazov; na koncu gonilnik poskusi poslati RC=0. Privzeti
+`rc_limit` je ±20. Če je vzorec vsaj 25 ms po roku, se zaporedje prekine z
+`TimeoutError` z n/N; pozni vzorec se ne pošlje, zato se zamujeni ukazi ne
+pošiljajo v rafalu. Števec pomeni klice transporta,
+ne potrditve sprejema. To ni povratna informacija ali strojni dokaz. `pulse()`
+ostaja ločen API.
 
 ## Zajem in časovne meritve
 
@@ -69,6 +87,8 @@ mangled hooks so vezane na pripeto različico. Ob nadgradnji jih ponovno preveri
 Windows Native WLAN API, shranjen profil ali začasna odprta povezava; brez shranjevanja
 gesel. Po asociaciji počaka še na IPv4 pot v Tello podomrežje (odpravljen DHCP race).
 Wi-Fi kontekst obda gonilnik. Nepotrjen native pristanek zadrži cleanup in obnovo;
+ohrani tudi WLAN ročico in Tello povezavo za operaterjevo ukrepanje. Napaka pri
+cleanupu ne prekrije prvotne napake; ob uspešnem delu se napaka cleanup-a sporoči.
 postopek je v [VARNOST_LETENJA](VARNOST_LETENJA.md). Prisilno ubit proces ni obvladan.
 
 ## Analiza slik

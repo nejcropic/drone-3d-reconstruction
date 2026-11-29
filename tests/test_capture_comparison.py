@@ -1,4 +1,5 @@
 import csv
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -42,11 +43,13 @@ def test_comparison_algorithms_return_images_report_and_registration(tmp_path):
     assert details["inliers"] >= 10
     np.testing.assert_allclose(transform_points([[108, 95]], transform), [[100, 100]], atol=2.0)
 
-    artifacts = build_comparison(session_a, session_b, session_a.records[0], session_b.records[0],
-                                 load_bgr_image(folder_a / "a.png"), load_bgr_image(folder_b / "b.png"),
-                                 contact_tiles_a=load_capture_thumbnails(session_a),
-                                 contact_tiles_b=load_capture_thumbnails(session_b),
-                                 roi=(120, 100, 100, 100))
+    with patch("drone_capture.analysis.comparison.align_images", side_effect=AssertionError("recomputed")):
+        artifacts = build_comparison(
+            session_a, session_b, session_a.records[0], session_b.records[0],
+            load_bgr_image(folder_a / "a.png"), load_bgr_image(folder_b / "b.png"),
+            contact_tiles_a=load_capture_thumbnails(session_a),
+            contact_tiles_b=load_capture_thumbnails(session_b), roi=(120, 100, 100, 100),
+            registration=(transform, details))
     assert artifacts.overview.size[0] > 0
     assert artifacts.contact_sheet.size == (1600, 530)
     assert artifacts.report["summary_A"][0]["count"] == 1

@@ -25,20 +25,11 @@ def main():
     protocol = "native TelloPy" if mode == "photo" else "SDK video"
     logger.info("Način: %s (%s); ta seja ne bo vzletela ali premikala drona.", mode, protocol)
     logger.info("Pri menjavi photo/video_frame zapri program, izklopi/vklopi Tello in nato zaženi drug način.")
-    with drone_wifi(CONFIG_PATH):
-        with TelloDriver(**drone_config) as drone:
-            with BackgroundCapture(
-                drone, session_dir,
-                mode=mode,
-                photo_quality=drone_config["photo_quality"],
-                count=capture_config["count"],
-                write_mode=capture_config["write_mode"],
-                post_transfer_delay_seconds=capture_config["post_transfer_delay_seconds"],
-                interval_seconds=capture_config["interval_seconds"],
-                warmup_seconds=capture_config["warmup_seconds"],
-                readiness_timeout_seconds=capture_config["readiness_timeout_seconds"],
-            ) as capture:
-                results = capture.wait()
+    with drone_wifi(CONFIG_PATH), TelloDriver(**drone_config) as drone:
+        with BackgroundCapture(
+            drone, session_dir, photo_quality=drone_config["photo_quality"], **capture_config
+        ) as capture:
+            results = capture.wait()
     logger.info("Shranjeno %s posnetkov in capture_metadata.csv v %s", len(results), session_dir)
     if results:
         if mode == "video_frame":

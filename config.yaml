@@ -15,5 +15,19 @@ capture:
 
 wifi:
   enabled: true
-  ssid: "TELLO-999B4A"
+  ssid: "TELLO-999BDB"
   timeout_seconds: 20
+
+optitrack:
+  # Zgodovinska laboratorijska postavitev na istem računalniku kot Motive.
+  # Če Motive teče na drugem računalniku, server_address ni loopback.
+  server_address: "127.0.0.1"
+  # V unicast načinu je to lokalni vmesnik; za multicast mora ustrezati omrežju.
+  client_address: "127.0.0.1"
+  command_port: 1510
+  data_port: 1511
+  multicast_address: "239.255.42.99"
+  use_multicast: false # zgodovinsko delujoča laboratorijska nastavitev: unicast
+  rigid_body_id: 15 # zgodovinski ID za TELLO_RB; laboratorijsko ponovno preveri
+  connect_timeout_seconds: 5.0
+  stale_after_seconds: 0.1 # svežina po lokalnem monotonic času prejema

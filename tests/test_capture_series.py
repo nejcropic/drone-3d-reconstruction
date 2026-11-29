@@ -92,12 +92,10 @@ def test_video_frame_waits_for_real_frame_and_saves_full_resolution_png(tmp_path
     drone.set_photo_quality.assert_not_called()
 
 
-def test_video_warmup_waits_for_new_decoded_frames_and_reports_times(tmp_path, monkeypatch):
+def test_video_warmup_waits_for_new_decoded_frames_and_reports_times(tmp_path, monkeypatch, clock):
     import drone_capture.capture.series as series
 
-    clock = [0.0]
-    monkeypatch.setattr(series.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(series.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(series, "time", clock)
     pixels = np.full((720, 960, 3), 42, dtype=np.uint8)
 
     class Reader:

@@ -16,6 +16,33 @@ logger = logging.getLogger(__name__)
 
 # Requested bitrate in Mbit/s; native stream resolution remains unchanged.
 CAMERA_PROFILES = {1: 5, 2: 4, 3: 3, 4: 2, 5: 1}
+_RC_PERIOD = 0.05
+_RC_SEQUENCE_MAX_SAMPLES = 200
+
+
+def _run_cleanup(cleanup: Callable[[], None], primary: BaseException | None = None) -> None:
+    try:
+        cleanup()
+    except BaseException as failure:
+        if primary is None:
+            raise
+        if getattr(failure, "preserve_drone_wifi", False) is True:
+            primary.preserve_drone_wifi = True
+        primary.add_note(f"Napaka med zaključevanjem: {failure}")
+        for note in getattr(failure, "__notes__", ()):
+            primary.add_note(note)
+        logger.exception("Napaka med zaključevanjem.")
+
+
+@contextmanager
+def _cleanup_after(cleanup: Callable[[], None]):
+    try:
+        yield
+    except BaseException as primary:
+        _run_cleanup(cleanup, primary)
+        raise
+    else:
+        cleanup()
 
 
 class Backend(Protocol):
@@ -74,26 +101,25 @@ class _SdkDriver:
         self._factory = backend_factory
         self._clock, self._sleep = clock, sleep
         self._backend: Backend | None = None
-        self._connected = False
         self._may_be_flying = False
 
     def __enter__(self):
         if self._backend is not None:
             raise RuntimeError("Gonilnik je že odprt.")
-        self._backend = self._factory(self.host)
+        backend = self._factory(self.host)
         try:
-            self._backend.connect(wait_for_state=self._wait_for_state)
-            self._connected = True
-        except BaseException:
-            self.close()
+            backend.connect(wait_for_state=self._wait_for_state)
+        except BaseException as exc:
+            _run_cleanup(backend.end, exc)
             raise
+        self._backend = backend
         return self
 
     def __exit__(self, exc_type, exc, traceback):
-        self.close()
+        _run_cleanup(self.close, exc)
 
     def _ready(self) -> Backend:
-        if not self._connected or self._backend is None:
+        if self._backend is None:
             raise RuntimeError("Povezava ni odprta; uporabi 'with TelloDriver()'.")
         return self._backend
 
@@ -141,17 +167,16 @@ class _SdkDriver:
         backend = self._ready()
         self.set_camera_quality(self.camera_quality)
         reader = None
-        try:
+
+        def stop_camera() -> None:
+            # Stop the stream even when decoder initialization failed.
+            with _cleanup_after(lambda: reader.stop() if reader is not None else None):
+                backend.streamoff()
+
+        with _cleanup_after(stop_camera):
             backend.streamon()
             reader = backend.get_frame_read()
             yield reader
-        finally:
-            # Stop the stream even when decoder initialization failed.
-            try:
-                backend.streamoff()
-            finally:
-                if reader is not None:
-                    reader.stop()
 
     @contextmanager
     def flight(self) -> Iterator["_SdkDriver"]:
@@ -163,11 +188,9 @@ class _SdkDriver:
             raise RuntimeError(f"Baterija {battery}% je pod mejo {self.min_battery}%.")
         # Set BEFORE takeoff: a lost ACK does not prove the drone stayed down.
         self._may_be_flying = True
-        try:
+        with _cleanup_after(self._land_if_flying):
             backend.takeoff()
             yield self
-        finally:
-            self.land()
 
     def pulse(self, command: RC, seconds: float) -> None:
         """Repeat a bounded RC pulse at 20 Hz, then zero all channels.
@@ -177,16 +200,42 @@ class _SdkDriver:
         """
         self.check_rc(command)
         validate_duration(seconds)
+        with self._rc_session() as backend:
+            deadline = self._clock() + seconds
+            while self._clock() < deadline:
+                backend.send_rc_control(*command.channels)
+                self._sleep(min(_RC_PERIOD, max(0.0, deadline - self._clock())))
+
+    def rc_sequence(self, commands: list[RC] | tuple[RC, ...]) -> None:
+        if not isinstance(commands, (list, tuple)) or not 1 <= len(commands) <= _RC_SEQUENCE_MAX_SAMPLES:
+            raise ValueError(f"RC zaporedje mora biti seznam ali terka z 1–{_RC_SEQUENCE_MAX_SAMPLES} vzorci.")
+        samples = tuple(commands)
+        for command in samples:
+            if not isinstance(command, RC):
+                raise ValueError("Vzorec zaporedja mora biti RC.")
+            self.check_rc(command)
+        with self._rc_session() as backend:
+            start = self._clock()
+            for index, command in enumerate(samples):
+                scheduled = start + index * _RC_PERIOD
+                remaining = scheduled - self._clock()
+                if remaining > 0:
+                    self._sleep(remaining)
+                # Allow normal wakeup jitter without sending samples in a burst.
+                if self._clock() >= scheduled + _RC_PERIOD / 2:
+                    raise TimeoutError(f"Zamujen termin RC po {index}/{len(samples)} vzorcih.")
+                backend.send_rc_control(*command.channels)
+            remaining = start + len(samples) * _RC_PERIOD - self._clock()
+            if remaining > 0:
+                self._sleep(remaining)
+
+    @contextmanager
+    def _rc_session(self) -> Iterator[Backend]:
         backend = self._ready()
         if not self._may_be_flying:
             raise RuntimeError("RC je dovoljen samo v aktivnem flight() bloku.")
-        deadline = self._clock() + seconds
-        try:
-            while self._clock() < deadline:
-                backend.send_rc_control(*command.channels)
-                self._sleep(min(0.05, max(0.0, deadline - self._clock())))
-        finally:
-            backend.send_rc_control(0, 0, 0, 0)
+        with _cleanup_after(lambda: backend.send_rc_control(0, 0, 0, 0)):
+            yield backend
 
     def land(self) -> None:
         backend = self._ready()
@@ -204,15 +253,15 @@ class _SdkDriver:
                 logger.exception("Pristanek ni potrjen (poskus %s/2).", attempt + 1)
         raise RuntimeError("Pristanek NI potrjen po dveh poskusih.")
 
+    def _land_if_flying(self) -> None:
+        if self._may_be_flying:
+            self.land()
+
     def close(self) -> None:
         if self._backend is None:
             return
         try:
-            if self._may_be_flying:
-                self.land()
+            with _cleanup_after(self._backend.end):
+                self._land_if_flying()
         finally:
-            try:
-                self._backend.end()
-            finally:
-                self._backend = None
-                self._connected = False
+            self._backend = None
