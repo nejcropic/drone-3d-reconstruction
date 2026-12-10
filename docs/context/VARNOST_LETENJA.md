@@ -65,3 +65,26 @@ Native LAND 0x55/type0x68/payload00 se ujema z drugima implementacijama:
 Naslednja odprta naloga je beleženje CELOTNEGA pristanka po foto napaki ter
 preverjanje operaterske poti in watchdoga. Simulirani pytest/fake transport
 preverjajo programsko vedenje in obliko paketov, ne zanesljivosti fizičnega pristanka.
+
+## Laboratorijski primeri
+
+[photo_preflight.py](../../examples/test_speed/photo_preflight.py) shrani
+pasivni pregled native telemetrije brez vzleta in zajema slik.
+
+[native_hover_landing.py](../../examples/test_speed/native_hover_landing.py) je
+nadzorovan preizkus pristanka brez fotografij in brez vodenja prek OptiTracka.
+Uporabi ga samo v zavarovanem laboratoriju z neodvisnim fizičnim obvladovanjem
+in po ponovnem vklopu drona. Pred vzletom preveri tla, mirujoče motorje in
+prostor ter potrdi z `VZLET`. Po poskusu pristanka povezava ostane odprta.
+`LAND` zahteva nov poskus, `PRISTAL` dovoli zaključek šele po fizični potrditvi
+tal in mirujočih motorjev. Ob prekinitvi ali koncu vhoda v potrditveni zanki
+ostane povezava odprta. Rezultate najdeš pod `data/speed_tests/native_landing_*/`.
+`flight.json` beleži zgodovino telemetrije, pošiljk in odgovorov.
+
+[photo_hover.py](../../examples/test_speed/photo_hover.py) je eksperimentalni
+foto let za zavarovan laboratorij z opazovalcem in neodvisnim obvladovanjem.
+Pred povezavo pripravi ločeni mapi `preflight/` in `capture/`. Načrt vključuje
+15 JPEG low, najmanj 1 s med začetki zahtev in 0,5 s po prejemu. Ob napaki
+ali prekinitvi poskusi pristati. Če pristanek ostane nepotrjen, ohrani
+povezavo do fizične potrditve operaterja. Foto let odloži do priprave popolnega
+beleženja pristanka po foto napaki.

@@ -2,9 +2,11 @@
 
 from datetime import datetime, timezone
 import logging
+from math import dist
 from pathlib import Path
 import time
 
+from drone_capture.analysis._trajectory_chart import write_trajectory
 from drone_capture.config import load_optitrack_config
 from drone_capture.hardware.optitrack import OptiTrackDriver, OptiTrackTimeout
 from drone_capture.logging_config import configure_logging
@@ -19,6 +21,14 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config.yaml"
 RECORD_SECONDS = 30.0
 WAIT_SLICE_SECONDS = 1.0
+MOVEMENT_THRESHOLD_M = 0.05
+
+
+def _max_displacement(positions):
+    """Return the largest distance from the first valid position."""
+    if len(positions) < 2:
+        return None
+    return max(dist(positions[0], position) for position in positions)
 
 
 def main():
@@ -40,6 +50,8 @@ def main():
     logger.info("NatNet snemanje %g s; mapa %s.", RECORD_SECONDS, output)
     last_state = None
     rows = 0
+    positions = []
+    trajectory = []
     start = time.monotonic()
     try:
         with OptiTrackDriver(**settings) as tracker:
@@ -54,12 +66,17 @@ def main():
                         snapshot = tracker.wait_for_new_measurement(
                             timeout=min(WAIT_SLICE_SECONDS, max(0.01, remaining)))
                     except OptiTrackTimeout as exc:
+                        trajectory.append((time.monotonic() - start, None))
                         if exc.state != last_state:
                             logger.warning("NatNet stanje=%s; čakajo na nov okvir.", exc.state.value)
                             last_state = exc.state
                         continue
                     append_optitrack_measurement(writer, stream, snapshot.measurement, snapshot)
                     rows += 1
+                    position = snapshot.measurement.position_m if snapshot.state.value == "valid" else None
+                    trajectory.append((time.monotonic() - start, position))
+                    if position is not None:
+                        positions.append(position)
                     if snapshot.state != last_state:
                         log = logger.info if snapshot.state.value == "valid" else logger.warning
                         log("Sledenje: %s%s", snapshot.state.value,
@@ -77,6 +94,9 @@ def main():
         logger.exception("NatNet snemanje se je končalo z napako; delni CSV je ohranjen.")
         raise
     finally:
+        displacement = _max_displacement(positions)
+        metadata["valid_positions"] = len(positions)
+        metadata["max_displacement_m"] = displacement
         metadata.setdefault("recorded_measurements", rows)
         metadata.setdefault("recorded_duration_seconds", time.monotonic() - start)
         metadata.setdefault("ended_at_utc", datetime.now(timezone.utc).isoformat())
@@ -85,6 +105,25 @@ def main():
         except Exception:
             logger.exception("Končnih metapodatkov seje ni bilo mogoče zapisati.")
     logger.info("Zapisano %d NatNet okvirjev: %s", rows, output / "measurements.csv")
+    if displacement is None:
+        logger.warning("OptiTrack: premika ni mogoče oceniti (%d veljavnih poz od %d okvirjev).",
+                       len(positions), rows)
+    else:
+        result = "premik zaznan" if displacement >= MOVEMENT_THRESHOLD_M else "premik pod pragom"
+        logger.info("OptiTrack: %s. Največji odmik %.1f cm, prag %.0f cm, veljavnih poz %d/%d.",
+                    result, displacement * 100, MOVEMENT_THRESHOLD_M * 100, len(positions), rows)
+    if positions:
+        graph_path = output / "trajectory.html"
+        try:
+            write_trajectory(trajectory, graph_path)
+        except ModuleNotFoundError as exc:
+            if exc.name != "plotly":
+                raise
+            logger.info("Za 3D graf zaženi snemalnik z uv run --locked --extra trajectory.")
+        except Exception:
+            logger.exception("3D grafa ni bilo mogoče zapisati.")
+        else:
+            logger.info("3D graf trajektorije: %s", graph_path)
 
 
 if __name__ == "__main__":

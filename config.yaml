@@ -1,3 +1,6 @@
+logging:
+  console_level: INFO # INFO: pomembni koraki; DEBUG: podrobnosti
+
 drone:
   host: "192.168.10.1"
   min_baterry: 50
@@ -31,3 +34,10 @@ optitrack:
   rigid_body_id: 15 # zgodovinski ID za TELLO_RB; laboratorijsko ponovno preveri
   connect_timeout_seconds: 5.0
   stale_after_seconds: 0.1 # svežina po lokalnem monotonic času prejema
+
+trajectory:
+  pattern: stacked_circles # stacked_circles or vertical_zigzag
+  center_xz_m: [0.0, 0.0] # Example OptiTrack X/Z coordinates of the object center
+  radius_m: 1.0 # Horizontal distance from the center to the camera
+  heights_y_m: [0.6, 1.0] # Example absolute OptiTrack Y coordinates, lowest first
+  view_count: 60 # Total capture viewpoints, including views on vertical legs

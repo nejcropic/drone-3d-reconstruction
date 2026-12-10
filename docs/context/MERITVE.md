@@ -1,7 +1,7 @@
 # Potrjene meritve zajema
 
 Posodobljeno: 1. 11. 2026. To je izbor odločilnih rezultatov, ne dnevnik vsakega testa.
-Izvorni CSV/JSON/slike ostajajo v data/. Uporaba skript je v [README](../../README.md).
+Izvorni CSV/JSON/slike ostajajo v data/. Uporaba skript je v [navodilih](../UPORABA.md).
 
 ## Fotografija proti video sličici
 
