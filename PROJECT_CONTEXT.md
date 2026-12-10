@@ -57,6 +57,10 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 
 ## Naslednji koraki
 
+Pri dejanskem zajemu okoli objekta v mapo seje poleg slik in meritev shrani
+tudi interaktivni 3D graf izmerjene trajektorije. Ponovno uporabi prikaz iz
+`record_optitrack.py` in ga poveži s pozami iz iste seje obleta.
+
 1. Doma primerjati krog in vijačnico okoli vaze pri podobnem številu pogledov
    in z enakimi nastavitvami rekonstrukcije.
 2. V laboratoriju na tleh potrditi vodoravne smeri pri dveh zasukih in izmeriti

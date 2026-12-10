@@ -81,6 +81,17 @@ Na začetku naj bo dron pri miru, da prva veljavna poza predstavlja izhodišče.
 Po snemanju terminal izpiše število veljavnih poz in največji odmik od te poze.
 Pri odmiku vsaj 5 cm izpiše »premik zaznan«. Za oceno potrebuje vsaj dve
 veljavni pozi. Ta pregled preverja zaznavo spremembe položaja.
+
+Za interaktivni 3D graf zaženi:
+
+```powershell
+uv run --locked --extra trajectory python examples/optitrack/record_optitrack.py
+```
+
+Odpri `trajectory.html` v mapi seje. Graf deluje brez interneta, uporablja
+koordinate Motive v metrih in ohrani enako merilo po oseh. Začetek in konec
+sta označena, črta se prekine ob izpadu sledenja. Čas prikazuje pretečeni
+čas snemanja ob prejemu vzorca.
 `session.json` hrani omrežne nastavitve in razpoložljive različice strežnika.
 Koordinate so v metrih in oseh Motive, kvaternion je `(qx, qy, qz, qw)`.
 Čas NatNet označuje izvorni okvir.
