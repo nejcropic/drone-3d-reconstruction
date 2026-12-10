@@ -77,6 +77,10 @@ Najprej preveri veljavno pozo mirujočega telesa. Nato ločeno premakni telo
 po X, Y in Z ter preveri predznake, merilo in zasuk. Pred zajemom preizkusi še
 izgubo in vrnitev sledenja. Snemalnik privzeto 30 sekund zapisuje ciljne
 okvire, tudi neveljavne vzorce, v `data/optitrack/session_*/measurements.csv`.
+Na začetku naj bo dron pri miru, da prva veljavna poza predstavlja izhodišče.
+Po snemanju terminal izpiše število veljavnih poz in največji odmik od te poze.
+Pri odmiku vsaj 5 cm izpiše »premik zaznan«. Za oceno potrebuje vsaj dve
+veljavni pozi. Ta pregled preverja zaznavo spremembe položaja.
 `session.json` hrani omrežne nastavitve in razpoložljive različice strežnika.
 Koordinate so v metrih in oseh Motive, kvaternion je `(qx, qy, qz, qw)`.
 Čas NatNet označuje izvorni okvir.
