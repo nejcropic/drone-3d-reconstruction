@@ -2,6 +2,7 @@
 
 import csv
 from datetime import datetime
+import logging
 import math
 from pathlib import Path
 from time import monotonic
@@ -12,10 +13,13 @@ from drone_capture.hardware.optitrack import OptiTrackDriver
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
 from drone_capture.logging_config import configure_logging
-from drone_capture.storage.optitrack import OPTITRACK_FIELDS, optitrack_measurement_row
+from drone_capture.storage.optitrack import (
+    OPTITRACK_FIELDS, optitrack_measurement_row, write_optitrack_metadata,
+)
 
 
 CONFIG = Path(__file__).resolve().parents[2] / "config.yaml"
+logger = logging.getLogger(__name__)
 
 
 def fly_step(drone, tracker, record):
@@ -54,7 +58,15 @@ def fly_step(drone, tracker, record):
                 hold.set_target_position(target)
                 record(phase, snapshot, now, target)
             command = hold.step(snapshot, now=now)
-            drone.rc_sequence((command,))
+            try:
+                drone.rc_sequence((command,))
+            except BaseException:
+                try:
+                    record(phase, snapshot, now, target, command=command, dispatch="failed")
+                except Exception:
+                    logger.exception("Zapisa neuspelega ukaza RC ni bilo mogoče shraniti.")
+                raise
+            record(phase, snapshot, now, target, command=command, dispatch="completed")
             snapshot = tracker.latest_status
             now = monotonic()
         raise TimeoutError("Vrnitev ni bila potrjena v osmih sekundah.")
@@ -76,20 +88,38 @@ def main():
                 with (output / "flight.csv").open("x", encoding="utf-8", newline="") as stream:
                     writer = csv.DictWriter(stream, fieldnames=[
                         "phase", "control_monotonic_seconds", "x_ref", "y_ref", "z_ref",
-                        *OPTITRACK_FIELDS,
+                        *OPTITRACK_FIELDS, "rc_lr", "rc_fb", "rc_ud", "rc_yaw", "rc_dispatch",
                     ])
                     writer.writeheader()
                     stream.flush()
 
-                    def record(phase, snapshot, now, target):
+                    def record(phase, snapshot, now, target, *, command=None, dispatch=""):
                         row = (optitrack_measurement_row(snapshot.measurement, snapshot)
                                if snapshot.measurement is not None
                                else {"sample_state": snapshot.state.value})
+                        if command is not None:
+                            row.update(zip(("rc_lr", "rc_fb", "rc_ud", "rc_yaw"), command.channels))
                         writer.writerow(dict(row, phase=phase, control_monotonic_seconds=now,
-                                             x_ref=target[0], y_ref=target[1], z_ref=target[2]))
+                                             x_ref=target[0], y_ref=target[1], z_ref=target[2],
+                                             rc_dispatch=dispatch))
                         stream.flush()
 
-                    fly_step(drone, tracker, record)
+                    result_path = output / "result.json"
+                    write_optitrack_metadata(result_path, {"outcome": "started"})
+                    try:
+                        fly_step(drone, tracker, record)
+                    except BaseException as error:
+                        try:
+                            write_optitrack_metadata(result_path, {
+                                "outcome": "failed",
+                                "error_type": type(error).__name__,
+                                "message": str(error),
+                                "cleanup_notes": getattr(error, "__notes__", []),
+                            })
+                        except Exception:
+                            logger.exception("Izida preizkusa ni bilo mogoče zapisati.")
+                        raise
+                    write_optitrack_metadata(result_path, {"outcome": "returned_sdk_landing_ack"})
 
 
 if __name__ == "__main__":

@@ -49,7 +49,7 @@ coverage.xml
 *.py.cover
 *.lcov
 .hypothesis/
-.pytest_cache/
+.pytest*/
 cover/
 
 # Translations

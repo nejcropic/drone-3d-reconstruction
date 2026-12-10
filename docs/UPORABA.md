@@ -85,7 +85,12 @@ največ osmih sekundah vodenja. Prekinitev sledenja, presežen odmik ali
 napaka sprožijo obstoječi postopek pristanka SDK.
 
 Vsak zagon shrani ciljne in prejete poze med vodenjem v
-`data/optitrack_step/session_*/flight.csv`. Za ponovljivost primerjaj
+`data/optitrack_step/session_*/flight.csv`. Vrstice z izpolnjenim
+`rc_dispatch` vsebujejo štiri kanale, predane izvajalniku SDK. Vrednost
+`completed` pomeni uspešen povratek iz izvajalnika. RC prek SDK je brez
+potrditve prejema posameznega ukaza. `result.json` zabeleži izid ali
+izjemo in morebitne opombe o napakah pri pristajanju.
+Za ponovljivost primerjaj
 doseženi odmik in napako vrnitve v več sejah pri enakem začetnem zasuku.
 Zapis se konča pred pristajanjem. Za neprekinjen zapis vzleta in
 pristanka lahko dodatno zaženeš pasivni snemalnik OptiTrack.
