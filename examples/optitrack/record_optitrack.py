@@ -116,10 +116,6 @@ def main():
         graph_path = output / "trajectory.html"
         try:
             write_trajectory(trajectory, graph_path)
-        except ModuleNotFoundError as exc:
-            if exc.name != "plotly":
-                raise
-            logger.info("Za 3D graf zaženi snemalnik z uv run --locked --extra trajectory.")
         except Exception:
             logger.exception("3D grafa ni bilo mogoče zapisati.")
         else:

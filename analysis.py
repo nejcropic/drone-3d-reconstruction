@@ -53,10 +53,6 @@ def compare_orbits(root: Path) -> None:
                 print(f"3D graf trajektorije je v {graph}")
             except FileExistsError:
                 print(f"3D graf trajektorije že obstaja v {graph}")
-            except ModuleNotFoundError as error:
-                if error.name != "plotly":
-                    raise
-                print("Za 3D graf zaženi uv run --locked --extra trajectory python analysis.py")
             except OSError as error:
                 print(f"3D grafa ni bilo mogoče zapisati. {error}", file=sys.stderr)
         summary = report.summary

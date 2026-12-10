@@ -85,7 +85,6 @@ def test_orbit_comparison_reports_unmatched_time_before_creating_output(monkeypa
 
 
 def test_orbit_menu_saves_trajectory_beside_session(monkeypatch, tmp_path):
-    pytest.importorskip("plotly")
     session = tmp_path / "data/orbits/osnovni"
     save_session(session)
     select_sessions(monkeypatch)

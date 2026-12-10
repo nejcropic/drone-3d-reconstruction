@@ -85,7 +85,7 @@ veljavni pozi. Ta pregled preverja zaznavo spremembe položaja.
 Za interaktivni 3D graf zaženi:
 
 ```powershell
-uv run --locked --extra trajectory python examples/optitrack/record_optitrack.py
+uv run --locked python examples/optitrack/record_optitrack.py
 ```
 
 Odpri `trajectory.html` v mapi seje. Graf deluje brez interneta, uporablja
@@ -155,7 +155,7 @@ Janova referenca je določena iz doseženega kota. Pri časovno predpisani poti
 uporabi referenčne koordinate za čas vsakega vzorca. Pomen izračunov opisuje
 [arhitektura analize obletov](context/ARHITEKTURA.md#analiza-obletov).
 
-Za 3D graf zaženi `uv run --locked --extra trajectory python analysis.py`
+Za 3D graf zaženi `uv run --locked python analysis.py`
 in izberi **Primerjava obletov**. Če ima lastna seja veljavne poze, analiza
 shrani `trajectory.html` poleg `flight.csv` in izpiše pot v terminalu.
 Obstoječi graf ohrani. Za prikaz uporabi izmerjene koordinate in prekine črto

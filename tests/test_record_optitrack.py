@@ -20,7 +20,6 @@ def test_recording_excursion(positions, expected):
 
 
 def test_trajectory_preserves_tracking_gaps():
-    pytest.importorskip("plotly")
     figure = trajectory_figure(
         [(0.0, (1, 2, 3)), (0.1, None), (0.2, (4, 5, 6))]
     )

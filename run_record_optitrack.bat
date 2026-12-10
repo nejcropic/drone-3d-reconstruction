@@ -8,7 +8,7 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-uv.exe run --locked --extra trajectory python examples\optitrack\record_optitrack.py
+uv.exe run --locked python examples\optitrack\record_optitrack.py
 set "result=%errorlevel%"
 popd
 pause
