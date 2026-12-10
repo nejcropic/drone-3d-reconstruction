@@ -58,15 +58,37 @@ CSV ima koordinate X/Y/Z in vodoravno smer pogleda proti predmetu
 `capture=0` pa zaključne točke. Načrt je namenjen pregledu in ročnemu
 zajemu brez povezave z dronom.
 
-Za simuliran izračun začetnega popravka med prvima dvema točkama in
-prekinitev ob izgubi sledenja uporabi:
+Za simuliran premik med prvima dvema točkama in prekinitev ob zastareli
+pozi uporabi:
 
 ```powershell
 Get-Content trajectory.csv | uv run --locked python -m examples.drone.simulate_trajectory_segment
 ```
 
-Primer uporabi umetno pozo na prvi točki, ohrani začetni zasuk iz načrta
-in izpiše popravek proti drugi točki brez povezave z dronom ali Motive.
+Primer začne na prvi točki in ohrani začetni zasuk iz načrta. Odziv na
+ukaze izračuna z idealnim hitrostnim modelom, ki uporablja iste
+kalibracijske koeficiente kot krmilnik. V drugem zagonu ponavlja isto staro
+pozo. Ob zaključku izpiše simulirano zahtevo za pristanek. Ne povezuje se
+z dronom ali Motive.
+
+V meniju **Meritve in zajem** (`run_measurement.bat`) je **Preizkus
+OptiTrack – premik 10 cm in pristanek (SDK LET)**. Uporabi ga v zavarovanem
+laboratoriju z možnostjo neodvisnega fizičnega obvladovanja drona. Po
+native seji pred prehodom na SDK dron ponovno vklopi. OptiTrack mora
+ostati dosegljiv tudi po povezavi na Wi-Fi Tella. Pred vzletom skripta
+zahteva ročni vnos `VZLET` in svežo veljavno pozo.
+
+Po vzletu določi cilj 10 cm v smeri +X v Motive glede na takratno pozo
+in ohrani višino ter zasuk. Krene nazaj, ko pride na 2 cm od cilja ali
+po štirih sekundah. Pristane po vrnitvi na 2 cm od izhodišča ali po
+največ osmih sekundah vodenja. Prekinitev sledenja, presežen odmik ali
+napaka sprožijo obstoječi postopek pristanka SDK.
+
+Vsak zagon shrani ciljne in prejete poze med vodenjem v
+`data/optitrack_step/session_*/flight.csv`. Za ponovljivost primerjaj
+doseženi odmik in napako vrnitve v več sejah pri enakem začetnem zasuku.
+Zapis se konča pred pristajanjem. Za neprekinjen zapis vzleta in
+pristanka lahko dodatno zaženeš pasivni snemalnik OptiTrack.
 
 ## OptiTrack in Motive
 

@@ -25,6 +25,7 @@ def choose(monkeypatch, *selections):
 
 @pytest.mark.parametrize(("script", "label", "module"), [
     ("measurement.py", "Preveri stanje Tella – na tleh", "examples.capturing.check_drone_status"),
+    ("measurement.py", "Preizkus OptiTrack – premik 10 cm in pristanek (SDK LET)", "examples.drone.optitrack_step"),
     ("analysis.py", "Statistika zajema", "examples.capturing.capture_statistics"),
 ])
 def test_menu_runs_existing_tool_from_repo_root_and_returns(monkeypatch, tmp_path, script, label, module):

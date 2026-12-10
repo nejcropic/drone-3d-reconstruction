@@ -1,6 +1,6 @@
 """Jan's pose-hold feedback and tracking recovery, for offline simulation."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 from .models import OptiTrackSampleState, OptiTrackSnapshot, RC
@@ -59,14 +59,16 @@ def _continuous(previous: _Pose, current: _Pose) -> bool:
 class _PoseHold:
     """Consume latest snapshots at 20 Hz without owning sockets or sending RC."""
 
-    def __init__(self, reference: OptiTrackSnapshot, *, rc_limit: int = 20):
+    def __init__(self, reference: OptiTrackSnapshot, *, rc_limit: int = 20,
+                 target_position: tuple[float, float, float] | None = None):
         if type(rc_limit) is not int or not 1 <= rc_limit <= 100:
             raise ValueError("Meja RC mora biti celo število od 1 do 100.")
         sample = reference.measurement
         target = _read_pose(reference, sample.received_monotonic_seconds) if sample else None
         if target is None or reference.age_seconds is None or not 0 <= reference.age_seconds <= _MAX_POSE_AGE:
             raise ValueError("Držanje točke zahteva veljavno svežo referenčno pozo.")
-        self._target = self._last = target
+        self._last = target
+        self._target = target if target_position is None else replace(target, position=target_position)
         self._last_tick = target.received
         self._rc_limit = rc_limit
         self._velocity = (0.0, 0.0, 0.0, 0.0)
@@ -74,6 +76,9 @@ class _PoseHold:
         self._candidate: _Pose | None = None
         self._candidate_count = 0
         self._timed_out = False
+
+    def set_target_position(self, position: tuple[float, float, float]) -> None:
+        self._target = replace(self._target, position=position)
 
     def step(self, snapshot: OptiTrackSnapshot, *, now: float) -> RC:
         if not math.isfinite(now) or now < self._last_tick:
