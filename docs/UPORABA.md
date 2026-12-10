@@ -155,6 +155,12 @@ Janova referenca je določena iz doseženega kota. Pri časovno predpisani poti
 uporabi referenčne koordinate za čas vsakega vzorca. Pomen izračunov opisuje
 [arhitektura analize obletov](context/ARHITEKTURA.md#analiza-obletov).
 
+Za 3D graf zaženi `uv run --locked --extra trajectory python analysis.py`
+in izberi **Primerjava obletov**. Če ima lastna seja veljavne poze, analiza
+shrani `trajectory.html` poleg `flight.csv` in izpiše pot v terminalu.
+Obstoječi graf ohrani. Za prikaz uporabi izmerjene koordinate in prekine črto
+pri neveljavnih pozah.
+
 ## Namenske meritve JPEG na tleh
 
 Po SDK seji pred temi meritvami ponovno vklopi Tello. Ohrani isti prizor,

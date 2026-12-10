@@ -9,6 +9,7 @@ import questionary
 from rich.console import Console
 from rich.table import Table
 
+from drone_capture.analysis._trajectory_chart import write_trajectory
 from drone_capture.analysis.orbits import compare_orbits as export_orbit_comparison, discover_orbits
 from drone_capture.ui._launcher import run_menu, run_python
 
@@ -43,6 +44,21 @@ def compare_orbits(root: Path) -> None:
 
     table = Table("Seja", "Odmik položaja RMSE (mm)", "Zasuk RMSE (°)", "Uporabne slike", "Razpon zajema (s)")
     for report in reports:
+        if report.source.reference_basis == "logged" and any(sample.position for sample in report.samples):
+            graph = report.source.flight.with_name("trajectory.html")
+            try:
+                if not graph.exists():
+                    samples = [(sample.elapsed, sample.position) for sample in report.samples]
+                    write_trajectory(samples, graph)
+                print(f"3D graf trajektorije je v {graph}")
+            except FileExistsError:
+                print(f"3D graf trajektorije že obstaja v {graph}")
+            except ModuleNotFoundError as error:
+                if error.name != "plotly":
+                    raise
+                print("Za 3D graf zaženi uv run --locked --extra trajectory python analysis.py")
+            except OSError as error:
+                print(f"3D grafa ni bilo mogoče zapisati. {error}", file=sys.stderr)
         summary = report.summary
         position = summary["position_rmse_m"]
         yaw = summary["yaw_rmse_deg"]

@@ -6,6 +6,7 @@ from math import dist
 from pathlib import Path
 import time
 
+from drone_capture.analysis._trajectory_chart import write_trajectory
 from drone_capture.config import load_optitrack_config
 from drone_capture.hardware.optitrack import OptiTrackDriver, OptiTrackTimeout
 from drone_capture.logging_config import configure_logging
@@ -28,35 +29,6 @@ def _max_displacement(positions):
     if len(positions) < 2:
         return None
     return max(dist(positions[0], position) for position in positions)
-
-
-def _trajectory_figure(samples):
-    """Plot timed Motive coordinates, with gaps at invalid samples."""
-    import plotly.graph_objects as go
-
-    times, positions = zip(*samples)
-    x, y, z = zip(*(position if position is not None else (None, None, None)
-                    for position in positions))
-    figure = go.Figure(go.Scatter3d(
-        x=x, y=y, z=z, customdata=times, name="Trajektorija",
-        mode="lines+markers", marker={"size": 2}, connectgaps=False,
-        hovertemplate="%{customdata:.2f} s<br>X %{x:.3f} m<br>Y %{y:.3f} m<br>Z %{z:.3f} m<extra></extra>",
-    ))
-    valid = [(elapsed, position) for elapsed, position in samples if position is not None]
-    for label, (elapsed, (px, py, pz)) in (("Začetek", valid[0]), ("Konec", valid[-1])):
-        figure.add_scatter3d(
-            x=[px], y=[py], z=[pz], mode="markers", marker={"size": 6},
-            name=label, hovertext=[f"{label} ({elapsed:.2f} s)"],
-        )
-    figure.update_layout(
-        title="OptiTrack · izmerjena trajektorija",
-        scene={
-            "xaxis_title": "Motive X (m)", "yaxis_title": "Motive Y (m)",
-            "zaxis_title": "Motive Z (m)", "aspectmode": "data",
-            "camera": {"up": {"x": 0, "y": 1, "z": 0}},
-        },
-    )
-    return figure
 
 
 def main():
@@ -143,7 +115,7 @@ def main():
     if positions:
         graph_path = output / "trajectory.html"
         try:
-            _trajectory_figure(trajectory).write_html(graph_path, include_plotlyjs=True)
+            write_trajectory(trajectory, graph_path)
         except ModuleNotFoundError as exc:
             if exc.name != "plotly":
                 raise

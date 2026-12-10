@@ -57,9 +57,9 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 
 ## Naslednji koraki
 
-Pri dejanskem zajemu okoli objekta v mapo seje poleg slik in meritev shrani
-tudi interaktivni 3D graf izmerjene trajektorije. Ponovno uporabi prikaz iz
-`record_optitrack.py` in ga poveži s pozami iz iste seje obleta.
+Analiza lastnih obletov lahko izvozi interaktivni 3D graf iz `flight.csv`
+neposredno v mapo seje. Ko bo pripravljen samodejni zajem, naj uporabi isti
+izvoz po koncu seje. [Uporaba](docs/UPORABA.md#primerjava-obletov)
 
 1. Doma primerjati krog in vijačnico okoli vaze pri podobnem številu pogledov
    in z enakimi nastavitvami rekonstrukcije.

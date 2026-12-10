@@ -2,6 +2,8 @@ from runpy import run_path
 
 import pytest
 
+from drone_capture.analysis._trajectory_chart import trajectory_figure
+
 
 @pytest.mark.parametrize(
     ("positions", "expected"),
@@ -19,8 +21,7 @@ def test_recording_excursion(positions, expected):
 
 def test_trajectory_preserves_tracking_gaps():
     pytest.importorskip("plotly")
-    recorder = run_path("examples/optitrack/record_optitrack.py")
-    figure = recorder["_trajectory_figure"](
+    figure = trajectory_figure(
         [(0.0, (1, 2, 3)), (0.1, None), (0.2, (4, 5, 6))]
     )
     trace = figure.data[0]

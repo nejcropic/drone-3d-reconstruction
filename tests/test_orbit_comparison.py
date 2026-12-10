@@ -82,3 +82,18 @@ def test_orbit_comparison_reports_unmatched_time_before_creating_output(monkeypa
     analysis["compare_orbits"](tmp_path)
     assert "2" in capsys.readouterr().err
     assert not (tmp_path / "data/analysis").exists()
+
+
+def test_orbit_menu_saves_trajectory_beside_session(monkeypatch, tmp_path):
+    pytest.importorskip("plotly")
+    session = tmp_path / "data/orbits/osnovni"
+    save_session(session)
+    select_sessions(monkeypatch)
+
+    analysis["compare_orbits"](tmp_path)
+
+    graph = session / "trajectory.html"
+    assert "Plotly.newPlot" in graph.read_text(encoding="utf-8")
+    graph.write_text("existing graph", encoding="utf-8")
+    analysis["compare_orbits"](tmp_path)
+    assert graph.read_text(encoding="utf-8") == "existing graph"
