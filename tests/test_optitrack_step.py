@@ -7,24 +7,21 @@ from examples.drone import optitrack_step
 from examples.drone.simulate_trajectory_segment import pose
 
 
-@pytest.mark.parametrize("failure", [None, "stale", "dispatch"])
+@pytest.mark.parametrize("failure", [None, "stale", "dispatch", "drift", "stale_settle"])
 def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
     events = []
     records = []
     dispatches = []
     now = 0.0
-    polls = 0
+    motion_commands = 0
 
     def latest_status():
-        nonlocal polls
-        polls += 1
-        if polls <= 2:
+        if failure == "stale_settle" or (failure == "stale" and motion_commands):
             return pose(0, (0, 0, 0), 0)
-        if failure == "stale":
-            return pose(0, (0, 0, 0), 0)
-        if polls == 3:
-            return pose(2, (0.1, 0, 0), 0)
-        return pose(4, (0, 0, 0), 0)
+        position = (0.1, 0, 0) if motion_commands == 1 else (0, 0, 0)
+        if failure == "drift":
+            position = (now * 0.08, 0, 0)
+        return pose(round(now * 20), position, 0)
 
     @contextmanager
     def flight():
@@ -35,13 +32,20 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
             events.append("land")
 
     def send(commands):
-        nonlocal now
+        nonlocal now, motion_commands
         events.append(("rc", commands))
+        motion_commands += 1
         if failure == "dispatch":
             raise OSError("Simulated RC failure")
         now += 0.1
 
     monkeypatch.setattr(optitrack_step, "monotonic", lambda: now)
+
+    def sleep(seconds):
+        nonlocal now
+        now = round(now + seconds, 6)
+
+    monkeypatch.setattr(optitrack_step, "sleep", sleep, raising=False)
     drone = SimpleNamespace(flight=flight, rc_sequence=send)
     class Tracker:
         latest_status = property(lambda self: latest_status())
@@ -54,6 +58,13 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
         else:
             dispatches.append((phase, command, dispatch))
 
+    if failure in ("drift", "stale_settle"):
+        with pytest.raises(TimeoutError):
+            optitrack_step.fly_step(drone, tracker, record)
+        assert events == ["takeoff", "land"]
+        assert records[-1][0] == "settling"
+        assert not dispatches
+        return
     if failure == "stale":
         with pytest.raises(TimeoutError):
             optitrack_step.fly_step(drone, tracker, record)

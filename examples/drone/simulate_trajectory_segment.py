@@ -19,6 +19,17 @@ def pose(frame, position, yaw):
     ))
 
 
+def advance(position, yaw, command):
+    lr, fb, ud, _ = command.channels
+    local_x = lr * _LR_X + fb * _FB_X
+    local_z = lr * _LR_Z + fb * _FB_Z
+    vx = math.cos(yaw) * local_x + math.sin(yaw) * local_z
+    vz = -math.sin(yaw) * local_x + math.cos(yaw) * local_z
+    vy = ud / (170 if ud >= 0 else 200)
+    return tuple(value + velocity / 20
+                 for value, velocity in zip(position, (vx, vy, vz)))
+
+
 def simulate(start, target, yaw, *, freeze_tracking=False):
     """Run at 20 Hz with an ideal velocity model and a simulated landing."""
     hold = _PoseHold(pose(0, start, yaw), target_position=target)
@@ -38,14 +49,7 @@ def simulate(start, target, yaw, *, freeze_tracking=False):
                 outcome = "target reached"
                 break
 
-            lr, fb, ud, _ = command.channels
-            local_x = lr * _LR_X + fb * _FB_X
-            local_z = lr * _LR_Z + fb * _FB_Z
-            vx = math.cos(yaw) * local_x + math.sin(yaw) * local_z
-            vz = -math.sin(yaw) * local_x + math.cos(yaw) * local_z
-            vy = ud / (170 if ud >= 0 else 200)
-            position = tuple(value + velocity / 20
-                             for value, velocity in zip(position, (vx, vy, vz)))
+            position = advance(position, yaw, command)
     except TimeoutError:
         outcome = "tracking timeout"
     finally:

@@ -5,7 +5,7 @@ from datetime import datetime
 import logging
 import math
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 from drone_capture._optitrack_hold import _angle_delta, _PoseHold, _read_pose
 from drone_capture.config import load_drone_config, load_optitrack_config
@@ -22,27 +22,48 @@ CONFIG = Path(__file__).resolve().parents[2] / "config.yaml"
 logger = logging.getLogger(__name__)
 
 
+def wait_for_stable_hover(tracker, record, deadline):
+    initial = anchor = None
+    while (now := monotonic()) < deadline:
+        snapshot = tracker.latest_status
+        now = monotonic()
+        current = _read_pose(snapshot, now)
+        if initial is None and current is not None:
+            initial = anchor = current
+        record("settling", snapshot, now, initial.position if initial else (None, None, None))
+        if current is None or current.stream != initial.stream or current.body != initial.body:
+            raise TimeoutError("Med umirjanjem ni sveže poze istega telesa in seje.")
+        if (math.dist(current.position, initial.position) > 0.20
+                or abs(_angle_delta(current.yaw, initial.yaw)) > 15):
+            raise RuntimeError("Med umirjanjem je dron presegel mejo odmika ali zasuka.")
+        if (math.dist(current.position, anchor.position) > 0.02
+                or abs(_angle_delta(current.yaw, anchor.yaw)) > 3):
+            anchor = current
+        elif current.frame > anchor.frame and current.received - anchor.received >= 0.5:
+            return snapshot, current, now, initial
+        sleep(0.05)
+    raise TimeoutError("Stabilno lebdenje ni bilo potrjeno v dveh sekundah.")
+
+
 def fly_step(drone, tracker, record):
     if _read_pose(tracker.latest_status, monotonic()) is None:
         raise TimeoutError("Pred vzletom ni sveže veljavne poze OptiTrack.")
 
     with drone.flight():
-        snapshot = tracker.latest_status
-        now = monotonic()
-        start = _read_pose(snapshot, now)
-        if start is None:
-            raise TimeoutError("Po vzletu ni sveže veljavne poze OptiTrack.")
+        flight_start = monotonic()
+        snapshot, start, now, initial = wait_for_stable_hover(tracker, record, flight_start + 2)
         x, y, z = start.position
         target = (x + 0.10, y, z)
         hold = _PoseHold(snapshot, rc_limit=10, target_position=target)
-        deadline = now + 8
+        deadline = flight_start + 8
         phase = "outbound"
         while now < deadline:
             record(phase, snapshot, now, target)
             current = _read_pose(snapshot, now)
             if current is None or current.stream != start.stream or current.body != start.body:
                 raise TimeoutError("OptiTrack je izgubil svežo pozo istega telesa in seje.")
-            if (math.dist(current.position, start.position) > 0.20
+            if (math.dist(current.position, initial.position) > 0.20
+                    or math.dist(current.position, start.position) > 0.20
                     or current.position[0] < x - 0.03
                     or abs(_angle_delta(current.yaw, start.yaw)) > 15):
                 raise RuntimeError("Dron je presegel mejo odmika ali zasuka.")

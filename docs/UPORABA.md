@@ -71,6 +71,15 @@ kalibracijske koeficiente kot krmilnik. V drugem zagonu ponavlja isto staro
 pozo. Ob zaključku izpiše simulirano zahtevo za pristanek. Ne povezuje se
 z dronom ali Motive.
 
+Za simulacijo vseh točk v zaporedju uporabi:
+
+```powershell
+Get-Content trajectory.csv | uv run --locked python -m examples.drone.simulate_waypoints
+```
+
+Simulacija obdrži začetni zasuk in preklopi na naslednjo točko pri
+napaki največ 2 cm. Čas in napako izpiše za vsako doseženo točko.
+
 V meniju **Meritve in zajem** (`run_measurement.bat`) je **Preizkus
 OptiTrack – premik 10 cm in pristanek (SDK LET)**. Uporabi ga v zavarovanem
 laboratoriju z možnostjo neodvisnega fizičnega obvladovanja drona. Po
@@ -78,11 +87,14 @@ native seji pred prehodom na SDK dron ponovno vklopi. OptiTrack mora
 ostati dosegljiv tudi po povezavi na Wi-Fi Tella. Pred vzletom skripta
 zahteva ročni vnos `VZLET` in svežo veljavno pozo.
 
-Po vzletu določi cilj 10 cm v smeri +X v Motive glede na takratno pozo
-in ohrani višino ter zasuk. Krene nazaj, ko pride na 2 cm od cilja ali
-po štirih sekundah. Pristane po vrnitvi na 2 cm od izhodišča ali po
-največ osmih sekundah vodenja. Prekinitev sledenja, presežen odmik ali
-napaka sprožijo obstoječi postopek pristanka SDK.
+Po vzletu ima do dve sekundi za umirjanje. Izhodišče določi šele po
+vsaj 0,5 s sledenja z odmikom največ 2 cm in razliko zasuka največ 3°
+od začetka tega intervala. Med umirjanjem ne pošilja popravkov RC.
+Nato določi cilj 10 cm v smeri +X v Motive ter ohrani višino in zasuk.
+Krene nazaj, ko pride na 2 cm od cilja ali ko minejo štiri sekunde
+od konca ukaza za vzlet. Pristane po vrnitvi na 2 cm od izhodišča ali
+po največ osmih sekundah skupaj z umirjanjem. Prekinitev sledenja, presežen
+odmik ali napaka sprožijo obstoječi postopek pristanka SDK.
 
 Vsak zagon shrani ciljne in prejete poze med vodenjem v
 `data/optitrack_step/session_*/flight.csv`. Vrstice z izpolnjenim
