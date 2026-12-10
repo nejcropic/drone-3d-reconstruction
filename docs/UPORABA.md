@@ -58,6 +58,16 @@ CSV ima koordinate X/Y/Z in vodoravno smer pogleda proti predmetu
 `capture=0` pa zaključne točke. Načrt je namenjen pregledu in ročnemu
 zajemu brez povezave z dronom.
 
+Za simuliran izračun začetnega popravka med prvima dvema točkama in
+prekinitev ob izgubi sledenja uporabi:
+
+```powershell
+Get-Content trajectory.csv | uv run --locked python -m examples.drone.simulate_trajectory_segment
+```
+
+Primer uporabi umetno pozo na prvi točki, ohrani začetni zasuk iz načrta
+in izpiše popravek proti drugi točki brez povezave z dronom ali Motive.
+
 ## OptiTrack in Motive
 
 V Motive omogoči NatNet streaming rigid bodyjev. V odseku `optitrack` nastavi
