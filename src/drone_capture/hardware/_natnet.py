@@ -1,6 +1,7 @@
 """Private adapter around the isolated NaturalPoint NatNet sample client."""
 
 from collections import deque
+from itertools import count
 import logging
 import math
 import threading
@@ -20,7 +21,7 @@ class OptiTrackTimeout(TimeoutError):
 
 
 class _NatNetAdapter:
-    def __init__(self, settings, *, client_factory=NatNetClient):
+    def __init__(self, settings, *, client_factory=NatNetClient, sessions=None):
         self.settings = dict(settings)
         self._client = client_factory()
         self._condition = threading.Condition()
@@ -29,10 +30,14 @@ class _NatNetAdapter:
         self._pending_rigid_body = None
         self._latest = None
         self._generation = 0
-        self._session_generation = 0
+        self._sessions = sessions if sessions is not None else count()
+        self._session_generation = next(self._sessions)
         self._last_frame_number = None
         self._last_source_timestamp = None
-        self._measurements = deque()
+        # Latest-only controllers never drain the recorder queue.
+        self._measurements = deque(maxlen=4096)
+        self._overrun = False
+        self._min_clock_offset = None
 
     def connect(self):
         if self._running:
@@ -89,6 +94,8 @@ class _NatNetAdapter:
             return
         pos, pos_error = self._finite_values(position, 3, "position")
         quat, quat_error = self._finite_values(rotation, 4, "quaternion")
+        if quat is not None and not 1e-9 <= math.hypot(*quat) < math.inf:
+            quat_error = "quaternion_norm_invalid"
         reported_valid = tracking_valid is True
         reason = pos_error or quat_error
         if not reported_valid:
@@ -98,7 +105,7 @@ class _NatNetAdapter:
             "position": pos,
             "quaternion": quat,
             "reported_tracking_valid": reported_valid,
-            "tracking_valid": reported_valid and pos is not None and quat is not None,
+            "tracking_valid": reason is None,
             "invalid_reason": reason,
         }
         with self._condition:
@@ -138,7 +145,8 @@ class _NatNetAdapter:
                 or timestamp_reset
             )
             if restarted:
-                self._session_generation += 1
+                self._session_generation = next(self._sessions)
+                self._min_clock_offset = None
                 logger.info("NatNet okvir ali izvorni čas se je ponastavil; začel se je nov tokovni cikel %d.",
                             self._session_generation)
             self._last_frame_number = frame_number
@@ -154,6 +162,14 @@ class _NatNetAdapter:
                 }
             pos = body["position"]
             quat = body["quaternion"]
+            if source_timestamp is not None:
+                # Different clock origins: only excess delay above the best observed offset is known.
+                offset = received - source_timestamp
+                if self._min_clock_offset is None or offset < self._min_clock_offset:
+                    self._min_clock_offset = offset
+                if body["tracking_valid"] and offset - self._min_clock_offset > self.settings["stale_after_seconds"]:
+                    body["tracking_valid"] = False
+                    body["invalid_reason"] = "source_timestamp_delayed"
             measurement = OptiTrackMeasurement(
                 rigid_body_id=body["rigid_body_id"], frame_number=frame_number,
                 x_m=pos[0] if pos else None, y_m=pos[1] if pos else None,
@@ -169,6 +185,8 @@ class _NatNetAdapter:
             )
             self._generation += 1
             self._latest = measurement
+            if len(self._measurements) == self._measurements.maxlen:
+                self._overrun = True
             self._measurements.append((measurement, self._generation))
             self._condition.notify_all()
 
@@ -209,8 +227,11 @@ class _NatNetAdapter:
                         snapshot,
                     )
                 self._condition.wait(remaining)
-            if self._closed and not self._measurements:
+            if self._closed:
                 raise RuntimeError("OptiTrack povezava je zaprta.")
+            if self._overrun:
+                self._overrun = False
+                raise BufferError("OptiTrack je presegel medpomnilnik snemanja. Najstarejše meritve so izgubljene.")
             measurement, generation = self._measurements.popleft()
         return self._snapshot_for(measurement, generation)
 

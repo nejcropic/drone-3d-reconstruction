@@ -14,9 +14,11 @@ def image_indicators(rgb_image: np.ndarray) -> ImageIndicators:
     gray_image = Image.fromarray(np.asarray(rgb_image[:, :, :3], dtype=np.uint8), mode="RGB").convert("L")
     contrast = ImageStat.Stat(gray_image).stddev[0]
     pixels = np.asarray(gray_image, dtype=np.float32)
-    laplacian = (-4 * pixels + np.roll(pixels, 1, 0) + np.roll(pixels, -1, 0)
-                 + np.roll(pixels, 1, 1) + np.roll(pixels, -1, 1))
-    edge_response = float(np.mean(np.abs(laplacian[1:-1, 1:-1])))
+    if min(pixels.shape) < 3:
+        raise ValueError("Za Laplaceov filter je potrebna slika velikosti vsaj 3 × 3.")
+    laplacian = (-4 * pixels[1:-1, 1:-1] + pixels[:-2, 1:-1] + pixels[2:, 1:-1]
+                 + pixels[1:-1, :-2] + pixels[1:-1, 2:])
+    edge_response = float(np.mean(np.abs(laplacian)))
     return ImageIndicators(contrast=contrast, edge_response=edge_response)
 
 

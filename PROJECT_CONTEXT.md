@@ -1,6 +1,6 @@
 # Trenutno stanje projekta
 
-Posodobljeno: 28. november 2026. Kratek vstopni dokument za nadaljevanje dela.
+Posodobljeno 13. decembra 2026. Kratek vstopni dokument za nadaljevanje dela.
 Navodila uporabe so v [README](README.md), pravila dela v [AGENTS](AGENTS.md).
 
 ## Cilj in trenutna faza
@@ -30,8 +30,10 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
   telemetriji. Premor0.5s ni rešitev; vzrok ostaja neznan.
 - Ločena laboratorijska pristanka sta uspela. Foto let183705 je zajel9/15 slik,
   nato timeout; njegov dnevnik ne vsebuje konca pristanka. Let ostaja eksperimentalen.
-- Premikanje kadra je vidno. Brez zunanje reference nimamo potrjene metrične
-  napake položaja ali dovolj zanesljivega držanja točke za načrtovan oblet.
+- V treh [poskusih 10. decembra](docs/context/MERITVE.md#sledenje-10-decembra-2026)
+  dron ni dosegel cilja +10 cm znotraj 2 cm. Popravljen SDK preizkus uporablja
+  neprekinjeno povratno zanko. Časovno sledenje poti s predkrmiljenjem je
+  preverjeno samo v simulaciji. Pred letom preveri kalibracijo in pristajanje.
 - Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
   30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
   Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.
@@ -67,8 +69,8 @@ izvoz po koncu seje. [Uporaba](docs/UPORABA.md#primerjava-obletov)
    odmik kamere od TELLO_RB. Pred obletom povezati beleženje poz in zajema ter
    preveriti držanje položaja in varnostne odzive.
 3. Ločeno primerjati JPEG z video sličicami na podobni poti in osnovni krog z
-   izboljšano potjo pri istem načinu zajema. Pred ponovitvijo foto leta urediti
-   beleženje celotnega pristanka po foto napaki.
+   izboljšano potjo pri istem načinu zajema. Pred ponovitvijo foto leta preveriti
+   dopolnjeno beleženje pristanka po foto napaki.
 
 Seminar zahteva vsaj tri osnovne in tri izboljšane ponovitve na statičnem objektu,
 primerjavo sledenja, časa, slik in rekonstrukcije, model Gaussian splatting,
@@ -79,7 +81,7 @@ ne nedokončan let. Končni naučeni checkpoint in uporabna mreža nista prilož
 ## Stalne omejitve
 
 Javni API je hardware/tello.py:TelloDriver; en protokol na sejo, po menjavi ponovni
-vklop drona. Config vrednosti so uporabnikove (SSID TELLO-999B4A, ključ min_baterry).
+vklop drona. Config vrednosti so uporabnikove (SSID iz YAML, ključ min_baterry).
 Pred posegi v let preberi varnostni dokument; ACK ni dokaz fizičnega pristanka.
 Testi pytest so simulirani, razen izrecno opisanih strojnih dokazov.
 Ohrani _old/, data/, izvorne dokumente, .venv/.uv-cache in uporabnikove premike.

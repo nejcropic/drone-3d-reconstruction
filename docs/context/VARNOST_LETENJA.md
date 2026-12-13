@@ -1,6 +1,6 @@
 # Native let: incident, varovala in dokazi
 
-Posodobljeno: 1. 11. 2026. Pred spreminjanjem strojnega vodenja preberi ta dokument.
+Posodobljeno 13. decembra 2026. Pred spreminjanjem strojnega vodenja preberi ta dokument.
 Trenutni status je v [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 ## Incident 174906
@@ -62,8 +62,12 @@ Native LAND 0x55/type0x68/payload00 se ujema z drugima implementacijama:
 [SMerrony](https://raw.githubusercontent.com/SMerrony/tello/master/flightCommands.go),
 [TelloLib](https://raw.githubusercontent.com/Kragrathea/TelloLib/master/TelloLib/Tello.cs).
 
-Naslednja odprta naloga je beleženje CELOTNEGA pristanka po foto napaki ter
-preverjanje operaterske poti in watchdoga. Simulirani pytest/fake transport
+Skupna operaterska zanka v `ui/landing.py` zapiše `flight.json` pred pozivom
+in ponovno ob `PRISTAL`, tik pred sprostitvijo nadzora. Tako vključi tudi
+telemetrijo med čakanjem na vnos. Ohrani zadnjih 2000 vzorcev. Zapis
+`landing_unconfirmed=true` opisuje stanje pred potrditvijo. Izpad diska,
+zveze ali ustavitev procesa lahko še vedno pustijo nepopoln zapis.
+Preveriti je treba konec spusta in operatersko pot. Simulirani pytest/fake transport
 preverjajo programsko vedenje in obliko paketov, ne zanesljivosti fizičnega pristanka.
 
 ## Laboratorijski primeri
@@ -88,3 +92,26 @@ Pred povezavo pripravi ločeni mapi `preflight/` in `capture/`. Načrt vključuj
 ali prekinitvi poskusi pristati. Če pristanek ostane nepotrjen, ohrani
 povezavo do fizične potrditve operaterja. Foto let odloži do priprave popolnega
 beleženja pristanka po foto napaki.
+
+## Preizkus SDK z OptiTrackom
+
+V dnevniku 10. decembra so po prekoračitvi odmika tudi neuspešni poskusi
+pristanka SDK brez odgovora. Iz tega zapisa ni mogoče potrditi fizičnega
+pristanka. Nova koda ni bila preizkušena na dronu. Pred ponovitvijo potrebuješ
+zavarovan laboratorij, opazovalca in dogovorjeno neodvisno fizično obvladovanje.
+
+1. Najprej na tleh potrdi telo, smer nosu, predznake in skalo pri vsaj dveh
+   različnih zasukih. Izmeri odmik osi markerjev in optičnega središča kamere.
+   Preveri starost in kontinuiteto poz, časovni zamik ter izpad s prekritjem markerjev.
+2. Ločeno preveri zvezo SDK, beleženje do fizičnega pristanka in odzive pri
+   kratkem lebdenju. Pred meritvami poti ovrednoti oba predznaka posameznih
+   kanalov, mrtvo območje, zakasnitev, zaviranje in ponovljivost. Izmeri
+   matriko LR/FB pri več zasukih in neodvisno preveri odziva UD in yaw.
+3. Šele po kalibraciji primerjaj vsaj tri ponovitve držanja in kratkega premika
+   pri enakih pogojih. Beleži napake po oseh in zasuku, nasičenje, prenihaj,
+   doseganje cilja in vrnitev ločeno. Izgubo povezave preverjaj v simulaciji.
+
+Po umiritvi veljajo omejitve 20 cm od prve in od umirjene poze, največ 3 cm
+v −X od izhodišča, 15° zasuka, RC ±10, obrat najpozneje pri 4 s in konec
+pri 8 s od vrnitve ukaza za vzlet. Veljajo tudi preverjanje baterije, ročna
+potrditev in pristanek ob napaki. Daljše poti ostajajo simulacije.

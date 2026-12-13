@@ -80,6 +80,23 @@ Get-Content trajectory.csv | uv run --locked python -m examples.drone.simulate_w
 Simulacija obdrži začetni zasuk in preklopi na naslednjo točko pri
 napaki največ 2 cm. Čas in napako izpiše za vsako doseženo točko.
 
+### Primerjava vodenja brez strojne opreme
+
+V korenu repozitorija zaženi
+
+```powershell
+uv run --locked python -m scripts.evaluate_tracking
+```
+
+Program primerja sledenje s hitrostnim predkrmiljenjem in brez njega na
+ravnem odseku in poti iz `config.yaml`. Če so na voljo datoteke pod
+`data/lab`, prebere tudi decembrske poze in pot iz `trajectory.csv`.
+Upošteva spreminjajoči se zasuk proti predmetu. Ne odpira vtičnic, ne
+zajema slik in ne spreminja podatkov. [Merila in omejitve](context/MERITVE.md#sledenje-10-decembra-2026)
+
+### Kratek preizkus na dronu
+
+Pred ponovitvijo preveri [kalibracijo in pristajanje](context/VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom).
 V meniju **Meritve in zajem** (`run_measurement.bat`) je **Preizkus
 OptiTrack – premik 10 cm in pristanek (SDK LET)**. Uporabi ga v zavarovanem
 laboratoriju z možnostjo neodvisnega fizičnega obvladovanja drona. Po
@@ -91,6 +108,7 @@ Po vzletu ima do dve sekundi za umirjanje. Izhodišče določi šele po
 vsaj 0,5 s sledenja z odmikom največ 2 cm in razliko zasuka največ 3°
 od začetka tega intervala. Med umirjanjem ne pošilja popravkov RC.
 Nato določi cilj 10 cm v smeri +X v Motive ter ohrani višino in zasuk.
+Vsakih 50 ms iz zadnje poze izračuna nov ukaz do ±10 RC.
 Krene nazaj, ko pride na 2 cm od cilja ali ko minejo štiri sekunde
 od konca ukaza za vzlet. Pristane po vrnitvi na 2 cm od izhodišča ali
 po največ osmih sekundah skupaj z umirjanjem. Prekinitev sledenja, presežen
@@ -101,7 +119,9 @@ Vsak zagon shrani ciljne in prejete poze med vodenjem v
 `rc_dispatch` vsebujejo štiri kanale, predane izvajalniku SDK. Vrednost
 `completed` pomeni uspešen povratek iz izvajalnika. RC prek SDK je brez
 potrditve prejema posameznega ukaza. `result.json` zabeleži izid ali
-izjemo in morebitne opombe o napakah pri pristajanju.
+izjemo in morebitne opombe o napakah pri pristajanju. Pri uspešni vrnitvi
+`outbound_reached` pove, ali je dosegel tudi cilj na poti tja. Vrnitev po
+izteku časa za premik ne pomeni uspešnega sledenja celotni poti.
 Za ponovljivost primerjaj
 doseženi odmik in napako vrnitve v več sejah pri enakem začetnem zasuku.
 Zapis se konča pred pristajanjem. Za neprekinjen zapis vzleta in

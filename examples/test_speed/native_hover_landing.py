@@ -4,12 +4,12 @@ from datetime import datetime
 import json
 import logging
 from pathlib import Path
-import time
 
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
 from drone_capture.logging_config import configure_logging
+from drone_capture.ui.landing import handle_retained_landing
 
 logger = logging.getLogger(__name__)
 
@@ -19,34 +19,6 @@ CONFIG = ROOT / "config.yaml"
 
 def save_report(path, report):
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False, default=repr), encoding="utf-8")
-
-
-def handle_retained_landing(drone, output):
-    # This runs INSIDE both drone and Wi-Fi contexts. Errors/EOF/second Ctrl+C
-    # never authorize releasing the connection while the drone may be airborne.
-    while drone.native_landing_pending:
-        try:
-            save_report(output / "flight.json", drone.native_landing_report())
-        except Exception as exc:
-            logger.error("Zapis diagnostike ni uspel: %s; povezavo ohranjam.", exc)
-        try:
-            command = input("Povezava ostaja odprta. LAND = ponovno pristajanje; "
-                            "PRISTAL = fizično na tleh IN motorji mirujejo: ").strip()
-            if command == "LAND":
-                logger.warning("Poslano LAND: %s; to ni potrditev pristanka.", drone.retry_native_land())
-            elif command == "PRISTAL":
-                drone.confirm_native_landed()
-            else:
-                logger.error("Brez potrditve ne zapiram povezave.")
-        except (KeyboardInterrupt, EOFError):
-            logger.error("Prekinitev NE zapre povezave. Preveri dron; po potrebi uporabi dogovorjeno obvladovanje.")
-            try:
-                drone.retry_native_land()
-            except Exception as exc:
-                logger.error("Pošiljanje LAND ni uspelo: %s", exc)
-            time.sleep(1)
-        except Exception as exc:
-            logger.error("Napaka: %s; povezavo ohranjam.", exc)
 
 
 def main():

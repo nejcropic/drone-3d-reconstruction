@@ -86,6 +86,15 @@ def test_image_indicators_accepts_pixels_without_terminal_or_gui():
     assert values.edge_response > 0
 
 
+def test_image_indicators_excludes_borders_and_requires_an_interior():
+    pixels = np.zeros((3, 4, 3), dtype=np.uint8)
+    pixels[0, 0] = 100
+    pixels[1, 1] = 20
+    assert image_indicators(pixels).edge_response == 50
+    with pytest.raises(ValueError, match="3 × 3"):
+        image_indicators(pixels[:2])
+
+
 def test_analysis_keeps_distinct_duration_bases_separate():
     from drone_capture.analysis.statistics import summarize_capture_records
     from drone_capture.storage.metadata import normalize_capture_row

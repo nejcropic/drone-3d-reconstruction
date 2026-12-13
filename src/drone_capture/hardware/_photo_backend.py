@@ -117,6 +117,7 @@ def create_photo_backend(local_port=9000):
         def send_packet(self, pkt):
             """Observe outgoing capture command while delegating the exact packet."""
             flight_record = None
+            photo_record = None
             try:
                 raw = bytes(pkt.get_buffer())
                 if len(raw) >= 11:
@@ -134,11 +135,12 @@ def create_photo_backend(local_port=9000):
                 if len(raw) >= 9 and struct.unpack("<H", raw[5:7])[0] == TAKE_PICTURE_COMMAND:
                     with self._metrics_lock:
                         if self.photo_metrics is not None:
-                            self.photo_metrics["outgoing_photo_command"] = {
+                            photo_record = {
                                 "time_ns": time.perf_counter_ns(), "command_id": TAKE_PICTURE_COMMAND,
                                 "sequence_id": struct.unpack("<H", raw[7:9])[0],
                                 "send_result": None,
                             }
+                            self.photo_metrics["outgoing_photo_command"] = photo_record
             except Exception:
                 # Diagnostics must not interfere with protocol transmission.
                 pass
@@ -166,10 +168,9 @@ def create_photo_backend(local_port=9000):
                         self._last_file_completion = (self._last_file_completion + [completion])[-2:]
             except Exception:
                 pass  # Passive diagnostics never change transmission behavior.
-            with self._metrics_lock:
-                outgoing = (self.photo_metrics or {}).get("outgoing_photo_command")
-                if outgoing is not None and outgoing.get("send_result") is None:
-                    outgoing["send_result"] = result
+            if photo_record is not None:
+                with self._metrics_lock:
+                    photo_record["send_result"] = result
             return result
 
         def _Tello__process_packet(self, data, recv_time):

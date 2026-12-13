@@ -257,7 +257,7 @@ def test_failed_or_unconfirmed_takeoff_is_landed_once(takeoff_mode):
     backend = SimulatedNativeBackend(takeoff_mode=takeoff_mode)
     guard = guard_for(backend, takeoff_timeout=0.025)
     permit_simulated_flight_only(guard)
-    with pytest.raises(RuntimeError, match="poslan|potrjen") as caught:
+    with pytest.raises(RuntimeError, match="poslan|potrjen"):
         with guard.flight():
             pass
     assert backend.events.count("takeoff") == 1
@@ -302,7 +302,7 @@ def test_lost_telemetry_triggers_independent_landing_during_blocked_body():
     backend = SimulatedNativeBackend()
     guard = guard_for(backend, telemetry_timeout=0.04)
     permit_simulated_flight_only(guard)
-    with pytest.raises(RuntimeError, match="zastarela") as caught:
+    with pytest.raises(RuntimeError, match="zastarela"):
         with guard.flight():
             time.sleep(0.12)
     assert backend.events.count("land") == 1
@@ -315,7 +315,7 @@ def test_maximum_flight_time_triggers_watchdog_landing():
     backend = SimulatedNativeBackend()
     guard = guard_for(backend, max_seconds=0.04)
     permit_simulated_flight_only(guard)
-    with pytest.raises(RuntimeError, match="najdaljsa dovoljena doba") as caught:
+    with pytest.raises(RuntimeError, match="najdaljsa dovoljena doba"):
         with guard.flight():
             time.sleep(0.12)
     assert backend.events.count("land") == 1

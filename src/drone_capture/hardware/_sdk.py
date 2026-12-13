@@ -217,20 +217,47 @@ class _SdkDriver:
             if not isinstance(command, RC):
                 raise ValueError("Vzorec zaporedja mora biti RC.")
             self.check_rc(command)
+        self._dispatch_rc(iter(samples).__next__, len(samples))
+
+    def rc_feedback(self, sample: Callable[[], RC | None], *, on_dispatch=None) -> None:
+        """Stop on None. A controller that never finishes must fail closed."""
+        self._dispatch_rc(sample, on_dispatch=on_dispatch)
+
+    def _dispatch_rc(self, sample, sequence_length=None, on_dispatch=None) -> None:
+        count = sequence_length or _RC_SEQUENCE_MAX_SAMPLES
         with self._rc_session() as backend:
             start = self._clock()
-            for index, command in enumerate(samples):
+            for index in range(count):
                 scheduled = start + index * _RC_PERIOD
                 remaining = scheduled - self._clock()
                 if remaining > 0:
                     self._sleep(remaining)
-                # Allow normal wakeup jitter without sending samples in a burst.
-                if self._clock() >= scheduled + _RC_PERIOD / 2:
-                    raise TimeoutError(f"Zamujen termin RC po {index}/{len(samples)} vzorcih.")
-                backend.send_rc_control(*command.channels)
-            remaining = start + len(samples) * _RC_PERIOD - self._clock()
+                deadline = scheduled + _RC_PERIOD / 2
+                if self._clock() >= deadline:
+                    raise TimeoutError(f"Zamujen termin RC po {index}/{count} vzorcih.")
+                command = sample()
+                if command is None:
+                    return
+                try:
+                    if not isinstance(command, RC):
+                        raise ValueError("Vzorec mora biti RC.")
+                    self.check_rc(command)
+                    if not self._may_be_flying or self._backend is not backend:
+                        raise RuntimeError("Let ni več aktiven.")
+                    if self._clock() >= deadline:
+                        raise TimeoutError(f"Zamujen termin RC po {index}/{count} vzorcih.")
+                    backend.send_rc_control(*command.channels)
+                except BaseException as error:
+                    if on_dispatch is not None:
+                        _run_cleanup(lambda cmd=command: on_dispatch(cmd, "failed"), error)
+                    raise
+                if on_dispatch is not None:
+                    on_dispatch(command, "completed")
+            remaining = start + count * _RC_PERIOD - self._clock()
             if remaining > 0:
                 self._sleep(remaining)
+            if sequence_length is None:
+                raise TimeoutError("Krmilnik ni zaključil v 200 vzorcih RC.")
 
     @contextmanager
     def _rc_session(self) -> Iterator[Backend]:

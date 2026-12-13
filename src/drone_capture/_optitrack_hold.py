@@ -1,9 +1,10 @@
-"""Jan's pose-hold feedback and tracking recovery, for offline simulation."""
+"""Bounded OptiTrack feedback for stationary and moving references."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import math
 
 from .models import OptiTrackSampleState, OptiTrackSnapshot, RC
+from .trajectory import MotionReference, _angle_delta
 
 _MAX_POSE_AGE = 0.08
 _RECOVERY_SECONDS = 0.20
@@ -32,7 +33,8 @@ def _read_pose(snapshot: OptiTrackSnapshot, now: float) -> _Pose | None:
     if snapshot.state != OptiTrackSampleState.VALID or measurement is None:
         return None
     received = measurement.received_monotonic_seconds
-    if not measurement.tracking_valid or not 0 <= now - received <= _MAX_POSE_AGE:
+    if (not measurement.tracking_valid or not 0 <= now - received <= _MAX_POSE_AGE
+            or snapshot.age_seconds is None or not 0 <= snapshot.age_seconds <= _MAX_POSE_AGE):
         return None
     position, quaternion = measurement.position_m, measurement.quaternion_xyzw
     if position is None or quaternion is None or not all(map(math.isfinite, (*position, *quaternion))):
@@ -41,13 +43,13 @@ def _read_pose(snapshot: OptiTrackSnapshot, now: float) -> _Pose | None:
     if not 1e-9 <= norm < math.inf:
         return None
     x, y, z, w = (value / norm for value in quaternion)
-    yaw = math.degrees(math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + z * z)))
+    # Project the rotated +X nose (first column of R(q)) onto the XZ plane.
+    forward_x, forward_z = 1 - 2 * (y * y + z * z), 2 * (x * z - w * y)
+    if math.hypot(forward_x, forward_z) < 1e-6:
+        return None
+    yaw = math.degrees(math.atan2(-forward_z, forward_x))
     return _Pose(position, yaw, received, measurement.rigid_body_id,
                  measurement.session_generation, measurement.frame_number)
-
-
-def _angle_delta(target: float, current: float) -> float:
-    return (target - current + 180) % 360 - 180
 
 
 def _continuous(previous: _Pose, current: _Pose) -> bool:
@@ -65,10 +67,10 @@ class _PoseHold:
             raise ValueError("Meja RC mora biti celo število od 1 do 100.")
         sample = reference.measurement
         target = _read_pose(reference, sample.received_monotonic_seconds) if sample else None
-        if target is None or reference.age_seconds is None or not 0 <= reference.age_seconds <= _MAX_POSE_AGE:
+        if target is None:
             raise ValueError("Držanje točke zahteva veljavno svežo referenčno pozo.")
         self._last = target
-        self._target = target if target_position is None else replace(target, position=target_position)
+        self._target = MotionReference(target.position if target_position is None else target_position, target.yaw)
         self._last_tick = target.received
         self._rc_limit = rc_limit
         self._velocity = (0.0, 0.0, 0.0, 0.0)
@@ -78,9 +80,9 @@ class _PoseHold:
         self._timed_out = False
 
     def set_target_position(self, position: tuple[float, float, float]) -> None:
-        self._target = replace(self._target, position=position)
+        self._target = MotionReference(position, self._target.yaw_deg)
 
-    def step(self, snapshot: OptiTrackSnapshot, *, now: float) -> RC:
+    def step(self, snapshot: OptiTrackSnapshot, *, now: float, reference: MotionReference | None = None) -> RC:
         if not math.isfinite(now) or now < self._last_tick:
             raise ValueError("Čas krmiljenja mora naraščati monotono.")
         self._last_tick = now
@@ -88,6 +90,8 @@ class _PoseHold:
             self._timed_out = True
             raise TimeoutError("OptiTrack sledenje se ni obnovilo v 0,20 s.")
 
+        if reference is not None:
+            self._target = reference
         pose = _read_pose(snapshot, now)
         if pose is not None and self._recovery_deadline is None and _continuous(self._last, pose):
             if pose == self._last:
@@ -104,7 +108,9 @@ class _PoseHold:
         return self._recover(pose)
 
     def _recover(self, pose: _Pose | None) -> RC:
-        if pose is None or pose.received <= self._last.received or not _continuous(self._last, pose):
+        if (pose is None or pose.received <= self._last.received or not _continuous(self._last, pose)
+                or pose.stream < self._last.stream
+                or (pose.stream == self._last.stream and pose.frame <= self._last.frame)):
             self._candidate = None
             self._candidate_count = 0
             return RC()
@@ -143,19 +149,31 @@ class _PoseHold:
         )
 
     def _command(self, pose: _Pose) -> RC:
-        ex, ey, ez = (target - actual for target, actual in zip(self._target.position, pose.position))
+        target = self._target
+        age = self._last_tick - pose.received
         vx, vy, vz, yaw_rate = self._velocity
-        world_x = 0.50 * ex - 0.34 * vx
-        world_z = 0.50 * ez - 0.34 * vz
-        yaw = math.radians(pose.yaw)
+        ex, ey, ez = (p - measured - age * speed
+                      for p, measured, speed in zip(target.position, pose.position, (vx, vy, vz)))
+        # Feed forward the reference velocity and damp the filtered velocity error.
+        dx, dy, dz = target.velocity
+        world_x = dx + 0.50 * ex + 0.34 * (dx - vx)
+        world_z = dz + 0.50 * ez + 0.34 * (dz - vz)
+        heading = pose.yaw + age * yaw_rate
+        yaw = math.radians(heading)
         # Rotate the desired motion back to the calibration yaw before solving LR/FB.
         x = math.cos(yaw) * world_x - math.sin(yaw) * world_z
         z = math.sin(yaw) * world_x + math.cos(yaw) * world_z
         lr = (x * _FB_Z - z * _FB_X) / _DETERMINANT
         fb = (z * _LR_X - x * _LR_Z) / _DETERMINANT
-        vertical = 0.65 * ey - 0.36 * vy
+        # Preserve horizontal direction even if one body channel saturates.
+        scale = max(1.0, abs(lr) / self._rc_limit, abs(fb) / self._rc_limit)
+        vertical = dy + 0.65 * ey + 0.36 * (dy - vy)
         ud = vertical * (170 if vertical >= 0 else 200)
-        yaw_error = _angle_delta(self._target.yaw, pose.yaw)
-        yaw_rc = (0.60 * yaw_error - 0.14 * yaw_rate) / -0.380
+        yaw_error = _angle_delta(target.yaw_deg, heading)
+        rate = target.yaw_rate_deg_s
+        yaw_rc = (rate + 0.60 * yaw_error + 0.14 * (rate - yaw_rate)) / -0.380
+        channels = (lr / scale, fb / scale, ud, yaw_rc)
+        if not all(map(math.isfinite, channels)):
+            raise ValueError("Izračun RC ni končen.")
         return RC(*(round(max(-self._rc_limit, min(self._rc_limit, channel)))
-                    for channel in (lr, fb, ud, yaw_rc)))
+                    for channel in channels))

@@ -200,6 +200,51 @@ class DriverTests(unittest.TestCase):
                 RC(lr=value)
 
 
+def test_feedback_samples_at_dispatch_time_without_intermediate_zeros(clock):
+    backend = FakeTello()
+    driver = _SdkDriver(backend_factory=lambda host: backend, clock=clock.monotonic, sleep=clock.sleep)
+    calls = []
+
+    def sample():
+        calls.append(clock.monotonic())
+        clock.sleep(0.005)
+        if len(calls) <= 3:
+            return RC(fb=len(calls))
+
+    with driver as drone, drone.flight():
+        drone.rc_feedback(sample)
+        assert calls == pytest.approx([0, .05, .1, .15])
+        assert backend.events[3:] == [RC(fb=i).channels for i in (1, 2, 3, 0)]
+
+
+@pytest.mark.parametrize("failure", ["slow", "limit", "interrupt", "expired", "send"])
+def test_feedback_aborts_neutralizes_and_lands(clock, failure):
+    backend = FakeTello()
+    driver = _SdkDriver(backend_factory=lambda host: backend, clock=clock.monotonic, sleep=clock.sleep)
+    statuses = []
+
+    def sample():
+        if failure == "slow":
+            clock.sleep(.025)
+        if failure == "interrupt":
+            raise KeyboardInterrupt
+        return RC(lr=21 if failure == "limit" else 10)
+
+    def send(*channels):
+        if any(channels):
+            raise OSError("dispatch")
+        backend.events.append(channels)
+
+    if failure == "send":
+        backend.send_rc_control = send
+    expected = {"limit": ValueError, "interrupt": KeyboardInterrupt, "send": OSError}.get(failure, TimeoutError)
+    with pytest.raises(expected), driver as drone, drone.flight():
+        drone.rc_feedback(sample, on_dispatch=lambda command, status: statuses.append(status))
+    assert backend.events[-4:] == [RC().channels, RC().channels, "land", "end"]
+    assert backend.events[3:-4] == [RC(lr=10).channels] * (200 if failure == "expired" else 0)
+    assert statuses == (["completed"] * 200 if failure == "expired" else [] if failure == "interrupt" else ["failed"])
+
+
 def test_rc_sequence_replaces_commands_at_20_hz_and_neutralizes():
     backend = FakeTello()
     now = 0.0

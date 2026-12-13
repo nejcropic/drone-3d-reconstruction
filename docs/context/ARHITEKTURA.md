@@ -1,6 +1,6 @@
 # Arhitektura in tehnične omejitve
 
-Posodobljeno: 1. 11. 2026. Za uporabo in ukaze glej [navodila](../UPORABA.md),
+Posodobljeno 13. decembra 2026. Za uporabo in ukaze glej [navodila](../UPORABA.md),
 za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 ## Razdelitev kode
@@ -47,6 +47,50 @@ vmesnih ničelnih ukazov; na koncu gonilnik poskusi poslati RC=0. Privzeti
 pošiljajo v rafalu. Števec pomeni klice transporta,
 ne potrditve sprejema. To ni povratna informacija ali strojni dokaz. `pulse()`
 ostaja ločen API.
+
+## Vodenje z OptiTrackom
+
+`TelloDriver.rc_feedback(sample, on_dispatch=...)` znotraj `flight()` kliče
+`sample()` po istem absolutnem urniku kot `rc_sequence`. Vrnjeni `RC` preveri
+in pošlje, `None` zaključi zanko. Rok 25 ms preveri pred izračunom in pred
+pošiljanjem. Po največ 200 ukazih brez zaključka sproži napako. Ob izhodu
+poskusi RC=0, izjema iz zanke sproži pristanek pri izhodu iz `flight()`.
+`on_dispatch(command, status)` beleži izid klica. Oba povratna klica sta
+sinhrona. Zanke ne uporabljaj za blokirajoči zajem, čakanje na NatNet ali
+ponovno povezovanje. Ustavitev procesa ali blokiran klic ustavita tudi nadzor.
+
+`trajectory.TimedTrajectory.at(t)` interpolira odseke med točkami po dolžini in
+zasuk po najkrajši poti. Trajanje odseka določa počasnejša od omejitev premika
+in zasuka. Skupni trapezni profil lahko zgladi začetek in konec poti, v ogliščih
+ostaja skok smeri hitrosti. Na koncu je referenca mirujoča. To je pot telesa,
+za pot kamere manjka izmerjena transformacija. Oznaka `capture` ne sproži zajema.
+
+`_PoseHold.step(snapshot, now=t, reference=...)` podpira tako mirujočo točko
+kot `MotionReference`. Za vsako os računa
+`v_ref + Kp (p_ref − p_pred) + Kd (v_ref − v_mer)`.
+Hitrost iz razlik svežih poz filtrira s časovno konstanto 0,20 s (Y 0,10 s).
+Položaj in zasuk napove za lokalno starost meritve do 80 ms. Enaki vzorci
+ne posodobijo odvoda. Začetni parametri izhajajo iz Janovega modela.
+Integralnega člena ni zaradi pogoste nasičenosti in neznane kalibracije.
+
+Pri konvenciji nosu +X je smer projekcija prvega stolpca rotacijske matrike
+normaliziranega kvaterniona xyzw na XZ. Zasuk je `atan2(−R31, R11)`.
+Za zasuk θ okoli +Y uporabimo inverzno vodoravno rotacijo
+`(cos θ vx − sin θ vz, sin θ vx + cos θ vz)` in nato rešimo sistem z
+[empiričnima stolpcema LR in FB](../PREGLED_IZHODISCA.md). Skupno skaliranje
+LR/FB pred zaokroževanjem pri nasičenju ohrani smer. Višino in zasuk omejimo
+ločeno. Predpostavki sta vodoravno krmiljenje in ujemanje osi TELLO_RB z
+umeritvijo. Nagiba ne preslikujemo v vertikalni kanal.
+
+NatNet ohrani zadnjo pozo ločeno od vrste za snemanje (4096 okvirjev).
+Prekoračitev vrste javi z `BufferError` ob naslednjem branju. Ponovna povezava
+ali ponastavitev izvora spremeni generacijo seje. Odmik med lokalno in izvorno
+uro primerja z najmanjšim odmikom v tej seji. Porast nad `stale_after_seconds`
+označi kot `source_timestamp_delayed`. To zazna kopičenje zakasnitve, stalne
+zakasnitve in drsenja ur pa ne razloči. Starost v CSV ostane čas od prejema.
+Neveljavna poza sproži nevtralen RC v simulaciji, po treh novih skladnih pozah
+se odvod ponastavi. Po 200 ms je izpad dokončen. Kratek preizkus SDK ob
+izgubi sledenja takoj izstopi iz leta brez poskusa obnove.
 
 ## Zajem in časovne meritve
 

@@ -1,8 +1,11 @@
-"""Offline camera waypoints in the Y-up OptiTrack coordinate system."""
+"""Camera waypoints and time-based references in Y-up OptiTrack coordinates."""
 
-from collections.abc import Iterator
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 import math
+
+Vector = tuple[float, float, float]
 
 
 @dataclass(frozen=True)
@@ -13,6 +16,87 @@ class CaptureWaypoint:
     look_x: float
     look_z: float
     capture: bool
+
+    @property
+    def yaw_deg(self) -> float:
+        if not math.isfinite(math.hypot(self.look_x, self.look_z)) or not (self.look_x or self.look_z):
+            raise ValueError("Smer pogleda mora biti končna in neničelna.")
+        return math.degrees(math.atan2(-self.look_z, self.look_x))
+
+
+def _angle_delta(target: float, current: float) -> float:
+    return (target - current + 180) % 360 - 180
+
+
+@dataclass(frozen=True)
+class MotionReference:
+    position: Vector
+    yaw_deg: float
+    velocity: Vector = (0.0, 0.0, 0.0)
+    yaw_rate_deg_s: float = 0.0
+
+    def __post_init__(self):
+        if (len(self.position) != 3 or len(self.velocity) != 3
+                or not all(map(math.isfinite, (*self.position, *self.velocity, self.yaw_deg, self.yaw_rate_deg_s)))):
+            raise ValueError("Referenca zahteva končne koordinate, zasuk in hitrosti.")
+
+
+class TimedTrajectory:
+    """Linear segments with synchronized translation and shortest-path yaw."""
+
+    def __init__(self, points: Iterable[CaptureWaypoint], *, speed_m_s: float, yaw_rate_deg_s: float,
+                 ramp_seconds: float = 0.0):
+        if not all(math.isfinite(v) and v > 0 for v in (speed_m_s, yaw_rate_deg_s)):
+            raise ValueError("Hitrosti poti morajo biti končne in pozitivne.")
+        if not math.isfinite(ramp_seconds) or ramp_seconds < 0:
+            raise ValueError("Čas pospeševanja mora biti končen in nenegativen.")
+        self._times = []
+        self._segments = []
+        self.duration = 0.0
+        previous = None
+        for point in points:
+            target = MotionReference((point.x_m, point.y_m, point.z_m), point.yaw_deg)
+            if previous is not None:
+                delta = _angle_delta(target.yaw_deg, previous.yaw_deg)
+                seconds = max(math.dist(previous.position, target.position) / speed_m_s,
+                              abs(delta) / yaw_rate_deg_s)
+                if seconds:
+                    vx, vy, vz = ((b - a) / seconds for a, b in zip(previous.position, target.position))
+                    self._times.append(self.duration)
+                    self._segments.append(MotionReference(previous.position, previous.yaw_deg,
+                                                          (vx, vy, vz), delta / seconds))
+                    self.duration += seconds
+            previous = target
+        if previous is None or not self._segments or not math.isfinite(self.duration):
+            raise ValueError("Pot zahteva vsaj dve različni točki in končno trajanje.")
+        self._end = previous
+        self._ramp = min(ramp_seconds, self.duration)
+        self.duration += self._ramp
+
+    def at(self, elapsed: float) -> MotionReference:
+        if not math.isfinite(elapsed) or elapsed < 0:
+            raise ValueError("Čas poti mora biti končen in nenegativen.")
+        if elapsed >= self.duration:
+            return self._end
+        # Integrate a trapezoidal speed profile over the entire polyline.
+        scale = 1.0
+        remaining = self.duration - elapsed
+        if elapsed < self._ramp:
+            scale = elapsed / self._ramp
+            elapsed *= scale / 2
+        elif remaining < self._ramp:
+            scale = remaining / self._ramp
+            elapsed = self.duration - self._ramp - remaining * scale / 2
+        else:
+            elapsed -= self._ramp / 2
+        index = bisect_right(self._times, elapsed) - 1
+        segment = self._segments[index]
+        dt = elapsed - self._times[index]
+        x, y, z = (p + v * dt for p, v in zip(segment.position, segment.velocity))
+        vx, vy, vz = segment.velocity
+        return MotionReference((x, y, z),
+                               segment.yaw_deg + segment.yaw_rate_deg_s * dt,
+                               (vx * scale, vy * scale, vz * scale), segment.yaw_rate_deg_s * scale)
 
 
 def plan_capture_trajectory(

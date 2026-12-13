@@ -1,5 +1,7 @@
 """Public passive OptiTrack pose receiver; no Tello or flight functionality."""
 
+from functools import partial
+from itertools import count
 import logging
 
 from ..models import OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot
@@ -20,7 +22,7 @@ class OptiTrackDriver:
     def __init__(self, server_address="127.0.0.1", client_address="127.0.0.1",
                  command_port=1510, data_port=1511, multicast_address="239.255.42.99",
                  use_multicast=False, rigid_body_id=1, connect_timeout_seconds=5.0,
-                 stale_after_seconds=0.1, *, _adapter_factory=_NatNetAdapter):
+                 stale_after_seconds=0.1, *, _adapter_factory=None):
         self._settings = {
             "server_address": server_address,
             "client_address": client_address,
@@ -33,19 +35,16 @@ class OptiTrackDriver:
             "stale_after_seconds": stale_after_seconds,
         }
         validate_optitrack_settings(self._settings)
-        self._adapter_factory = _adapter_factory
+        # Share the stream counter across reconnects and source resets.
+        self._adapter_factory = _adapter_factory or partial(_NatNetAdapter, sessions=count())
         self._adapter = None
 
     def connect(self):
         if self._adapter is not None:
             raise RuntimeError("OptiTrackDriver je že povezan.")
         adapter = self._adapter_factory(self._settings)
+        adapter.connect()
         self._adapter = adapter
-        try:
-            adapter.connect()
-        except BaseException:
-            self._adapter = None
-            raise
         logger.info("OptiTrack/NatNet sprejem je pripravljen za rigid body ID %d.",
                     self._settings["rigid_body_id"])
         return self
@@ -91,16 +90,21 @@ class OptiTrackDriver:
         return snapshot
 
     def wait_for_new_measurement(self, timeout=None) -> OptiTrackSnapshot:
-        if self._adapter is None:
+        adapter = self._adapter
+        if adapter is None:
             raise RuntimeError("Najprej poveži OptiTrackDriver.")
         timeout = self._settings["connect_timeout_seconds"] if timeout is None else timeout
-        return self._adapter.wait_for_new_measurement(timeout)
+        snapshot = adapter.wait_for_new_measurement(timeout)
+        if adapter is not self._adapter:
+            raise RuntimeError("OptiTrack povezava se je med čakanjem zaprla.")
+        return snapshot
 
     @property
     def session_metadata(self) -> dict:
-        if self._adapter is None:
+        adapter = self._adapter
+        if adapter is None:
             return {"settings": dict(self._settings)}
-        return self._adapter.metadata()
+        return adapter.metadata()
 
 
 __all__ = ["OptiTrackDriver", "OptiTrackMeasurement", "OptiTrackSampleState",

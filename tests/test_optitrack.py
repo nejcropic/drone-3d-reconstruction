@@ -472,3 +472,58 @@ def test_csv_keeps_complete_rows_when_recording_is_interrupted(tmp_path):
     assert rows[1]["invalid_reason"] == "tracking_flag_false"
     assert rows[0]["qw"] == "1.0"
     adapter.close()
+
+
+def test_queue_overflow_is_bounded_and_reported_without_blocking_latest():
+    adapter = _NatNetAdapter(settings(), client_factory=FakeNatNetClient)
+    adapter._running = True
+    for frame in range(4100):
+        adapter._on_frame({"frame_number": frame})
+    assert adapter.latest_snapshot().measurement.frame_number == 4099
+    assert len(adapter._measurements) == 4096
+    with pytest.raises(BufferError):
+        adapter.wait_for_new_measurement(1)
+    assert adapter.wait_for_new_measurement(1).measurement.frame_number == 4
+
+
+def test_excess_source_delay_and_invalid_orientation_block_tracking(monkeypatch, clock):
+    from drone_capture.hardware import _natnet
+
+    monkeypatch.setattr(_natnet, "time", clock)
+    adapter = _NatNetAdapter(settings(), client_factory=FakeNatNetClient)
+    for frame, timestamp, qw, reason in [
+        (0, 100, 1, None), (1, 100.01, 1, "source_timestamp_delayed"),
+        (2, 100.2, 0, "quaternion_norm_invalid"), (3, 0, 1, None),
+    ]:
+        adapter._on_rigid_body(1, (0, 0, 0), (0, 0, 0, qw), True)
+        adapter._on_frame({"frame_number": frame, "timestamp": timestamp})
+        m = adapter.latest_measurement()
+        assert m.invalid_reason == reason
+        assert m.tracking_valid == (reason is None)
+        clock.sleep(0.1)
+
+
+def test_wait_discards_replaced_adapter():
+    class Adapter:
+        def __init__(self, _settings): pass
+        def connect(self): pass
+        def close(self): pass
+
+        def wait_for_new_measurement(self, timeout):
+            driver.reconnect()
+            return object()
+
+    driver = OptiTrackDriver(_adapter_factory=Adapter).connect()
+    with pytest.raises(RuntimeError, match="zaprla"):
+        driver.wait_for_new_measurement()
+
+
+def test_reconnection_cannot_reuse_previous_session(monkeypatch):
+    monkeypatch.setattr(_NatNetAdapter, "connect", lambda self: None)
+    monkeypatch.setattr(_NatNetAdapter, "close", lambda self: None)
+    with OptiTrackDriver() as driver:
+        driver._adapter._on_frame({"frame_number": 10})
+        driver._adapter._on_frame({"frame_number": 1})
+        driver.reconnect()
+        driver._adapter._on_frame({"frame_number": 20})
+        assert driver.latest_measurement.session_generation == 2

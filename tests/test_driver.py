@@ -160,10 +160,14 @@ def test_rc_sequence_requires_public_flight_context(monkeypatch):
     with TelloDriver() as drone:
         with pytest.raises(RuntimeError, match="flight"):
             drone.rc_sequence(commands)
+        with pytest.raises(RuntimeError, match="flight"):
+            drone.rc_feedback(lambda: None)
         sdk.__enter__.assert_not_called()
         with drone.flight():
             drone.rc_sequence(commands)
+            drone.rc_feedback(RC)
     sdk.rc_sequence.assert_called_once_with(commands)
+    sdk.rc_feedback.assert_called_once_with(RC, on_dispatch=None)
 
 
 def test_cleanup_preserves_wifi_marker_on_primary_error(monkeypatch):

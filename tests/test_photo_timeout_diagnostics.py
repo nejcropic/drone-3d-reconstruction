@@ -139,6 +139,32 @@ def test_passive_hooks_correlate_response_and_preserve_original_packet(monkeypat
 
 
 
+def test_interleaved_send_cannot_report_success_for_failed_photo(monkeypatch):
+    import tellopy
+    from tellopy._internal.protocol import Packet
+
+    class FakeTello:
+        LOG_WARN = 1
+
+        def __init__(self, port): pass
+        def set_loglevel(self, level): pass
+
+        def send_packet(self, packet):
+            if packet is photo:
+                self.send_packet(other)
+                return False
+            return True
+
+    monkeypatch.setattr(tellopy, "Tello", FakeTello)
+    backend = create_photo_backend()
+    photo, other = Packet(0x0030), Packet(0x0050)
+    photo.fixup(1)
+    other.fixup(2)
+    backend.begin_photo_metrics("req", 0, {})
+    assert backend.send_packet(photo) is False
+    assert backend.get_photo_metrics()["outgoing_photo_command"]["send_result"] is False
+
+
 def test_timeout_without_file_data_is_structured_and_timeout_compatible():
     backend = DiagnosticBackend()
     driver = _PhotoDriver(photo_quality="low", backend_factory=lambda: backend)

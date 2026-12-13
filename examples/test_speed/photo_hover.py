@@ -4,7 +4,6 @@ from datetime import datetime
 import json
 import logging
 from pathlib import Path
-import time
 
 from drone_capture.capture.reliability import (
     prepare_photo_hover_output,
@@ -15,6 +14,7 @@ from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
 from drone_capture.logging_config import configure_logging
+from drone_capture.ui.landing import handle_retained_landing
 
 logger = logging.getLogger(__name__)
 
@@ -32,33 +32,6 @@ POST_TRANSFER_DELAY_SECONDS = 0.5
 def save_json(path, value):
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False, default=repr) + "\n",
                     encoding="utf-8")
-
-
-def handle_retained_landing(drone, output):
-    while drone.native_landing_pending:
-        try:
-            save_json(output / "flight.json", drone.native_landing_report())
-        except Exception as exc:
-            logger.error("Diagnostike pristanka ni mogoče zapisati; povezavo ohranjam: %s", exc)
-        try:
-            command = input("Povezava ostaja odprta. LAND = ponovi pristanek; "
-                            "PRISTAL = fizično na tleh in motorji mirujejo: ").strip()
-            if command == "LAND":
-                logger.warning("LAND poslan: %s; to ni potrditev pristanka.",
-                               drone.retry_native_land())
-            elif command == "PRISTAL":
-                drone.confirm_native_landed()
-            else:
-                logger.error("Brez fizične potrditve povezave ne zapiram.")
-        except (KeyboardInterrupt, EOFError):
-            logger.error("Prekinitev ne dovoli cleanup. Fizično preveri dron; poskusim LAND.")
-            try:
-                drone.retry_native_land()
-            except Exception as exc:
-                logger.error("Pošiljanje LAND ni uspelo: %s", exc)
-            time.sleep(1)
-        except Exception as exc:
-            logger.error("Napaka pristajanja: %s; povezavo ohranjam.", exc)
 
 
 def main():
@@ -136,10 +109,6 @@ def main():
             finally:
                 if drone.native_landing_pending:
                     handle_retained_landing(drone, output)
-                try:
-                    save_json(output / "flight.json", drone.native_landing_report())
-                except RuntimeError:
-                    pass
     if failure is not None:
         raise SystemExit(1)
     logger.warning("Operater je fizično potrdil pristanek; preglej flight.json in rezultate.")

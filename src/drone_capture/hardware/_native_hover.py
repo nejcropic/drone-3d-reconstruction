@@ -3,6 +3,7 @@
 This adapter only sends takeoff and land. It has no movement or emergency path.
 """
 
+from collections import deque
 from contextlib import contextmanager
 import logging
 from threading import Event, Lock, Thread
@@ -86,7 +87,7 @@ class _NativeHover:
         self._thread = None
         self._subscribed = False
         self._laboratory_landing_retries = False
-        self._telemetry_history = []
+        self._telemetry_history = deque(maxlen=2000)
         self._telemetry_callback = self._telemetry
 
     @property
@@ -134,7 +135,6 @@ class _NativeHover:
             self._last = time.monotonic()
             self._generation += 1
             self._telemetry_history.append({"monotonic": self._last, "fields": dict(values)})
-            self._telemetry_history = self._telemetry_history[-2000:]
             if self._land_armed:
                 self._post_land_telemetry_samples += 1
         self._updated.set()
@@ -461,7 +461,7 @@ class _NativeHover:
             settle_deadline = time.monotonic() + self.SETTLE_SECONDS
             while time.monotonic() < settle_deadline:
                 self.check()
-                time.sleep(min(self.POLL_SECONDS, settle_deadline - time.monotonic()))
+                time.sleep(max(0, min(self.POLL_SECONDS, settle_deadline - time.monotonic())))
             yield self
             self.check()
         except BaseException as exc:

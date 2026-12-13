@@ -6,7 +6,7 @@ from rich.console import Console
 from rich.panel import Panel
 
 from ..models import CaptureMetadata, CaptureSession
-from ..storage.sessions import discover_capture_folders, find_capture_metadata, load_capture_session
+from ..storage.sessions import discover_capture_folders, find_capture_metadata
 
 console = Console()
 

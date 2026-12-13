@@ -1,6 +1,6 @@
 # Potrjene meritve zajema
 
-Posodobljeno: 1. 11. 2026. To je izbor odločilnih rezultatov, ne dnevnik vsakega testa.
+Posodobljeno 13. decembra 2026. Tu so zbrani odločilni rezultati.
 Izvorni CSV/JSON/slike ostajajo v data/. Uporaba skript je v [navodilih](../UPORABA.md).
 
 ## Fotografija proti video sličici
@@ -118,4 +118,70 @@ Kvaternion je qx,qy,qz,qw. NatNet timestamp ni čas ekspozicije slike.
 
 Naslednji korak: potrditi vodoravni smeri z ločenima ročnima premikoma,
 nato preveriti neprekinjenost in veljavnost poz ter odmik TELLO_RB
-od kamere. Samodejno vodenje in povezava z zajemom še nista preverjena.
+od kamere. Povezava vodenja z zajemom še ni preverjena.
+
+## Sledenje 10. decembra 2026
+
+### Obstoječe meritve in predvajanje
+
+Pod `data/lab` so trije poskusi premika za +100 mm po X. Za napako do
+zapisane reference uporabimo evklidsko razdaljo XYZ v fazi `outbound`.
+Izločimo kopije z `rc_dispatch` in vrstice za prehod med fazama.
+Zadnji stolpec prikazuje nasičenje vsaj enega kanala pri predvajanju
+z novim regulatorjem na istih pozah brez ponovnega vzleta in umirjanja.
+
+| Datoteka | Poze | RMSE [mm] | Najmanjša napaka [mm] | Novi RC na meji ±10 |
+|---|---:|---:|---:|---:|
+| flight.csv | 80 | 140,14 | 100,00 | 80/80 |
+| flight_2.csv | 80 | 68,20 | 39,86 | 60/80 |
+| flight_new/flight.csv | 10 | 105,46 | 74,63 | 9/9 |
+
+Prva dva zapisa po 4 s kažeta odmika XYZ približno (112, −58, 143) in
+(97, −50, −7) mm. Ob vrnitvi odmik preseže 200 mm. Tretji preseže mejo že
+po 0,453 s pri (143, −107, −107) mm, zato zadnja poza ne dobi ukaza.
+Zasuk se glede na začetek v posameznem zapisu spremeni za manj kot 0,6°.
+Lokalna starost poz je največ 16 ms. To ne izključuje zamika pred sprejemom.
+Ročni zapis `measurements.csv` vsebuje 256 neveljavnih od 3602 okvirjev
+(niza 250 in 6). Ob predvajanju pri 20 Hz prvi dolg izpad sproži prekinitev
+0,20 s po zaznavi. Kratek SDK let izstopi že ob prvi zaznani izgubi.
+
+Verjetni dejavniki so začetni drift, zamik odziva, nasičenje, nepreverjena
+orientacija TELLO_RB in odziv konkretnega drona. Stara zanka je po vsakem
+vzorcu zahtevala ničelni RC. DJITelloPy 2.5.0 lahko preskoči klic v 1 ms po
+prejšnjem, zato je bila mogoča izguba naslednjega popravka. Prva dva dnevnika
+nimata RC, zadnji hrani le klice izvajalnika. Prejema, dejanskega vzroka in
+učinka novih ukazov iz teh datotek ne moremo določiti.
+
+### Simulacija 13. decembra 2026
+
+[Ponovitev](../UPORABA.md#primerjava-vodenja-brez-strojne-opreme) primerja
+isti PD z ničelno referenčno hitrostjo in s predkrmiljenjem (PK) na isti
+časovni poti. To je primerjava algoritmov v modelu, brez merjenja novega leta.
+Pri 20 Hz uporabimo RC ±20, 24 mm/s, do 5°/s, 1 s za pospešek in zaviranje,
+50 ms stare poze, 100 ms zakasnitve ukaza, dinamiko prvega reda s konstanto
+0,25 s, drugačne odzive kanalov, 6° zamika osi, šum 1,5 mm in 0,18°,
+sunek +18 mm/s po Z za 0,5 s in izpad enega vzorca. To so predpostavke.
+
+Vsaka celica kaže rezultat brez PK → s PK. RMSE je povprečje petih ponovitev
+(semena 0–4) skozi pot in še 4 s držanja. Vrhovi so največje vrednosti čez
+vse ponovitve. Prenihaj meri pozitivni premik čez končno ravnino v smeri
+zadnjega odseka po koncu poti. Zadnji stolpec je največja napaka v zadnji sekundi.
+
+| Pot in čas reference | RMSE [mm] | RMSE zasuka [°] | Vrh [mm] | Prenihaj [mm] | Konec [mm] |
+|---|---:|---:|---:|---:|---:|
+| Daljica 100 mm, 5,17 s | 32,87 → 4,32 | 0,03 → 0,03 | 53,55 → 8,04 | 0 → 0,22 | 15,09 → 0,91 |
+| Dva kroga iz YAML, 540,28 s | 59,83 → 8,42 | 2,75 → 0,20 | 61,68 → 12,97 | 0 → 8,09 | 14,09 → 2,96 |
+| Krog iz trajectory.csv, 262,68 s | 59,89 → 8,51 | 2,78 → 0,20 | 61,83 → 10,03 | 0 → 7,95 | 14,50 → 3,20 |
+
+Oba regulatorja sta na vsaki poti 5/5 ponovitev zaključila znotraj 20 mm
+in 3° vso zadnjo sekundo. Predkrmiljenje zmanjša zaostanek in poveča
+prenihaj glede na PD. Brez postopnega zaviranja je bil največji prenihaj
+s PK na laboratorijski krožnici 9,42 mm. Majhna končna napaka v modelu
+še ne dokazuje stabilnosti pri drugačnih odzivih ali na strojni opremi.
+
+Ločeni test dejanske zanke `fly_step` s simuliranim SDK in idealnim
+Janovim modelom pri začetnem zasuku 0° ter RC ±10 doseže le med 5 in 7 cm
+pred obveznim obratom in se vrne v toleranco. Pri 3,5 s po umirjanju bi
+že za vstop v toleranco potrebovali povprečno 22,9 mm/s. Janova matrika
+pri čistem +X in FB=10 napove približno 18 mm/s. Časov in varnostnih mej
+ne zvišuj na podlagi simulacije. [Laboratorijsko preverjanje](VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom)
