@@ -17,13 +17,14 @@ def test_import_does_not_configure_root_logger_or_add_handlers():
     assert root.level == before_level
 
 
-@pytest.mark.parametrize(("yaml_level", "override", "show_details"), [
-    (None, None, False),
-    ("DEBUG", None, True),
-    ("INFO", "DEBUG", True),
+@pytest.mark.parametrize(("yaml_level", "override", "show_details", "color"), [
+    (None, None, False, False),
+    (None, None, False, True),
+    ("DEBUG", None, True, False),
+    ("INFO", "DEBUG", True, False),
 ])
 def test_example_logs_details_to_file_and_filters_terminal(
-    monkeypatch, tmp_path, yaml_level, override, show_details,
+    monkeypatch, tmp_path, yaml_level, override, show_details, color,
 ):
     config = f"logging: {{console_level: {yaml_level}}}\n" if yaml_level else "{}\n"
     (tmp_path / "config.yaml").write_text(config, encoding="utf-8")
@@ -31,6 +32,13 @@ def test_example_logs_details_to_file_and_filters_terminal(
     if override:
         monkeypatch.setenv("DRONE_CAPTURE_LOG_LEVEL", override)
     monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("TTY_COMPATIBLE", raising=False)
+    monkeypatch.setenv("TERM", "xterm")
+    if color:
+        monkeypatch.setenv("FORCE_COLOR", "1")
+    else:
+        monkeypatch.delenv("FORCE_COLOR", raising=False)
     result = subprocess.run(
         [sys.executable, "-c", """
 import logging
@@ -40,8 +48,9 @@ from drone_capture.logging_config import configure_logging
 from drone_capture.hardware._photo_backend import create_photo_backend
 from drone_capture.hardware._sdk import create_backend
 
-configure_logging()
-configure_logging()
+with patch("rich.console.detect_legacy_windows", return_value=False):
+    configure_logging()
+    configure_logging()
 
 from djitellopy import Tello
 from tellopy._internal import tello as native
@@ -63,6 +72,8 @@ logging.getLogger("drone_capture.example").error("measurement error")
     [path] = (tmp_path / "data" / "logs").glob("*.log")
     recorded = path.read_text(encoding="utf-8")
     terminal = result.stdout + result.stderr
+    assert ("\x1b[" in terminal) == color
+    assert "\x1b[" not in recorded
     for message in ("meritev končana", "measurement error", "native warning"):
         assert terminal.count(message) == recorded.count(message) == 1
     for message in ("SDK command", "SDK response detail", "native command", "native packet detail"):

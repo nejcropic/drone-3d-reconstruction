@@ -254,3 +254,6 @@ iz `drone_capture.storage` ter `analyze_capture_session` iz
 `configure_logging(logging.DEBUG)` v lastni zagonski skripti vklopi podroben
 terminalski izpis. Primeri, ki kličejo `configure_logging()`, pišejo podrobni
 dnevnik pod `data/logs/` v delovni mapi.
+V terminalu z barvami Rich prikaže `INFO` zeleno, `WARNING` rumeno,
+`ERROR` rdeče in `DEBUG` modrozeleno. Datotečni dnevnik ostane v
+navadnem besedilu. Z okoljsko spremenljivko `NO_COLOR=1` izklopiš barve.

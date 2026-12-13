@@ -4,7 +4,10 @@ from datetime import datetime
 import logging
 import os
 from pathlib import Path
-import sys
+
+from rich.console import Console
+from rich.logging import RichHandler
+from rich.theme import Theme
 
 from .config import _read_config
 
@@ -12,9 +15,16 @@ from .config import _read_config
 CONSOLE_LEVEL_ENV = "DRONE_CAPTURE_LOG_LEVEL"
 _FILE_HANDLER_NAME = "drone_capture.file"
 _DRONE_LOGGERS = {"djitellopy", "tellopy"}
+_CONSOLE_THEME = Theme({
+    "logging.level.debug": "cyan",
+    "logging.level.info": "green",
+    "logging.level.warning": "bold yellow",
+    "logging.level.error": "bold red",
+    "logging.level.critical": "bold white on red",
+})
 
 
-class _ConsoleHandler(logging.StreamHandler):
+class _ConsoleHandler(RichHandler):
     def filter(self, record):
         if (self.level > logging.DEBUG and record.levelno < logging.WARNING
                 and record.name.partition(".")[0] in _DRONE_LOGGERS):
@@ -48,9 +58,13 @@ def configure_logging(level=None):
     root = logging.getLogger()
     console = next((handler for handler in root.handlers if isinstance(handler, _ConsoleHandler)), None)
     if console is None:
-        console = _ConsoleHandler(sys.stderr)
-        console.setFormatter(logging.Formatter(
-            "%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S"))
+        console = _ConsoleHandler(
+            console=Console(stderr=True, theme=_CONSOLE_THEME),
+            show_path=False,
+            log_time_format="%H:%M:%S",
+            omit_repeated_times=False,
+        )
+        console.setFormatter(logging.Formatter("%(name)s: %(message)s"))
     console.setLevel(level)
     if not _has_file_logging():
         directory = Path("data") / "logs"

@@ -62,7 +62,8 @@ def run_comparison(photo_root: Path, output_root: Path):
     )
     alignment = artifacts.report.get("alignment")
     if alignment:
-        console.print(f"Poravnava: {alignment['inliers']}/{alignment['matches']} skladnih značilnic.")
+        console.print(f"Poravnava: {alignment['inliers']}/{alignment['matches']} skladnih značilnic.",
+                      style="green")
     else:
         console.print(f"Poravnava ni uspela; pregledne slike bodo ohranjene: "
                       f"{artifacts.report.get('alignment_error')}", style="yellow")
