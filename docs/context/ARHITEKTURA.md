@@ -208,3 +208,24 @@ približna preslikava, ne meritev zakasnitve ali drifta. Pri 900 umetnih
 časih slik pri 30 Hz in umetnem zamiku 0,10 s je povezala 837 poz,
 63 zavrnila. Največji interval povezanih vzorcev je bil 8,333 ms.
 Rezultat ne potrjuje sinhronizacije fizičnih slik.
+
+
+## Pasivno snemanje za identifikacijo
+
+`storage/calibration.py:record_calibration` ločeno pripravi
+`measurements.csv`, `commands.csv` in `recording.json`. Pose prejema iz
+obstoječega NatNet medpomnilnika v eni niti in jih sproti zapisuje.
+RC časovni callback SDK hrani največ 200 zapisov privzeto in jih zapiše
+ob zaključku, tudi ob obravnavani napaki. Ne dodaja ukazov, ne odpira
+transporta in ne spreminja omejitev. `on_dispatch_timed` je opcijski;
+obstoječi dvoparametrski callback ostaja. Zabeleži se le klic
+`send_rc_control` po uspešni validaciji ukaza, ne zavrnjeni ukazi
+in ne zaključni samodejni ukazi. Povratek iz SDK ni dokaz UDP pošiljke
+ali prejema. Recorder ni neodvisni watchdog; fizični runner mora
+ohraniti lastna varovala. Ob prisilni ustavitvi se RC medpomnilnik lahko
+izgubi. Namenska fizična kalibracija ostaja odprta.
+
+Sintetični test poveže dejanski SDK adapter z lažnim backendom, lažni
+NatNet, oba CSV izvoza in offline identifikator. Lokalno je uspelo
+11 novih testov in 10 predhodnih testov identifikacije na kopijah
+relevantnih modulov. Celotna testna zbirka ni bila ponovno izvedena.

@@ -165,8 +165,8 @@ uv run --locked python -m scripts.identify_dynamics inspect-legacy data/lab/flig
 uv run --locked python -m scripts.identify_dynamics fit measurements.csv commands.csv fit.json --source-clock
 ```
 
-Drugi ukaz zahteva namenske meritve, ki jih obstoječi preizkus še ne
-zapisuje v tej obliki. `measurements.csv` je izvorni OptiTrack CSV,
+Drugi ukaz zahteva namenske meritve. Pasivna podpora za snemanje je
+pripravljena, obstoječi fizični preizkus pa še ne zapisuje teh dveh datotek. `measurements.csv` je izvorni OptiTrack CSV,
 `commands.csv` ima stolpce
 `dispatch_monotonic_seconds,rc_lr,rc_fb,rc_ud,rc_yaw,rc_dispatch`.
 Zapis naj vsebuje ločeno lokalno časovno oznako vsakega SDK klica,
@@ -181,7 +181,21 @@ Analizator ne izvaja leta in ne spreminja kalibracije. Zahteva najmanj
 ne navodilo za trajanje fizičnega leta. Zavrnitev zaradi nepopolnega
 zapisa, izgube sledenja ali sklopljenih ukazov je namerna.
 Pred zbiranjem podatkov veljajo [varnostni pogoji](context/VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom).
-Namenski fizični snemalnik ukazov še ni integriran.
+Pasivni snemalnik `storage.calibration.record_calibration` je na voljo
+za prihodnji varovani preizkus. Pripravi novo mapo in odpre datoteke pred
+zajemom. OptiTrack vrsto prazni samo ena namenska nit; drugi snemalnik
+iste vrste med tem ne sme teči. `on_dispatch_timed` v `TelloDriver.rc_feedback`
+lahko prejme `recorder.on_dispatch`, ki zabeleži začetek in konec SDK klica
+brez zapisovanja na disk v krmilni zanki. Pred naslednjim ukazom lahko
+izvajalnik preveri `recorder.check()`. Kontekst snemanja naj ostane odprt
+prek zaključevanja leta, pred zaprtjem OptiTracka pa se nit združi.
+Callback zajema samo klice feedback, ne samodejnih RC=0 v cleanupu in ne LAND.
+Izpis `recording.json` vsebuje število napak, izpadov in zapisov; stanje
+`recorded` pomeni zaključen programski zapis, ne potrjene kalibracije.
+RC vrstice se zapišejo ob normalnem ali obravnavanem izhodu, ob prisilni
+ustavitvi procesa pa se lahko izgubijo. `started`, `failed` in
+`review_required` zahtevajo pregled pred identifikacijo.
+Ni novega fizičnega programa za impulze; trenutne omejitve leta veljajo.
 
 Izhodni JSON vsebuje efektivni zamik, časovno konstanto, vektor
 ojačenj, drift, RMSE in opozorila. Oznaka `candidate_only` ni potrditev

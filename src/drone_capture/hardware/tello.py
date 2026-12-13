@@ -202,14 +202,16 @@ class TelloDriver:
         self._require_sdk_flight()
         self._sdk.rc_sequence(commands)
 
-    def rc_feedback(self, sample, *, on_dispatch=None) -> None:
+    def rc_feedback(self, sample, *, on_dispatch=None, on_dispatch_timed=None) -> None:
         """Sample fresh RC at 20 Hz inside flight(), until None or 200 ticks.
 
         Both sample() and optional on_dispatch(command, status) run synchronously.
+        Optional on_dispatch_timed(command, status, started, completed) records
+        actual SDK feedback calls using the host monotonic clock, not cleanup calls.
         A completed send is not a drone acknowledgement. Always attempt RC=0 on exit.
         """
         self._require_sdk_flight()
-        self._sdk.rc_feedback(sample, on_dispatch=on_dispatch)
+        self._sdk.rc_feedback(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed)
 
     def _require_sdk_flight(self) -> None:
         if self._active_operation != "flight":

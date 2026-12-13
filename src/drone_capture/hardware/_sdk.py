@@ -219,11 +219,11 @@ class _SdkDriver:
             self.check_rc(command)
         self._dispatch_rc(iter(samples).__next__, len(samples))
 
-    def rc_feedback(self, sample: Callable[[], RC | None], *, on_dispatch=None) -> None:
+    def rc_feedback(self, sample: Callable[[], RC | None], *, on_dispatch=None, on_dispatch_timed=None) -> None:
         """Stop on None. A controller that never finishes must fail closed."""
-        self._dispatch_rc(sample, on_dispatch=on_dispatch)
+        self._dispatch_rc(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed)
 
-    def _dispatch_rc(self, sample, sequence_length=None, on_dispatch=None) -> None:
+    def _dispatch_rc(self, sample, sequence_length=None, on_dispatch=None, on_dispatch_timed=None) -> None:
         count = sequence_length or _RC_SEQUENCE_MAX_SAMPLES
         with self._rc_session() as backend:
             start = self._clock()
@@ -238,6 +238,7 @@ class _SdkDriver:
                 command = sample()
                 if command is None:
                     return
+                started_at = None
                 try:
                     if not isinstance(command, RC):
                         raise ValueError("Vzorec mora biti RC.")
@@ -246,11 +247,18 @@ class _SdkDriver:
                         raise RuntimeError("Let ni več aktiven.")
                     if self._clock() >= deadline:
                         raise TimeoutError(f"Zamujen termin RC po {index}/{count} vzorcih.")
+                    if on_dispatch_timed is not None:
+                        started_at = self._clock()
                     backend.send_rc_control(*command.channels)
                 except BaseException as error:
+                    if started_at is not None:
+                        ended_at = self._clock()
+                        _run_cleanup(lambda: on_dispatch_timed(command, "failed", started_at, ended_at), error)
                     if on_dispatch is not None:
                         _run_cleanup(lambda cmd=command: on_dispatch(cmd, "failed"), error)
                     raise
+                if started_at is not None:
+                    on_dispatch_timed(command, "completed", started_at, self._clock())
                 if on_dispatch is not None:
                     on_dispatch(command, "completed")
             remaining = start + count * _RC_PERIOD - self._clock()

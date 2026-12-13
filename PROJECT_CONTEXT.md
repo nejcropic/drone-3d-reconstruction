@@ -48,7 +48,9 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
   optimizacija zahteva identifikacijo dinamike; fizični let ostaja odprt.
 - Offline `scripts.identify_dynamics` oceni odziv na izoliran RC impulz
   iz ločenih časovno usklajenih dnevnikov. Sintetični preizkus je uspešen;
-  decembrski zapisi ne zadoščajo. Namenski zajem in fizična kalibracija ostajata odprta.
+  decembrski zapisi ne zadoščajo. Pasivni snemalnik in časovni callback SDK
+  sta pripravljena ter povezana z identifikacijo v sintetičnem testu. Namenski
+  varovani fizični preizkus, kalibracija in strojna validacija ostajajo odprti.
 - Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
   30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
   Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.
