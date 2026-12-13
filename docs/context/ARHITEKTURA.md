@@ -183,3 +183,28 @@ Po izgubi sledenja so zajemi blokirani do treh zaporednih svežih poz.
 Datoteke so pod `data/simulated_orbits/` in ločene od fizičnih sej.
 To je offline integracija, ne fizični izvajalnik leta ali kalibracija
 časovnega odmika kamere.
+
+
+## Video in časovno povezovanje poz
+
+`capture/video_sync.py:VideoFrameSampler` v ločeni niti opazuje že odprt
+RGB reader, hrani eno kopirano sličico ter lokalni monotoni čas opazovanja.
+Pred zaprtjem readerja ustavi in združi worker. Identiteta objekta je
+indikator nove dekodirane sličice, ne dokaz sveže ekspozicije. Branje
+`latest()` ne čaka na dekodiranje ali disk, kodiranje in zapis pa še nista
+integrirana v fizično regulacijsko zanko.
+
+`PoseTimeline` poišče sosednja vzorca, linearno interpolira položaj in
+uporabi SLERP kvaterniona xyzw. Čas je čas opazovanja slike minus izrecno
+podana relativna zakasnitev. Ne ekstrapolira ali interpolira prek
+neveljavnih poz, sprememb telesa/seje ali predolgega intervala.
+`camera_pose` sestavi T_world_body @ T_body_camera z izrecno podanimi
+ekstrinzičnimi parametri; rezultat je camera-to-world v metrih.
+
+V četrtkovem measurements.csv je 1680/3601 zaporednih lokalnih intervalov
+enakih nič, medtem ko so izvorni intervali 8,333 ms. Offline skripta
+lahko uporabi izvorni čas z mediano časovne razlike, vendar je to
+približna preslikava, ne meritev zakasnitve ali drifta. Pri 900 umetnih
+časih slik pri 30 Hz in umetnem zamiku 0,10 s je povezala 837 poz,
+63 zavrnila. Največji interval povezanih vzorcev je bil 8,333 ms.
+Rezultat ne potrjuje sinhronizacije fizičnih slik.

@@ -117,6 +117,35 @@ COLMAP ali Gaussian splatting. Izvoza ne mešaj z dejanskimi obleti.
 Program ne vzpostavlja povezav, ne leti in ne spreminja varnostnih
 omejitev. Fizična integracija ostaja odprta.
 
+### Offline sinhronizacija video sličic
+
+`scripts.synchronize_video` prebere izvorni OptiTrack CSV in ločen CSV
+z naslovoma `filename,observed_monotonic_seconds`. Čas opazovanja slike
+mora biti iz iste lokalne monotone ure kot OptiTrack sprejem. Video
+sličice iz že odprtega SDK readerja lahko pozneje beleži
+`capture.video_sync.VideoFrameSampler`; ta ne odpira drona in ne zapisuje
+slik. Nove slike kopira v svoji niti, `latest()` pa zavrne podvojene
+(glede na podano zaporedno številko) in zastarele sličice.
+
+Primer zgolj za offline preizkus z domnevno zakasnitvijo 0,10 s:
+
+```powershell
+uv run --locked python -m scripts.synchronize_video measurements.csv frames.csv matched.csv --relative-delay-seconds 0.10 --source-clock
+```
+
+Zakasnitev mora biti izmerjena, ne privzeta. Pri `--source-clock` je čas
+NatNet preslikan z mediano razlike med prejemom in izvornim časom, le za
+eno telo/sejo. To ni strojna sinhronizacija ur in ne ocenjuje drifta ur.
+Brez te možnosti se zahteva strogo naraščajoč čas prejema.
+Med neveljavnima pozama, prek menjave seje/telesa ali pred/za zapisom ni
+interpolacije. Privzeti največji interval med sosednjima pozama je 50 ms.
+
+Brez obeh eksplicitnih parametrov `--translation-body-m X Y Z` in
+`--quaternion-body-from-camera-xyzw X Y Z W` je rezultat poza rigid bodyja,
+ne kamere. Z obema je rezultat camera-to-world. `pose_matched=True`
+pomeni uspešno interpolacijo, ne potrjenega časa ekspozicije.
+Fizično sočasno SDK snemanje in let ostajata onemogočena.
+
 ### Kratek preizkus na dronu
 
 Pred ponovitvijo preveri [kalibracijo in pristajanje](context/VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom).
