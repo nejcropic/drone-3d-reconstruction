@@ -34,6 +34,9 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
   dron ni dosegel cilja +10 cm znotraj 2 cm. Popravljen SDK preizkus uporablja
   neprekinjeno povratno zanko. Časovno sledenje poti s predkrmiljenjem je
   preverjeno samo v simulaciji. Pred letom preveri kalibracijo in pristajanje.
+- Offline oblet z zajemom: `scripts.simulate_orbit` poveže časovno pot,
+  regulator in označene sintetične slike s pozami. Rezultati so ločeni v
+  `data/simulated_orbits/`; fizični zajem in sinhronizacija ostajata odprta.
 - Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
   30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
   Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.

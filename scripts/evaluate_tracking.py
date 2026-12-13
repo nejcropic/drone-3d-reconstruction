@@ -107,7 +107,7 @@ class Result:
 
 
 def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
-             horizontal_gain=1.0, yaw_gain=1.0, delay_ticks=2):
+             horizontal_gain=1.0, yaw_gain=1.0, delay_ticks=2, observer=None):
     """20 Hz with delayed noisy measurements, command lag and a mismatched plant."""
     rng = random.Random(seed)
     first = path.at(0)
@@ -135,6 +135,8 @@ def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
         if 35 <= tick < 35 + dropout:
             sample = OptiTrackSnapshot(OptiTrackSampleState.NO_DATA, None, None, tick)
         command = hold.step(sample, now=now, reference=target)
+        if observer is not None:
+            observer(now, target, sample, command)
         delayed.append(command)
         lr, fb, ud, turn = delayed.popleft().channels
         lr *= horizontal_gain

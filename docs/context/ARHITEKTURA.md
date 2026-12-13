@@ -166,3 +166,20 @@ prvega naslednjega veljavnega oziroma do konca zapisa. Delež veljavnih
 poz temelji na številu vzorcev. Največji razmik med vzorci je ločena
 metrika. Starost poze in razlog zavrnitve ostaneta v izvozu zajemov.
 [Oblika vhodnih datotek in izvoz](../UPORABA.md#primerjava-obletov)
+
+
+## Offline integracija obleta in zajema
+
+`TimedTrajectory.waypoint_times` poda čas vsake vhodne točke po
+inverziji profila pospeševanja in zaviranja. `scripts.evaluate_tracking.simulate`
+lahko prek opcijskega observerja izpostavi čas regulacije, referenco,
+vzorec poze in izračunani RC brez spremembe dinamike simulatorja.
+
+`scripts.simulate_orbit` uporabi ta observer za beleženje
+`flight.csv`, časovno omejeno izbiro svežih poz, zapis
+`capture_metadata.csv` in generiranje označenih sintetičnih slik.
+Vsak načrtovani pogled ima izid; zajema ne ponavlja na istem vzorcu.
+Po izgubi sledenja so zajemi blokirani do treh zaporednih svežih poz.
+Datoteke so pod `data/simulated_orbits/` in ločene od fizičnih sej.
+To je offline integracija, ne fizični izvajalnik leta ali kalibracija
+časovnega odmika kamere.

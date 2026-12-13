@@ -94,6 +94,29 @@ ravnem odseku in poti iz `config.yaml`. Če so na voljo datoteke pod
 Upošteva spreminjajoči se zasuk proti predmetu. Ne odpira vtičnic, ne
 zajema slik in ne spreminja podatkov. [Merila in omejitve](context/MERITVE.md#sledenje-10-decembra-2026)
 
+### Simulacija obleta z zajemom
+
+```powershell
+uv run --locked python -m scripts.simulate_orbit
+```
+
+Uporabi pot iz `config.yaml` in obstoječi model regulatorja pri 20 Hz.
+Za vsako označeno točko zajema išče svežo pozo znotraj časovnega okna
+±0,25 s, položajne tolerance 20 mm in tolerance zasuka 3°. Ob izpadu
+sledenja zahteva tri zaporedne sveže poze; daljši izpad prekine simulacijo.
+
+Rezultati so ločeni od fizičnih meritev v
+`data/simulated_orbits/session_*/`: `flight.csv`,
+`capture_metadata.csv`, `result.json` in označene sintetične slike
+v `images/`. Vsaka načrtovana točka ima zapis uspeha ali razlog
+za izpuščeni zajem. Čas vzorca poze in čas odločitve o zajemu sta
+ločena; sintetična slika predstavlja čas vzorca, ne potrjene
+časovne sinhronizacije fizične kamere. Slike niso primerne za
+COLMAP ali Gaussian splatting. Izvoza ne mešaj z dejanskimi obleti.
+
+Program ne vzpostavlja povezav, ne leti in ne spreminja varnostnih
+omejitev. Fizična integracija ostaja odprta.
+
 ### Kratek preizkus na dronu
 
 Pred ponovitvijo preveri [kalibracijo in pristajanje](context/VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom).

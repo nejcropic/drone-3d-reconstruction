@@ -53,6 +53,7 @@ class TimedTrajectory:
         self._times = []
         self._segments = []
         self.duration = 0.0
+        waypoint_progress = []
         previous = None
         for point in points:
             target = MotionReference((point.x_m, point.y_m, point.z_m), point.yaw_deg)
@@ -66,12 +67,23 @@ class TimedTrajectory:
                     self._segments.append(MotionReference(previous.position, previous.yaw_deg,
                                                           (vx, vy, vz), delta / seconds))
                     self.duration += seconds
+            waypoint_progress.append(self.duration)
             previous = target
         if previous is None or not self._segments or not math.isfinite(self.duration):
             raise ValueError("Pot zahteva vsaj dve različni točki in končno trajanje.")
         self._end = previous
         self._ramp = min(ramp_seconds, self.duration)
         self.duration += self._ramp
+        self.waypoint_times = tuple(self._time_at_progress(t) for t in waypoint_progress)
+
+    def _time_at_progress(self, progress: float) -> float:
+        """Invert the trapezoidal profile for an un-ramped segment time."""
+        base_duration = self.duration - self._ramp
+        if progress < self._ramp / 2:
+            return math.sqrt(2 * self._ramp * progress)
+        if progress > base_duration - self._ramp / 2:
+            return self.duration - math.sqrt(2 * self._ramp * max(0.0, base_duration - progress))
+        return progress + self._ramp / 2
 
     def at(self, elapsed: float) -> MotionReference:
         if not math.isfinite(elapsed) or elapsed < 0:
