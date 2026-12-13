@@ -158,6 +158,39 @@ in 4 s; ne pomeni dovoljenega fizičnega časa leta. Fizični regulator,
 varovala in kalibracija ostajajo nespremenjeni.
 [Rezultati](context/MERITVE.md#adaptivno-napredovanje-po-trajektoriji).
 
+### Offline identifikacija dinamike drona
+
+```powershell
+uv run --locked python -m scripts.identify_dynamics inspect-legacy data/lab/flight.csv data/lab/flight_2.csv data/lab/flight_new/flight.csv
+uv run --locked python -m scripts.identify_dynamics fit measurements.csv commands.csv fit.json --source-clock
+```
+
+Drugi ukaz zahteva namenske meritve, ki jih obstoječi preizkus še ne
+zapisuje v tej obliki. `measurements.csv` je izvorni OptiTrack CSV,
+`commands.csv` ima stolpce
+`dispatch_monotonic_seconds,rc_lr,rc_fb,rc_ud,rc_yaw,rc_dispatch`.
+Zapis naj vsebuje ločeno lokalno časovno oznako vsakega SDK klica,
+vključno z nevtralnimi ukazi; `completed` ni potrditev prejema drona.
+Oba dnevnika morata uporabljati isto lokalno monotono uro. En vhodni
+zapis predstavlja en izoliran impulz enega kanala s konstantno
+amplitudo in nevtralnima intervaloma. Pri `--source-clock` je preslikava
+izvornega časa ocenjena z mediano razlike, ne strojno sinhronizirana.
+
+Analizator ne izvaja leta in ne spreminja kalibracije. Zahteva najmanj
+0,5 s nevtralnih opazovanj pred in po impulzu; to je pogoj analize,
+ne navodilo za trajanje fizičnega leta. Zavrnitev zaradi nepopolnega
+zapisa, izgube sledenja ali sklopljenih ukazov je namerna.
+Pred zbiranjem podatkov veljajo [varnostni pogoji](context/VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom).
+Namenski fizični snemalnik ukazov še ni integriran.
+
+Izhodni JSON vsebuje efektivni zamik, časovno konstanto, vektor
+ojačenj, drift, RMSE in opozorila. Oznaka `candidate_only` ni potrditev
+kalibracije; `review_required` pomeni zaznane omejitve. Pri translaciji
+se uporablja začetni horizontalni okvir telesa (predpostavka +X nos),
+Y ostane navzgor; pri yaw se oceni le kotni odziv. Mrtvo območje zahteva
+ločene meritve pri različnih amplitudah, ponovitve in primerjavo.
+Ne uvažaj ocen samodejno v regulator.
+
 ### Offline sinhronizacija video sličic
 
 `scripts.synchronize_video` prebere izvorni OptiTrack CSV in ločen CSV

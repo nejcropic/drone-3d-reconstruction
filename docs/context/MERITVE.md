@@ -283,3 +283,33 @@ dovoljuje podaljšanja fizičnega leta. Vsi testi ostajajo offline.
 Ponovitev: `uv run --locked python -m scripts.evaluate_adaptive_orbit`.
 Lokalno je uspelo 30 ciljnih testov na kopijah relevantnih modulov;
 celotna testna zbirka ni bila ponovno izvedena.
+
+
+## Offline identifikacija dinamike
+
+`scripts/identify_dynamics.py` prilega model hitrosti K exp(-Ls)/(1+Ts)
+na integrirani odziv položaja oziroma zasuka na izoliran RC impulz.
+Uporabi mrežo L=0–0,5 s (25 ms) in T=0,05–1 s (50 ms) ter
+linearno najmanjše kvadrate za začetni položaj, drift in ojačenja.
+Intervali skoraj optimalnih rešitev (do 10 % večja kvadratna izguba)
+so diagnostični, ne statistični intervali zaupanja. Opozorila označijo
+majhen odziv, šibko določene parametre, neskladen drift in optimum na
+robu mreže. Zamik vključuje učinke merilne in komunikacijske poti;
+ne loči fizične zakasnitve drona od zakasnitve ure oziroma sprejema.
+Predpostavljen je skupen T in L za vse tri translacijske komponente
+posameznega izoliranega kanala. Asimetrija zaviranja in mrtvo območje
+nista identificirana iz enega impulza.
+
+Sintetični preizkus pri znanih L=0,2 s in T=0,3 s vrne obe vrednosti.
+Za LR so predpisana ojačenja X/Y/Z (-2,000; 0,300; 5,000) mm/s/RC,
+ocenjena (-1,995; 0,305; 4,992), RMSE 0,256 mm.
+Za yaw je predpisano -0,600 in ocenjeno -0,602 °/s/RC.
+To je preizkus algoritma na istem razredu modela, ne dokaz
+primernosti modela za dron. Deset novih ciljnih testov je uspešnih.
+
+Iz priloženih zapisov 10. decembra: flight.csv 89 vrstic in 0 RC
+klicev, flight_2.csv 101 in 0, flight_new/flight.csv 19 in 9.
+Noben zapis nima popolne ločene časovne osi ukazov ter izoliranega
+impulza z nevtralnima intervaloma; ocen ne izračunamo.
+Fizični zajem namenskih zapisov še ni integriran, omejitve leta
+ostanejo nespremenjene. Celotna testna zbirka ni bila ponovno izvedena.
