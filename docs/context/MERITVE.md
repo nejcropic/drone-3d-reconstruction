@@ -246,3 +246,40 @@ dejanskega drona. Ne zvišuj fizičnih omejitev na tej podlagi.
 Ponovitev: `uv run --locked python -m scripts.evaluate_orbit_speed`.
 Lokalno preverjanje je uporabilo relevantne prenesene dele simulatorja
 in regulatorja; celotne testne zbirke repozitorija ni bilo mogoče pognati.
+
+
+## Adaptivno napredovanje po trajektoriji
+
+Eksperimentalni offline časovni faktor v `scripts/adaptive_progress.py`
+upošteva položajno napako, kotno napako in filtrirano največjo absolutno
+vrednost RC kanalov glede na mejo. Pri napaki 10–22 mm, zasuku 1–3°
+ali izkoriščenosti RC 75–100 % se cilj faktorja linearno zmanjša.
+Uporabi najmanjši faktor in omejitev [0, 1]. Časovna konstanta zmanjševanja
+je 0,15 s, povečevanja 0,8 s; RC obremenitev se filtrira s 0,25 s.
+Pri neveljavni ali ponovljeni pozi se faktor ponastavi na nič in
+zahteva tri zaporedne sveže poze. Referenčni hitrosti se pomnožita
+s faktorjem, čas reference napreduje za faktor krat korak.
+PD-regulator in simulacijski model ostaneta enaka. Časovno okno
+zajema je zdaj v času reference, zato upočasnitev ne izpusti pogledov
+samo zaradi zamude v dejanskem času. Primerjava ni meritev kakovosti slike.
+
+Pri 36 mm/s so bili izvedeni 3 novi adaptivni zagoni na scenarij
+(12 skupaj), primerjani z 12 obstoječimi fiksnimi zagoni.
+Položajni RMSE in trajanje sta povprečji, število zajemov je minimum.
+
+| Scenarij | RMSE fiksno → adaptivno [mm] | Zajemi fiksno → adaptivno | Trajanje adaptivno [s] | Uspeh adaptivno |
+|---|---:|---:|---:|---:|
+| Nominalni | 13,02 → 10,88 | 60 → 60 | 428,75 | 3/3 |
+| Šibek odziv | 825,71 → 17,12 | 1 → 60 | 1291,37 | 3/3 |
+| RC ±10 | 833,88 → 6,49 | 1 → 60 | 701,40 | 3/3 |
+| 4,16× odziv, 400 ms | 55,85 → — | 2 → 39 | prekinitev pri 1806,60 | 0/3 |
+
+Fiksna referenca traja 360,52 s. Pri neuspešnih adaptivnih zagonih
+ni celotnega RMSE. Uspeh 3/12 → 9/12 pomeni dosežen konec s
+končnim umirjanjem in vsemi 60 geometrijskimi zajemi. Dolga trajanja
+in neuspeh visoko ojačenega modela kažejo omejitev metode. Adaptivni
+čas ne nadomesti identifikacije dinamike, ni dokaz stabilnosti in ne
+dovoljuje podaljšanja fizičnega leta. Vsi testi ostajajo offline.
+Ponovitev: `uv run --locked python -m scripts.evaluate_adaptive_orbit`.
+Lokalno je uspelo 30 ciljnih testov na kopijah relevantnih modulov;
+celotna testna zbirka ni bila ponovno izvedena.

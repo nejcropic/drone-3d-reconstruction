@@ -43,6 +43,9 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 - Offline primerjava 72 obletov pokaže, da nominalni model pri 36 mm/s
   še sprejme 60/60 pogledov, pri 48 mm/s pa le 2/60. Nobena hitrost ni
   robustna v vseh štirih scenarijih. Fizične meje ostajajo nespremenjene.
+- Offline adaptivna referenca pri 36 mm/s izboljša uspeh s 3/12 na 9/12,
+  vendar visoko ojačeni model z zakasnitvijo ne zaključi poti. Praktična
+  optimizacija zahteva identifikacijo dinamike; fizični let ostaja odprt.
 - Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
   30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
   Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.

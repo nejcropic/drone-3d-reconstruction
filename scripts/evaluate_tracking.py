@@ -107,7 +107,7 @@ class Result:
 
 
 def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
-             horizontal_gain=1.0, yaw_gain=1.0, delay_ticks=2, observer=None):
+             horizontal_gain=1.0, yaw_gain=1.0, delay_ticks=2, observer=None, progress=None):
     """20 Hz with delayed noisy measurements, command lag and a mismatched plant."""
     rng = random.Random(seed)
     first = path.at(0)
@@ -122,21 +122,28 @@ def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
     final_v = path.at(math.nextafter(path.duration, 0)).velocity
     speed = math.hypot(*final_v)
     observed = pose(0, position, math.radians(yaw))
-    for tick in range(math.ceil((path.duration + 4) * 20) + 1):
+    previous_command = RC()
+    duration_limit = path.duration if progress is None else 5 * path.duration
+    for tick in range(math.ceil((duration_limit + 4) * 20) + 1):
         now = tick / 20
-        target = path.at(now)
-        errors.append(math.dist(position, target.position))
-        angles.append(abs(_angle_delta(yaw, target.yaw_deg)))
-        if now >= path.duration and speed:
-            overshoot = max(overshoot, sum((p - q) * v for p, q, v in zip(position, end.position, final_v)) / speed)
-        if not feedforward:
-            target = MotionReference(target.position, target.yaw_deg)
         sample = observed
         if 35 <= tick < 35 + dropout:
             sample = OptiTrackSnapshot(OptiTrackSampleState.NO_DATA, None, None, tick)
+        target = (path.at(now) if progress is None else
+                  progress.reference(path, now, sample, previous_command, limit))
+        finish_time = path.duration if progress is None else progress.finished_at
+        errors.append(math.dist(position, target.position))
+        angles.append(abs(_angle_delta(yaw, target.yaw_deg)))
+        if finish_time is not None and now >= finish_time and speed:
+            overshoot = max(overshoot, sum((p - q) * v for p, q, v in zip(position, end.position, final_v)) / speed)
+        if not feedforward:
+            target = MotionReference(target.position, target.yaw_deg)
         command = hold.step(sample, now=now, reference=target)
         if observer is not None:
             observer(now, target, sample, command)
+        previous_command = command
+        if progress is not None and finish_time is not None and now >= finish_time + 4:
+            break
         delayed.append(command)
         lr, fb, ud, turn = delayed.popleft().channels
         lr *= horizontal_gain
@@ -157,6 +164,8 @@ def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
                          for old, new in zip(velocity, demand))
         position = tuple(p + v / 20 for p, v in zip(position, velocity[:3]))
         yaw += velocity[3] / 20
+    if progress is not None and progress.finished_at is None:
+        raise TimeoutError("Adaptive simulation exceeded duration limit.")
     tail = max(errors[-21:])
     return Result(1000 * _rmse(errors), _rmse(angles), 1000 * max(errors), 1000 * tail,
                   1000 * overshoot, tail <= 0.02 and max(angles[-21:]) <= 3)

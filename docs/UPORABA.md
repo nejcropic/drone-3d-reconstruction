@@ -137,6 +137,27 @@ Rezultati so občutljivi na model in niso priporočilo za dejanski let.
 Fizičnih nastavitev, kalibracije in varnostnih omejitev preizkus ne spreminja.
 Glej [primerjavo hitrosti](context/MERITVE.md#offline-primerjava-hitrosti-obleta).
 
+### Adaptivno napredovanje po trajektoriji
+
+```powershell
+uv run --locked python -m scripts.evaluate_adaptive_orbit
+```
+
+Primerja fiksno in adaptivno referenco pri 36 mm/s za štiri scenarije
+in semena 0–2. Rezultati so v `data/simulated_adaptive_orbit/`.
+Adaptivni način je eksperiment, ni privzet v `simulate_orbit`.
+Zastarela poza blokira napredovanje do treh novih kontinuiranih poz.
+Okno zajema uporablja čas reference, dejanski čas zapisa pa ostane
+v stolpcu `elapsed`. Dodatna stolpca `trajectory_time_s` in
+`speed_scale` ločita oba časa. `actual_duration_s` pri adaptivnem
+načinu pomeni trenutek doseženega konca reference (prazno pri
+prekinitvi pred koncem); `elapsed_s` je čas zadnjega zapisanega koraka.
+
+Simulacija je omejena na približno petkratnik nominalnega trajanja
+in 4 s; ne pomeni dovoljenega fizičnega časa leta. Fizični regulator,
+varovala in kalibracija ostajajo nespremenjeni.
+[Rezultati](context/MERITVE.md#adaptivno-napredovanje-po-trajektoriji).
+
 ### Offline sinhronizacija video sličic
 
 `scripts.synchronize_video` prebere izvorni OptiTrack CSV in ločen CSV

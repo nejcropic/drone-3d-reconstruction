@@ -21,10 +21,10 @@ SCENARIOS = {
 }
 
 
-def run_trial(points, speed, scenario, seed):
+def run_trial(points, speed, scenario, seed, *, adaptive=False):
     settings = SCENARIOS[scenario]
     with TemporaryDirectory() as folder:
-        result = run_orbit(points, Path(folder) / "orbit", speed_m_s=speed, seed=seed, **settings)
+        result = run_orbit(points, Path(folder) / "orbit", speed_m_s=speed, seed=seed, adaptive=adaptive, **settings)
     return dict(speed_m_s=speed, scenario=scenario, seed=seed, **settings, **result)
 
 
