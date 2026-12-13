@@ -202,3 +202,47 @@ z 0,34 na 0,04 zmanjšalo največjo napako zadnje sekunde z 52,7 na 8,1 mm
 Pri 6× in 300 ms je prehodni vrh še 55,2 mm. Cena pri nominalni daljici
 s PK je dvig RMSE s 4,32 na 5,84 mm. To so omejeni simulacijski preizkusi,
 ne dokaz stabilnosti ali umeritev za let.
+
+
+## Offline primerjava hitrosti obleta
+
+Preizkus 13. decembra uporablja 2 kroga polmera 1 m na višinah 0,6 in 1 m,
+60 pogledov, 20 Hz, omejitev reference zasuka 5 °/s in rampo 1 s.
+Položajna toleranca zajema je 20 mm, kotna 3°, časovno okno ±0,25 s.
+Vsaka kombinacija 6 hitrosti in 4 scenarijev ima 3 ponovitve (semena 0–2).
+Trajanje je trajanje reference brez dodatnih 4 s umirjanja, vzleta in
+pristanka. Zajemi so geometrijsko sprejeti sintetični vzorci, ne dokaz
+kakovosti slike ali rekonstrukcije.
+
+Nominalni model (horizontalni/kotni faktor 1/1, zamik ukaza 100 ms,
+simulacijski RC ±20):
+
+| Hitrost [mm/s] | Čas [s] | RMSE [mm] | Vrh [mm] | Najmanj zajemov / 60 | RC na meji [%] |
+|---:|---:|---:|---:|---:|---:|
+| 24 | 540,28 | 8,54 | 13,32 | 60 | 0,00 |
+| 30 | 432,42 | 10,76 | 17,45 | 60 | 0,00 |
+| 36 | 360,52 | 13,02 | 21,30 | 60 | 0,59 |
+| 48 | 270,64 | 273,67 | 341,66 | 2 | 98,68 |
+| 60 | 216,71 | 565,12 | 716,01 | 1 | 99,67 |
+| 90 | 149,44 | 875,05 | 1152,61 | 1 | 99,64 |
+
+Pri 24, 30 in 36 mm/s so bili uspešni vsi trije zagoni, pri višjih
+hitrostih nobeden. RMSE in delež RC na meji sta povprečji ponovitev,
+vrh je največja vrednost. Že pri 36 mm/s vrh preseže 20 mm, čeprav
+so vsi načrtovani pogledi sprejeti in končno umirjanje uspe.
+
+Občutljivost pri izhodiščnih 24 mm/s:
+
+| Scenarij | RMSE [mm] | Najmanj zajemov / 60 |
+|---|---:|---:|
+| Horizontalni/kotni faktor 0,5/0,7; 250 ms; RC ±20 | 284,08 | 2 |
+| Faktor 4,16/1,7; 400 ms; RC ±20 | 37,15 | 3 |
+| Faktor 1/1; 100 ms; RC ±10 | 272,16 | 2 |
+
+Nobena preizkušena hitrost ni uspešna v vseh scenarijih. Faktor 4,16
+je arhivska ocena občutljivosti, ne kalibracija. Preizkus kaže omejitev
+nominalnega modela in nevarnost nasičenja, ne varnega delovnega območja
+dejanskega drona. Ne zvišuj fizičnih omejitev na tej podlagi.
+Ponovitev: `uv run --locked python -m scripts.evaluate_orbit_speed`.
+Lokalno preverjanje je uporabilo relevantne prenesene dele simulatorja
+in regulatorja; celotne testne zbirke repozitorija ni bilo mogoče pognati.

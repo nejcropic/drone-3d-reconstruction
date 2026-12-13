@@ -31,7 +31,8 @@ def _placeholder(path, index, timestamp):
 
 def run_orbit(points, output: Path, *, speed_m_s=0.024, yaw_rate_deg_s=5,
               ramp_seconds=1, window_s=0.25, position_tolerance_m=0.02,
-              yaw_tolerance_deg=3, seed=0, dropout=1):
+              yaw_tolerance_deg=3, seed=0, dropout=1, limit=20,
+              horizontal_gain=1.0, yaw_gain=1.0, delay_ticks=2):
     """Export simulated observations and one result per planned capture point."""
     points = tuple(points)
     if not all(math.isfinite(v) and v > 0 for v in (window_s, position_tolerance_m, yaw_tolerance_deg)):
@@ -45,6 +46,7 @@ def run_orbit(points, output: Path, *, speed_m_s=0.024, yaw_rate_deg_s=5,
     output.mkdir(parents=True, exist_ok=False)
     (output / "images").mkdir()
     next_view = 0
+    ticks = saturated = 0
     saved = 0
     last_time = None
     last_pose = None
@@ -86,7 +88,9 @@ def run_orbit(points, output: Path, *, speed_m_s=0.024, yaw_rate_deg_s=5,
             next_view += 1
 
         def observe(now, reference, snapshot, command):
-            nonlocal last_time, last_pose, consecutive, recovering
+            nonlocal last_time, last_pose, consecutive, recovering, ticks, saturated
+            ticks += 1
+            saturated += max(map(abs, command.channels)) >= limit
             pose = _read_pose(snapshot, now)
             fresh = pose is not None
             if pose is None:
@@ -134,7 +138,8 @@ def run_orbit(points, output: Path, *, speed_m_s=0.024, yaw_rate_deg_s=5,
                 break
 
         try:
-            result = simulate(trajectory, feedforward=True, seed=seed, dropout=dropout, observer=observe)
+            result = simulate(trajectory, feedforward=True, seed=seed, dropout=dropout, observer=observe,
+                              limit=limit, horizontal_gain=horizontal_gain, yaw_gain=yaw_gain, delay_ticks=delay_ticks)
             outcome = "completed" if result.completed and saved == len(views) else "incomplete"
         except TimeoutError as exc:
             error = str(exc)
@@ -148,7 +153,11 @@ def run_orbit(points, output: Path, *, speed_m_s=0.024, yaw_rate_deg_s=5,
             summary = dict(synthetic=True, outcome=outcome, planned_views=len(views), saved_views=saved,
                            path_duration_s=trajectory.duration, error=error,
                            tracking_rmse_mm=result.rmse_mm if result else None,
-                           tracking_yaw_rmse_deg=result.yaw_rmse_deg if result else None)
+                           tracking_yaw_rmse_deg=result.yaw_rmse_deg if result else None,
+                           tracking_peak_mm=result.peak_mm if result else None,
+                           tail_peak_mm=result.tail_peak_mm if result else None,
+                           settled=result.completed if result else False,
+                           rc_limit_fraction=saturated / ticks if ticks else None)
             (output / "result.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
 

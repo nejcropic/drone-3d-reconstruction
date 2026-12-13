@@ -117,6 +117,26 @@ COLMAP ali Gaussian splatting. Izvoza ne mešaj z dejanskimi obleti.
 Program ne vzpostavlja povezav, ne leti in ne spreminja varnostnih
 omejitev. Fizična integracija ostaja odprta.
 
+### Primerjava hitrosti obleta
+
+```powershell
+uv run --locked python -m scripts.evaluate_orbit_speed
+```
+
+Offline preizkus ponovi 6 referenčnih hitrosti v 4 scenarijih modela
+s semeni 0–2. Uporabi pot iz `config.yaml` in obstoječi simulator ter
+enaka merila zajema. Shrani `runs.csv` in `summary.csv` v novo sejo
+pod `data/simulated_orbit_speed/`. Začasni sintetični zajemi se odstranijo.
+`rc_limit_fraction` je delež opazovanih korakov, ko je vsaj en zaokrožen
+RC kanal dosegel mejo; ni neposredna meritev zasičenja aktuatorjev.
+Uspešno umirjanje na koncu (`settled`) še ne pomeni vseh uspešnih zajemov.
+Pri prekinjenih simulacijah so nedoločene metrike prazne, neuspehi pa
+ostanejo v povzetku.
+
+Rezultati so občutljivi na model in niso priporočilo za dejanski let.
+Fizičnih nastavitev, kalibracije in varnostnih omejitev preizkus ne spreminja.
+Glej [primerjavo hitrosti](context/MERITVE.md#offline-primerjava-hitrosti-obleta).
+
 ### Offline sinhronizacija video sličic
 
 `scripts.synchronize_video` prebere izvorni OptiTrack CSV in ločen CSV
