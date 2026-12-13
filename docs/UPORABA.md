@@ -195,7 +195,14 @@ Izpis `recording.json` vsebuje število napak, izpadov in zapisov; stanje
 RC vrstice se zapišejo ob normalnem ali obravnavanem izhodu, ob prisilni
 ustavitvi procesa pa se lahko izgubijo. `started`, `failed` in
 `review_required` zahtevajo pregled pred identifikacijo.
-Ni novega fizičnega programa za impulze; trenutne omejitve leta veljajo.
+Jedro `examples/drone/optitrack_calibration.py` poveže obstoječi varovani
+preizkus s snemalnikom. Posamezen izoliran impulz je obdan z nevtralnima
+intervaloma, zapis pa vključuje `trial.json`. Uporabi obstoječe meje
+odmika, zasuka, svežine poze, RC in časa. Uspešen izid `sdk_landing_ack`
+ni dokaz fizičnega pristanka; preveri tudi `recording.json`.
+Za zdaj ni žive vstopne točke, menija ali dovoljenega fizičnega izvajanja.
+Pred nadaljevanjem je potreben pregled SDK postopka ob nepotrjenem pristanku
+in laboratorijska potrditev varnostnih pogojev.
 
 Izhodni JSON vsebuje efektivni zamik, časovno konstanto, vektor
 ojačenj, drift, RMSE in opozorila. Oznaka `candidate_only` ni potrditev

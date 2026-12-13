@@ -126,3 +126,21 @@ Po umiritvi veljajo omejitve 20 cm od prve in od umirjene poze, največ 3 cm
 v −X od izhodišča, 15° zasuka, RC ±10, obrat najpozneje pri 4 s in konec
 pri 8 s od vrnitve ukaza za vzlet. Veljajo tudi preverjanje baterije, ročna
 potrditev in pristanek ob napaki. Daljše poti ostajajo simulacije.
+
+
+### Eksperimentalno jedro kalibracijskega preizkusa
+
+`examples/drone/optitrack_calibration.py` je jedro brez žive vstopne
+točke. Uporablja obstoječe `wait_for_stable_hover` in
+`within_step_limits`, zahteva eksplicitno potrditev in en izoliran
+kanal znotraj obstoječe RC meje. Zapisovalnik je odprt pred vzletom in
+med zaključevanjem leta. Napaka sledenja, snemalnika, prekoračitev
+mej ali napaka ukaza prekine preizkus. Jedro ne uvaja novega watchdog-a.
+Izoliran impulz in nevtralni interval po njem ne pomenita regulirane
+vrnitve na začetno točko. Obstoječa asimetrična meja -X ostane; zato
+lahko zavrne tudi namerni negativni odziv. Ne sproščaj je brez pregleda.
+Pri SDK nepotrjenem pristanku ostaja problem cleanup-a, ki lahko
+zaključi backend; zato jedro ni vključeno v meni ali zagonski skript.
+Testi z lažnim SDK izvajalnikom in izseki obstoječih funkcij v ločenem
+okolju preverjajo zaporedje in 13 primerov, ne fizičnega pristanka
+ali celotnega testnega sklopa.
