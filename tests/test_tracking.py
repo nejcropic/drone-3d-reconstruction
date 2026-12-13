@@ -82,3 +82,17 @@ def test_feedback_with_delay_gust_noise_and_short_outage():
     assert improved.completed and improved.peak_mm < 20 and improved.overshoot_mm < 10
     with pytest.raises(TimeoutError):
         simulate(path, feedforward=True, dropout=6)
+
+
+@pytest.mark.parametrize(("gain", "yaw_gain", "lag"), [
+    (0.5, 0.7, 5), (4.16, 1.7, 5), (4.16, 1.7, 8), (6, 2, 6),
+])
+def test_delayed_gain_mismatch_settles_after_horizontal_stop(gain, yaw_gain, lag):
+    path = TimedTrajectory([waypoint(0), waypoint(0.1, math.degrees(0.25), 1.04), waypoint(0.1)],
+                           speed_m_s=0.024, yaw_rate_deg_s=5, ramp_seconds=1)
+    for seed in range(5):
+        result = simulate(path, feedforward=True, seed=seed, horizontal_gain=gain,
+                          yaw_gain=yaw_gain, delay_ticks=lag)
+        assert result.completed
+        assert result.tail_peak_mm < 15
+        assert result.peak_mm < 60

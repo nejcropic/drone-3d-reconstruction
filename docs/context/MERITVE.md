@@ -133,7 +133,7 @@ z novim regulatorjem na istih pozah brez ponovnega vzleta in umirjanja.
 | Datoteka | Poze | RMSE [mm] | Najmanjša napaka [mm] | Novi RC na meji ±10 |
 |---|---:|---:|---:|---:|
 | flight.csv | 80 | 140,14 | 100,00 | 80/80 |
-| flight_2.csv | 80 | 68,20 | 39,86 | 60/80 |
+| flight_2.csv | 80 | 68,20 | 39,86 | 77/80 |
 | flight_new/flight.csv | 10 | 105,46 | 74,63 | 9/9 |
 
 Prva dva zapisa po 4 s kažeta odmika XYZ približno (112, −58, 143) in
@@ -169,14 +169,13 @@ zadnjega odseka po koncu poti. Zadnji stolpec je največja napaka v zadnji sekun
 
 | Pot in čas reference | RMSE [mm] | RMSE zasuka [°] | Vrh [mm] | Prenihaj [mm] | Konec [mm] |
 |---|---:|---:|---:|---:|---:|
-| Daljica 100 mm, 5,17 s | 32,87 → 4,32 | 0,03 → 0,03 | 53,55 → 8,04 | 0 → 0,22 | 15,09 → 0,91 |
-| Dva kroga iz YAML, 540,28 s | 59,83 → 8,42 | 2,75 → 0,20 | 61,68 → 12,97 | 0 → 8,09 | 14,09 → 2,96 |
-| Krog iz trajectory.csv, 262,68 s | 59,89 → 8,51 | 2,78 → 0,20 | 61,83 → 10,03 | 0 → 7,95 | 14,50 → 3,20 |
+| Daljica 100 mm, 5,17 s | 28,96 → 5,84 | 0,03 → 0,03 | 48,06 → 10,67 | 0 → 1,85 | 8,55 → 0,96 |
+| Dva kroga iz YAML, 540,28 s | 46,23 → 8,54 | 2,75 → 0,20 | 53,12 → 13,99 | 0 → 9,81 | 5,69 → 2,25 |
+| Krog iz trajectory.csv, 262,68 s | 45,94 → 8,61 | 2,78 → 0,20 | 47,52 → 11,57 | 0 → 9,84 | 5,96 → 2,22 |
 
 Oba regulatorja sta na vsaki poti 5/5 ponovitev zaključila znotraj 20 mm
 in 3° vso zadnjo sekundo. Predkrmiljenje zmanjša zaostanek in poveča
-prenihaj glede na PD. Brez postopnega zaviranja je bil največji prenihaj
-s PK na laboratorijski krožnici 9,42 mm. Majhna končna napaka v modelu
+prenihaj glede na PD. Majhna končna napaka v modelu
 še ne dokazuje stabilnosti pri drugačnih odzivih ali na strojni opremi.
 
 Ločeni test dejanske zanke `fly_step` s simuliranim SDK in idealnim
@@ -185,3 +184,21 @@ pred obveznim obratom in se vrne v toleranco. Pri 3,5 s po umirjanju bi
 že za vstop v toleranco potrebovali povprečno 22,9 mm/s. Janova matrika
 pri čistem +X in FB=10 napove približno 18 mm/s. Časov in varnostnih mej
 ne zvišuj na podlagi simulacije. [Laboratorijsko preverjanje](VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom)
+
+### Občutljivost na ojačenje in zamik
+
+V Janovem `_old/REZULTATI/finalni_let_2_9_1.csv` (386 vzorcev) je razmerje
+`Σ‖ΔXZ‖ / Σ(‖M [LR,FB]‖ dt)` približno 4,16. Odviti zasuk 372° deljen z
+`Σ(rc_yaw dt)` da −0,648 °/s na RC. Prevladuje LR (mediana 19, FB 2).
+Šum podaljša izmerjeno pot, kanali so sklopljeni in ukazi nepotrjeni.
+Iz tega ni mogoče ločeno določiti obeh stolpcev M, mrtvega območja ali
+zamika. Decembrski zapis ima le devet zabeleženih ukazov. Zato smo razmerji
+uporabili za preizkus občutljivosti in ohranili zgodovinsko preslikavo.
+
+V `test_delayed_gain_mismatch_settles_after_horizontal_stop` je pri 4,16×
+vodoravnem in 1,7× kotnem odzivu ter 400 ms zamika ukaza zmanjšanje Kd XZ
+z 0,34 na 0,04 zmanjšalo največjo napako zadnje sekunde z 52,7 na 8,1 mm
+(zaključek 0/5 → 5/5). Pri 250 ms se je zmanjšala z 22,1 na 2,1 mm.
+Pri 6× in 300 ms je prehodni vrh še 55,2 mm. Cena pri nominalni daljici
+s PK je dvig RMSE s 4,32 na 5,84 mm. To so omejeni simulacijski preizkusi,
+ne dokaz stabilnosti ali umeritev za let.

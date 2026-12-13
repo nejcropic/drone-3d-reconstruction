@@ -106,14 +106,15 @@ class Result:
     completed: bool
 
 
-def simulate(path, *, feedforward, seed=0, dropout=1, limit=20):
+def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
+             horizontal_gain=1.0, yaw_gain=1.0, delay_ticks=2):
     """20 Hz with delayed noisy measurements, command lag and a mismatched plant."""
     rng = random.Random(seed)
     first = path.at(0)
     position, yaw = first.position, first.yaw_deg
     velocity = (0.0,) * 4
     hold = _PoseHold(pose(0, position, math.radians(yaw)), rc_limit=limit)
-    delayed = deque([RC(), RC()])
+    delayed = deque([RC()] * delay_ticks)
     errors, angles = [], []
     overshoot = 0.0
     end = path.at(path.duration)
@@ -136,6 +137,9 @@ def simulate(path, *, feedforward, seed=0, dropout=1, limit=20):
         command = hold.step(sample, now=now, reference=target)
         delayed.append(command)
         lr, fb, ud, turn = delayed.popleft().channels
+        lr *= horizontal_gain
+        fb *= horizontal_gain
+        turn *= yaw_gain
         # The next observation is one frame old when consumed.
         noisy = tuple(p + rng.gauss(0, 0.0015) for p in position)
         if tick:

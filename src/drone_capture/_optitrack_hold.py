@@ -11,6 +11,8 @@ _RECOVERY_SECONDS = 0.20
 _RECOVERY_FRAMES = 3
 _MAX_POSITION_JUMP = 0.15
 _MAX_YAW_JUMP = 20.0
+# Stronger velocity feedback oscillated with delayed, high-gain horizontal response.
+_XZ_KD = 0.04
 
 # Jan's measured X/Z response per LR and FB command at calibration yaw zero.
 _LR_X, _LR_Z = -0.000733, 0.001878
@@ -156,8 +158,8 @@ class _PoseHold:
                       for p, measured, speed in zip(target.position, pose.position, (vx, vy, vz)))
         # Feed forward the reference velocity and damp the filtered velocity error.
         dx, dy, dz = target.velocity
-        world_x = dx + 0.50 * ex + 0.34 * (dx - vx)
-        world_z = dz + 0.50 * ez + 0.34 * (dz - vz)
+        world_x = dx + 0.50 * ex + _XZ_KD * (dx - vx)
+        world_z = dz + 0.50 * ez + _XZ_KD * (dz - vz)
         heading = pose.yaw + age * yaw_rate
         yaw = math.radians(heading)
         # Rotate the desired motion back to the calibration yaw before solving LR/FB.

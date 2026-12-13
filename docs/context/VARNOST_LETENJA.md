@@ -103,13 +103,24 @@ zavarovan laboratorij, opazovalca in dogovorjeno neodvisno fizično obvladovanje
 1. Najprej na tleh potrdi telo, smer nosu, predznake in skalo pri vsaj dveh
    različnih zasukih. Izmeri odmik osi markerjev in optičnega središča kamere.
    Preveri starost in kontinuiteto poz, časovni zamik ter izpad s prekritjem markerjev.
-2. Ločeno preveri zvezo SDK, beleženje do fizičnega pristanka in odzive pri
-   kratkem lebdenju. Pred meritvami poti ovrednoti oba predznaka posameznih
-   kanalov, mrtvo območje, zakasnitev, zaviranje in ponovljivost. Izmeri
-   matriko LR/FB pri več zasukih in neodvisno preveri odziva UD in yaw.
-3. Šele po kalibraciji primerjaj vsaj tri ponovitve držanja in kratkega premika
+2. Ločeno potrdi zvezo SDK, mirno lebdenje in zapis do fizičnega pristanka.
+   Ob nepotrjenem pristanku ali prekinjanju sledenja odloži meritve poti.
+3. V nadzorovanem preizkusu izmeri vsak kanal posebej v obeh smereh pri
+   dveh zasukih in vsaj treh ponovitvah. Uporabi majhne ukaze znotraj ±10.
+   Zapiši čas pošiljanja, poze in odziv po vrnitvi na nič. Od hitrosti odštej
+   drift pred ukazom, obrni XZ v okvir telesa in deli z RC. Mediani ustaljenih
+   odzivov LR in FB sta stolpca M. Ločeno oceni UD gor/dol in odviti yaw.
+   Zabeleži mrtvo območje, zamik do začetka gibanja in čas zaviranja.
+   Če odziv ni ustaljen ali se predznaki ne ujemajo, kalibracije ne uporabi.
+4. Šele po kalibraciji primerjaj vsaj tri ponovitve držanja in kratkega premika
    pri enakih pogojih. Beleži napake po oseh in zasuku, nasičenje, prenihaj,
    doseganje cilja in vrnitev ločeno. Izgubo povezave preverjaj v simulaciji.
+
+Izhodišče za preverjanje v modelu je 20 Hz, Kp/Kd za XZ 0,50/0,04,
+Y 0,65/0,36 in yaw 0,60/0,14 (Kp v s⁻¹, Kd brez enote). Filtriranje
+hitrosti naj ostane 0,20 s, za Y 0,10 s. Začni z mirujočo referenco brez
+predkrmiljenja. Pred premikajočo se referenco ponovi [preizkus občutljivosti](MERITVE.md#občutljivost-na-ojačenje-in-zamik)
+z izmerjenimi odzivi. Ob naraščanju nihanj ali trajnem nasičenju ne nadaljuj.
 
 Po umiritvi veljajo omejitve 20 cm od prve in od umirjene poze, največ 3 cm
 v −X od izhodišča, 15° zasuka, RC ±10, obrat najpozneje pri 4 s in konec
