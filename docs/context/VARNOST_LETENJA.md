@@ -167,3 +167,31 @@ in fizično zavarovan prostor brez ljudi v območju leta oziroma padca.
 Strojna validacija ni izvedena. Šest novih testov jedra je uspešnih
 z lažnim backendom v izoliranem okolju; celotna zbirka in konzolni
 preizkus še nista izvedena.
+
+
+### Eksperimentalna obnova povezav (offline)
+
+`scripts/connection_recovery.py` je odločitveni avtomat brez strojnega I/O.
+Ob izgubi veljavne poze ustavi napredovanje reference in zajem; odločitev
+HOLD zahteva nevtralne RC le ob potrjeno razpoložljivi SDK komunikaciji.
+Nevtralni RC ni dokaz mirovanja ali držanja položaja. Če manjkajo markerji,
+ne zahtevaj ponovnega odpiranja delujočega NatNet sprejema. Pri ugotovljeni
+izgubi transporta avtomat izda eno zahtevo za NatNet reconnect na epizodo.
+Za Tello izda največ tri zahteve na epizodo, vsaj 0,5 s narazen in brez
+vzporednih poskusov. Celotno okrevanje ima največ 5 s in ne podaljša
+obstoječega absolutnega roka leta. To so eksperimentalne meje odločanja,
+ne zagotovljeni časi omrežnih operacij.
+
+Nadaljevanje zahteva tri nove različne veljavne okvirje istega telesa in
+seje, preverjeno varno območje, svežo telemetrijo, stanje leta in
+pripravljenost regulatorja na varen ponovni zagon. Vhodne pogoje mora
+prihodnji izvajalnik sam preveriti. Avtomat ne zna meriti telemetrije,
+zaznati izgube UDP ukazov, vzpostaviti Wi-Fi ali ponastaviti regulatorja.
+Ob prekoračitvi varnega območja, roka ali proračuna poskusov je ABORT
+dokončen. Zunanji izvajalnik mora nato preiti v obstoječi postopek
+pristanka/recovery; samodejnega EMERGENCY ni. Pri nedosegljivem dronu
+niti LAND niti EMERGENCY nista zagotovljena.
+
+16 novih testov odločitvene logike je uspelo lokalno. Strojna integracija
+in celotna zbirka nista preverjeni; fizična 200 ms meja v regulatorju,
+meje kratkega preizkusa in obstoječa varovala ostanejo nespremenjeni.
