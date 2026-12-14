@@ -139,8 +139,31 @@ mej ali napaka ukaza prekine preizkus. Jedro ne uvaja novega watchdog-a.
 Izoliran impulz in nevtralni interval po njem ne pomenita regulirane
 vrnitve na začetno točko. Obstoječa asimetrična meja -X ostane; zato
 lahko zavrne tudi namerni negativni odziv. Ne sproščaj je brez pregleda.
-Pri SDK nepotrjenem pristanku ostaja problem cleanup-a, ki lahko
-zaključi backend; zato jedro ni vključeno v meni ali zagonski skript.
+SDK cleanup ob nepotrjenem pristanku zdaj zadrži backend. Jedro še
+ni vključeno v meni ali zagonski skript, ker strojna validacija ostaja odprta.
 Testi z lažnim SDK izvajalnikom in izseki obstoječih funkcij v ločenem
 okolju preverjajo zaporedje in 13 primerov, ne fizičnega pristanka
 ali celotnega testnega sklopa.
+
+
+### Ročni SDK EMERGENCY in kritična meja
+
+Med umirjanjem in RC zanko kratkega preizkusa je v Windows konzoli
+tipka E ročni ukaz EMERGENCY. Ustavi motorje brez potrditve in lahko
+povzroči padec drona. Po ukazu ali neuspelem pristanku so nadaljnji
+RC ukazi in ponovni vzlet blokirani. Povezava ostane odprta do
+fizične potrditve PRISTAL. V recovery zanki sta na voljo LAND in
+ročni EMERGENCY. Program ob izgubi sledenja ali prekoračitvi omejitve
+še vedno samodejno poskusi pristati, ne izključi motorjev.
+
+Obstoječa meja 20 cm ostaja nespremenjena. Odmik 30 cm je kandidat
+za kritično mejo v zavarovanem laboratorijskem prostoru, ne potrjen
+samodejni prag. Pred avtomatizacijo je treba oceniti hitrost, zamik,
+zavorno pot, kakovost meritev in območje varnega padca; pri obletu
+uporabiti mejo dovoljenega prostora, ne odmika od začetka.
+Tipka ni neodvisni watchdog: med blokiranim SDK klicem, zamrznitvijo
+procesa ali izgubo Wi-Fi ne zagotavlja odziva. Potrebna sta opazovalec
+in fizično zavarovan prostor brez ljudi v območju leta oziroma padca.
+Strojna validacija ni izvedena. Šest novih testov jedra je uspešnih
+z lažnim backendom v izoliranem okolju; celotna zbirka in konzolni
+preizkus še nista izvedena.

@@ -123,6 +123,8 @@ class TelloDriver:
             if (adapter is self._photo
                     and getattr(adapter._hover, "landing_unconfirmed", False) is True):
                 self._active_operation = "native_landing_unconfirmed"
+            elif adapter is self._sdk and adapter.landing_pending is True:
+                self._active_operation = "sdk_landing_unconfirmed"
             else:
                 self._active_operation = None
 
@@ -217,6 +219,23 @@ class TelloDriver:
         if self._active_operation != "flight":
             raise RuntimeError("RC je dovoljen samo v aktivnem flight() bloku.")
 
+    @property
+    def sdk_landing_pending(self) -> bool:
+        return self._current is self._sdk and self._sdk.landing_pending is True
+
+    def emergency_stop(self) -> None:
+        """Manual motor cutoff, only on the already selected SDK transport."""
+        if self._current is not self._sdk:
+            raise RuntimeError("EMERGENCY zahteva že odprto SDK povezavo.")
+        self._sdk.emergency_stop()
+
+    def confirm_sdk_landed(self) -> None:
+        """Call only after physically checking the drone and stopped motors."""
+        if not self.sdk_landing_pending or self._active_operation == "flight":
+            raise RuntimeError("Ni zaključenega SDK leta, ki čaka na potrditev.")
+        self._sdk.confirm_landed()
+        self._active_operation = None
+
     def land(self) -> None:
         if self._active_operation in ("photo_hover", "laboratory_hover", "native_landing_unconfirmed"):
             self._photo._hover.land()
@@ -250,7 +269,10 @@ class TelloDriver:
             if self._current is not None:
                 self._current.close()
         finally:
-            self._selected = None
-            self._current = None
-            self._opened = False
-            self._active_operation = None
+            if self.sdk_landing_pending:
+                self._active_operation = "sdk_landing_unconfirmed"
+            else:
+                self._selected = None
+                self._current = None
+                self._opened = False
+                self._active_operation = None

@@ -260,6 +260,12 @@ Krene nazaj, ko pride na 2 cm od cilja ali ko minejo štiri sekunde
 od konca ukaza za vzlet. Pristane po vrnitvi na 2 cm od izhodišča ali
 po največ osmih sekundah skupaj z umirjanjem. Prekinitev sledenja, presežen
 odmik ali napaka sprožijo obstoječi postopek pristanka SDK.
+Med umirjanjem in RC vodenjem Windows konzola sprejme tipko E za
+ročni EMERGENCY (takojšen izklop motorjev, dron pade). Pri nepotrjenem
+pristanku ali EMERGENCY ostane SDK povezava odprta: LAND ponovi
+pristanek, EMERGENCY izklopi motorje, PRISTAL zahteva fizično potrditev
+mirujočih motorjev na tleh. Ponovni vzlet v isti instanci je blokiran.
+Tipka ne deluje neodvisno od blokiranih SDK klicev ali Wi-Fi.
 
 Vsak zagon shrani ciljne in prejete poze med vodenjem v
 `data/optitrack_step/session_*/flight.csv`. Vrstice z izpolnjenim

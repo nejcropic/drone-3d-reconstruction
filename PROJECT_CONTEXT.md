@@ -51,7 +51,8 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
   decembrski zapisi ne zadoščajo. Pasivni snemalnik in časovni callback SDK
   sta pripravljena ter povezana z identifikacijo v sintetičnem testu. Jedro
   namenskega kalibracijskega preizkusa je pripravljeno brez žive vstopne točke;
-  SDK pristajalni recovery, fizična kalibracija in validacija ostajajo odprti.
+  SDK ročni EMERGENCY in zadržanje povezave ob nepotrjenem pristanku sta
+  programsko pripravljena; fizična kalibracija in validacija ostajata odprti.
 - Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
   30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
   Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.

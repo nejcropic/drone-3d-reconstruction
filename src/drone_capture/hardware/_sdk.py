@@ -52,6 +52,7 @@ class Backend(Protocol):
     def get_current_state(self) -> dict: ...
     def takeoff(self) -> None: ...
     def land(self) -> None: ...
+    def emergency(self) -> None: ...
     def send_rc_control(self, lr: int, fb: int, ud: int, yaw: int) -> None: ...
     def end(self) -> None: ...
     def streamon(self) -> None: ...
@@ -105,6 +106,8 @@ class _SdkDriver:
         self._clock, self._sleep = clock, sleep
         self._backend: Backend | None = None
         self._may_be_flying = False
+        self._landing_pending = False
+        self._flight_inhibited = False
 
     def __enter__(self):
         if self._backend is not None:
@@ -137,6 +140,8 @@ class _SdkDriver:
                 "telemetry_cached": dict(backend.get_current_state())}
 
     def check_rc(self, command: RC) -> None:
+        if self._flight_inhibited:
+            raise RuntimeError("Po varnostni prekinitvi RC ni več dovoljen.")
         if max(abs(v) for v in command.channels) > self.rc_limit:
             raise ValueError(f"RC presega nastavljeno omejitev ±{self.rc_limit}.")
 
@@ -184,8 +189,8 @@ class _SdkDriver:
     @contextmanager
     def flight(self) -> Iterator["_SdkDriver"]:
         backend = self._ready()
-        if self._may_be_flying:
-            raise RuntimeError("Let je že aktiven ali pristanek še ni potrjen.")
+        if self._may_be_flying or self._flight_inhibited:
+            raise RuntimeError("Let je že aktiven ali varnostno blokiran.")
         battery = self.status()["battery_percent"]
         if battery < self.min_battery:
             raise RuntimeError(f"Baterija {battery}% je pod mejo {self.min_battery}%.")
@@ -206,6 +211,7 @@ class _SdkDriver:
         with self._rc_session() as backend:
             deadline = self._clock() + seconds
             while self._clock() < deadline:
+                self.check_rc(command)
                 backend.send_rc_control(*command.channels)
                 self._sleep(min(_RC_PERIOD, max(0.0, deadline - self._clock())))
 
@@ -270,36 +276,75 @@ class _SdkDriver:
     @contextmanager
     def _rc_session(self) -> Iterator[Backend]:
         backend = self._ready()
-        if not self._may_be_flying:
-            raise RuntimeError("RC je dovoljen samo v aktivnem flight() bloku.")
+        if not self._may_be_flying or self._flight_inhibited:
+            raise RuntimeError("RC je dovoljen samo v aktivnem, neblokiranem letu.")
         with _cleanup_after(lambda: backend.send_rc_control(0, 0, 0, 0)):
             yield backend
 
+    @property
+    def landing_pending(self) -> bool:
+        return self._landing_pending
+
+    def _retain_for_recovery(self) -> None:
+        self._may_be_flying = True
+        self._landing_pending = True
+        self._flight_inhibited = True
+
+    def _recovery_error(self) -> RuntimeError:
+        error = RuntimeError("SDK pristanek NI potrjen; potrebna je fizična potrditev operaterja.")
+        error.preserve_drone_wifi = True
+        return error
+
+    def emergency_stop(self) -> None:
+        """Explicit operator command only; no acknowledgement or landing confirmation."""
+        backend = self._ready()
+        if not self._may_be_flying:
+            raise RuntimeError("Ni aktivnega leta ali nepotrjenega pristanka.")
+        self._retain_for_recovery()
+        logger.critical("Ročni EMERGENCY: ukaz ne potrjuje ustavitve motorjev.")
+        backend.emergency()
+
+    def confirm_landed(self) -> None:
+        """Operator has physically verified ground contact and stopped motors."""
+        if not self._landing_pending:
+            raise RuntimeError("Ni SDK pristanka, ki čaka na potrditev.")
+        self._landing_pending = False
+        self._may_be_flying = False
+        # Keep the flight inhibit until a new driver instance is created.
+
     def land(self) -> None:
         backend = self._ready()
-        # A failed zero command must never prevent the actual landing command.
         try:
-            backend.send_rc_control(0, 0, 0, 0)
-        except Exception:
-            logger.exception("Pošiljanje RC=0 ni uspelo; vseeno poskušam pristati.")
-        for attempt in range(2):
+            # A failed zero command must never prevent the actual landing command.
             try:
-                backend.land()
-                self._may_be_flying = False
-                return
+                backend.send_rc_control(0, 0, 0, 0)
             except Exception:
-                logger.exception("Pristanek ni potrjen (poskus %s/2).", attempt + 1)
-        raise RuntimeError("Pristanek NI potrjen po dveh poskusih.")
+                logger.exception("Pošiljanje RC=0 ni uspelo; vseeno poskušam pristati.")
+            for attempt in range(2):
+                try:
+                    backend.land()
+                    if not self._landing_pending:
+                        self._may_be_flying = False
+                    return
+                except Exception:
+                    logger.exception("Pristanek ni potrjen (poskus %s/2).", attempt + 1)
+            raise self._recovery_error()
+        except BaseException as exc:
+            self._retain_for_recovery()
+            exc.preserve_drone_wifi = True
+            raise
 
     def _land_if_flying(self) -> None:
+        if self._landing_pending:
+            raise self._recovery_error()
         if self._may_be_flying:
             self.land()
 
     def close(self) -> None:
         if self._backend is None:
             return
+        self._land_if_flying()
         try:
-            with _cleanup_after(self._backend.end):
-                self._land_if_flying()
+            self._backend.end()
         finally:
             self._backend = None
