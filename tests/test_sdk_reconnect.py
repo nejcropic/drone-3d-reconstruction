@@ -95,6 +95,13 @@ def test_long_poll_gap_does_not_make_old_packet_fresh():
     assert m.observe(dict(s), 4.05).fresh
 
 
+def test_poll_delayed_after_cache_read_is_not_reported_fresh():
+    m = TelemetryMonitor()
+    m.observe({"bat": 80}, 1)
+    delayed = m.observe({"bat": 80}, 1.05, completed_at=1.5)
+    assert not delayed.fresh and delayed.age_upper_bound_seconds == .5
+
+
 def test_invalid_packets_and_backwards_clock():
     m = TelemetryMonitor()
     m.observe({"bat": 80}, 1)
@@ -162,6 +169,16 @@ def test_late_response_does_not_authorize_recovery():
         with pytest.raises(TimeoutError, match='deadline'):
             drone.reconnect(timeout_seconds=.4)
         assert len([e for e in backend.events if isinstance(e, tuple)]) == 1
+
+
+def test_late_probe_rejected_even_with_time_left_in_overall_budget():
+    drone, backend, _ = driver()
+    backend.command_duration = .51
+    with drone:
+        drone.status()
+        with pytest.raises(TimeoutError, match="deadline"):
+            drone.reconnect(max_attempts=1)
+        assert [e[0] for e in backend.events if isinstance(e, tuple)] == ["command"]
 
 
 def test_reconnect_guard_during_flight_and_retained_landing():

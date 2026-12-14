@@ -5,8 +5,10 @@ OptiTrack coordinates. This layer does not implement an external flight controll
 """
 
 from contextlib import contextmanager
+from functools import partial
 import logging
 import math
+from threading import Lock, current_thread
 import time
 from typing import Callable, Iterator, Protocol
 
@@ -21,6 +23,7 @@ logger = logging.getLogger(__name__)
 CAMERA_PROFILES = {1: 5, 2: 4, 3: 3, 4: 2, 5: 1}
 _RC_PERIOD = 0.05
 _RC_SEQUENCE_MAX_SAMPLES = 200
+_sdk_registry_lock = Lock()
 
 
 def _run_cleanup(cleanup: Callable[[], None], primary: BaseException | None = None) -> None:
@@ -70,16 +73,82 @@ class FrameReader(Protocol):
     def stop(self) -> None: ...
 
 
+def _battery_percent(response: str) -> int:
+    if not response.isascii() or not response.isdecimal() or not 0 <= int(response) <= 100:
+        raise RuntimeError("Invalid SDK battery response.")
+    return int(response)
+
+
 def create_backend(host: str) -> Backend:
     # Lazy import keeps help, dry-run and unit tests completely offline.
-    from djitellopy import Tello
+    from djitellopy.tello import Tello, drones
+
+    class SessionTello(Tello):
+        """One consumer of DJITelloPy 2.5.0's per-host response queue."""
+
+        _next_send = 0.0
+        takeoff_uncertain = False
+
+        def send_command_with_return(self, command, timeout=Tello.RESPONSE_TIMEOUT):
+            # Upstream enforces integer timeouts, uses wall time, and accepts
+            # queued replies from earlier requests. Keep its socket and receiver.
+            now = time.monotonic()
+            deadline = now + timeout
+            if now < self._next_send:
+                time.sleep(min(timeout, self._next_send - now))
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"SDK deadline before {command}")
+            responses = self.get_own_udp_object()["responses"]
+            responses.clear()
+            self.send_command_without_return(command)
+            self._next_send = time.monotonic() + self.TIME_BTW_COMMANDS
+            while (remaining := deadline - time.monotonic()) > 0:
+                if responses:
+                    self._next_send = time.monotonic() + self.TIME_BTW_COMMANDS
+                    return responses.pop(0).decode("ascii").strip()
+                time.sleep(min(0.01, remaining))
+            raise TimeoutError(f"SDK response timeout for {command}")
+
+        def send_control_command(self, command, timeout=Tello.RESPONSE_TIMEOUT):
+            # The upstream substring check also accepts "not ok".
+            response = self.send_command_with_return(command, timeout)
+            if response.lower() != "ok":
+                self.raise_result_error(command, response)
+            return True
+
+        def takeoff(self):
+            # A late takeoff reply can be indistinguishable from a LAND ACK.
+            self.takeoff_uncertain = True
+            super().takeoff()
+            self.takeoff_uncertain = False
+
+        def query_battery(self):
+            return _battery_percent(self.send_command_with_return("battery?"))
+
+        def end(self):
+            # Only the driver decides when to land. In particular, PRISTAL
+            # after lost LAND replies must not cause another implicit LAND.
+            with _sdk_registry_lock:
+                self.is_flying = False
+                try:
+                    super().end()
+                finally:
+                    # A streamoff timeout must not leave the host registered.
+                    drones.pop(host, None)
+
+        def __del__(self):
+            # A late upstream destructor can also unregister a newer session.
+            pass
 
     Tello.LOGGER.propagate = _has_file_logging()
     if Tello.LOGGER.propagate:
         Tello.LOGGER.removeHandler(Tello.HANDLER)
         Tello.LOGGER.setLevel(logging.DEBUG)
     # Do not automatically repeat an unacknowledged takeoff.
-    return Tello(host=host, retry_count=1)
+    with _sdk_registry_lock:
+        if host in drones:
+            raise RuntimeError("SDK session already open for this host.")
+        return SessionTello(host=host, retry_count=1)
 
 
 class _SdkDriver:
@@ -108,6 +177,7 @@ class _SdkDriver:
         self._factory = backend_factory
         self._clock, self._sleep = clock, sleep
         self._backend: Backend | None = None
+        self._owner = None
         self._may_be_flying = False
         self._landing_pending = False
         self._flight_inhibited = False
@@ -122,6 +192,7 @@ class _SdkDriver:
         except BaseException as exc:
             _run_cleanup(backend.end, exc)
             raise
+        self._owner = current_thread()
         self._backend = backend
         self._telemetry = TelemetryMonitor()
         return self
@@ -132,6 +203,8 @@ class _SdkDriver:
     def _ready(self) -> Backend:
         if self._backend is None:
             raise RuntimeError("Povezava ni odprta; uporabi 'with TelloDriver()'.")
+        if self._owner is not current_thread():
+            raise RuntimeError("SDK session requires its owner thread.")
         return self._backend
 
     def status(self) -> dict:
@@ -148,17 +221,18 @@ class _SdkDriver:
         """Read the SDK cache without a command or a blocking network wait."""
         now = self._clock()
         state = self._ready().get_current_state()
-        return self._telemetry.observe(state, now, max_age_seconds=max_age_seconds)
+        return self._telemetry.observe(state, now, max_age_seconds=max_age_seconds,
+                                       completed_at=self._clock())
 
     def reconnect(self, *, max_attempts=3, timeout_seconds=5.0) -> dict:
         """Re-enter SDK mode on the retained backend, not during active control.
 
         Only command-mode and battery probes are sent. A fresh state packet
         after the probes is required. This is not a flight-resume authorization.
-        The upstream UDP wait can overshoot its requested timeout; do not call
-        this synchronous method from a control callback.
+        Never call this synchronous method from a control callback.
         """
         if (type(max_attempts) is not int or not 1 <= max_attempts <= 3
+                or type(timeout_seconds) not in (int, float)
                 or not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= 5):
             raise ValueError("Invalid SDK reconnect bounds.")
         backend = self._ready()
@@ -169,11 +243,13 @@ class _SdkDriver:
         last_error = "Recovery deadline expired."
 
         def probe(command):
-            remaining = deadline - self._clock()
+            now = self._clock()
+            probe_deadline = min(deadline, now + 0.5)
+            remaining = probe_deadline - now
             if remaining <= 0:
                 raise TimeoutError("SDK reconnect deadline expired.")
-            response = backend.send_command_with_return(command, timeout=min(0.5, remaining))
-            if self._clock() >= deadline:
+            response = backend.send_command_with_return(command, timeout=remaining)
+            if self._clock() >= probe_deadline:
                 raise TimeoutError("SDK reconnect deadline expired.")
             if not isinstance(response, str):
                 raise RuntimeError("Invalid SDK response.")
@@ -185,20 +261,18 @@ class _SdkDriver:
             try:
                 if probe("command").lower() != "ok":
                     raise RuntimeError("SDK command mode not acknowledged.")
-                battery = probe("battery?")
-                if not battery.isascii() or not battery.isdecimal() or not 0 <= int(battery) <= 100:
-                    raise RuntimeError("Invalid SDK battery response.")
+                battery = _battery_percent(probe("battery?"))
                 # Reject cache already present after the probes, even if valid.
                 self._telemetry = TelemetryMonitor()
                 self.telemetry_status()
                 telemetry_deadline = min(deadline, self._clock() + 0.5)
-                while self._clock() < telemetry_deadline:
-                    self._sleep(min(0.05, telemetry_deadline - self._clock()))
+                while (remaining := telemetry_deadline - self._clock()) > 0:
+                    self._sleep(min(0.05, remaining))
                     if self._clock() >= telemetry_deadline:
                         break
                     status = self.telemetry_status()
-                    if status.fresh and self._clock() < deadline:
-                        return dict(connected=True, attempts=attempts, battery_percent=int(battery),
+                    if status.fresh and self._clock() < telemetry_deadline:
+                        return dict(connected=True, attempts=attempts, battery_percent=battery,
                                     telemetry_age_upper_bound_seconds=status.age_upper_bound_seconds,
                                     landing_pending=self._landing_pending)
                 raise TimeoutError("No new telemetry after SDK probes.")
@@ -259,13 +333,19 @@ class _SdkDriver:
             yield reader
 
     @contextmanager
-    def flight(self) -> Iterator["_SdkDriver"]:
+    def flight(self, *, before_takeoff=None) -> Iterator["_SdkDriver"]:
         backend = self._ready()
         if self._may_be_flying or self._flight_inhibited:
             raise RuntimeError("Let je že aktiven ali varnostno blokiran.")
         battery = self.status()["battery_percent"]
         if battery < self.min_battery:
             raise RuntimeError(f"Baterija {battery}% je pod mejo {self.min_battery}%.")
+        if before_takeoff is not None:
+            # Finish SDK command pacing before checking time-sensitive inputs.
+            self._sleep(0.1)
+            before_takeoff()
+            if self._ready() is not backend or self._flight_inhibited or self._may_be_flying:
+                raise RuntimeError("SDK session changed during preflight.")
         # Set BEFORE takeoff: a lost ACK does not prove the drone stayed down.
         self._may_be_flying = True
         with _cleanup_after(self._land_if_flying):
@@ -331,9 +411,9 @@ class _SdkDriver:
                 except BaseException as error:
                     if started_at is not None:
                         ended_at = self._clock()
-                        _run_cleanup(lambda: on_dispatch_timed(command, "failed", started_at, ended_at), error)
+                        _run_cleanup(partial(on_dispatch_timed, command, "failed", started_at, ended_at), error)
                     if on_dispatch is not None:
-                        _run_cleanup(lambda cmd=command: on_dispatch(cmd, "failed"), error)
+                        _run_cleanup(partial(on_dispatch, command, "failed"), error)
                     raise
                 if started_at is not None:
                     on_dispatch_timed(command, "completed", started_at, self._clock())
@@ -350,7 +430,12 @@ class _SdkDriver:
         backend = self._ready()
         if not self._may_be_flying or self._flight_inhibited:
             raise RuntimeError("RC je dovoljen samo v aktivnem, neblokiranem letu.")
-        with _cleanup_after(lambda: backend.send_rc_control(0, 0, 0, 0)):
+
+        def neutralize():
+            if self._may_be_flying and not self._flight_inhibited and self._backend is backend:
+                backend.send_rc_control(0, 0, 0, 0)
+
+        with _cleanup_after(neutralize):
             yield backend
 
     @property
@@ -378,6 +463,7 @@ class _SdkDriver:
 
     def confirm_landed(self) -> None:
         """Operator has physically verified ground contact and stopped motors."""
+        self._ready()
         if not self._landing_pending:
             raise RuntimeError("Ni SDK pristanka, ki čaka na potrditev.")
         self._landing_pending = False
@@ -386,20 +472,28 @@ class _SdkDriver:
 
     def land(self) -> None:
         backend = self._ready()
-        try:
-            # A failed zero command must never prevent the actual landing command.
+        # Even Ctrl+C during neutralization must reach the landing attempt.
+        with _cleanup_after(lambda: self._request_land(backend)):
             try:
-                backend.send_rc_control(0, 0, 0, 0)
+                if not self._flight_inhibited:
+                    backend.send_rc_control(0, 0, 0, 0)
             except Exception:
                 logger.exception("Pošiljanje RC=0 ni uspelo; vseeno poskušam pristati.")
+
+    def _request_land(self, backend) -> None:
+        try:
             for attempt in range(2):
                 try:
                     backend.land()
-                    if not self._landing_pending:
-                        self._may_be_flying = False
-                    return
                 except Exception:
                     logger.exception("Pristanek ni potrjen (poskus %s/2).", attempt + 1)
+                    continue
+                if self._landing_pending:
+                    return
+                if getattr(backend, "takeoff_uncertain", False) is True:
+                    raise self._recovery_error()
+                self._may_be_flying = False
+                return
             raise self._recovery_error()
         except BaseException as exc:
             self._retain_for_recovery()
@@ -415,8 +509,10 @@ class _SdkDriver:
     def close(self) -> None:
         if self._backend is None:
             return
+        self._ready()
         self._land_if_flying()
         try:
             self._backend.end()
         finally:
             self._backend = None
+            self._owner = None

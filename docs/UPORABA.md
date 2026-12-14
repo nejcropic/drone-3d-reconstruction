@@ -149,12 +149,12 @@ Adaptivni način je eksperiment, ni privzet v `simulate_orbit`.
 Zastarela poza blokira napredovanje do treh novih kontinuiranih poz.
 Okno zajema uporablja čas reference, dejanski čas zapisa pa ostane
 v stolpcu `elapsed`. Dodatna stolpca `trajectory_time_s` in
-`speed_scale` ločita oba časa. `actual_duration_s` pri adaptivnem
-načinu pomeni trenutek doseženega konca reference (prazno pri
+`speed_scale` ločita oba časa. `actual_duration_s` pri obeh
+načinih pomeni trenutek doseženega konca reference (prazno pri
 prekinitvi pred koncem); `elapsed_s` je čas zadnjega zapisanega koraka.
 
-Simulacija je omejena na približno petkratnik nominalnega trajanja
-in 4 s; ne pomeni dovoljenega fizičnega časa leta. Fizični regulator,
+Adaptivna referenca ima na voljo petkratnik nominalnega trajanja
+in po zaključku še 4 s za umirjanje. To ni dovoljen fizični čas leta. Fizični regulator,
 varovala in kalibracija ostajajo nespremenjeni.
 [Rezultati](context/MERITVE.md#adaptivno-napredovanje-po-trajektoriji).
 
@@ -168,7 +168,9 @@ uv run --locked python -m scripts.identify_dynamics fit measurements.csv command
 Drugi ukaz zahteva namenske meritve. Pasivna podpora za snemanje je
 pripravljena, obstoječi fizični preizkus pa še ne zapisuje teh dveh datotek. `measurements.csv` je izvorni OptiTrack CSV,
 `commands.csv` ima stolpce
-`dispatch_monotonic_seconds,rc_lr,rc_fb,rc_ud,rc_yaw,rc_dispatch`.
+`dispatch_monotonic_seconds,completed_monotonic_seconds,rc_lr,rc_fb,rc_ud,rc_yaw,rc_dispatch`.
+Pri starejših datotekah je čas zaključka neobvezen. Klici se ne smejo
+prekrivati. Pri ritmu 20 Hz je največji sprejeti razmik začetkov 75 ms.
 Zapis naj vsebuje ločeno lokalno časovno oznako vsakega SDK klica,
 vključno z nevtralnimi ukazi; `completed` ni potrditev prejema drona.
 Oba dnevnika morata uporabljati isto lokalno monotono uro. En vhodni
@@ -194,15 +196,16 @@ Izpis `recording.json` vsebuje število napak, izpadov in zapisov; stanje
 `recorded` pomeni zaključen programski zapis, ne potrjene kalibracije.
 RC vrstice se zapišejo ob normalnem ali obravnavanem izhodu, ob prisilni
 ustavitvi procesa pa se lahko izgubijo. `started`, `failed` in
-`review_required` zahtevajo pregled pred identifikacijo.
+`review_required` zahtevajo pregled. Če je ob ukazih `recording.json`,
+identifikator zahteva stanje `recorded` in oba CSV v isti mapi.
 Jedro `examples/drone/optitrack_calibration.py` poveže obstoječi varovani
 preizkus s snemalnikom. Posamezen izoliran impulz je obdan z nevtralnima
 intervaloma, zapis pa vključuje `trial.json`. Uporabi obstoječe meje
 odmika, zasuka, svežine poze, RC in časa. Uspešen izid `sdk_landing_ack`
 ni dokaz fizičnega pristanka; preveri tudi `recording.json`.
-Za zdaj ni žive vstopne točke, menija ali dovoljenega fizičnega izvajanja.
-Pred nadaljevanjem je potreben pregled SDK postopka ob nepotrjenem pristanku
-in laboratorijska potrditev varnostnih pogojev.
+Za zdaj ni žive vstopne točke ali menija. Postopek ob nepotrjenem
+pristanku je preverjen v simulaciji. Pred fizičnim izvajanjem je potrebna
+ločena laboratorijska potrditev varnostnih pogojev.
 
 Izhodni JSON vsebuje efektivni zamik, časovno konstanto, vektor
 ojačenj, drift, RMSE in opozorila. Oznaka `candidate_only` ni potrditev
@@ -441,4 +444,4 @@ in logični rok petih sekund. Če je Wi-Fi odklopljen, ga moraš
 najprej obnoviti ročno. Uspešen RECONNECT ne potrdi pristanka;
 še vedno sta na voljo LAND in ročni EMERGENCY, zaključek pa zahteva
 fizični PRISTAL. API je sinhron in ni namenjen klicu iz RC zanke.
-Automatsko nadaljevanje po izpadu je trenutno le offline preizkušeno.
+Nadaljevanje po izpadu je preizkušeno samo v simulaciji.

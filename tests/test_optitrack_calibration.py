@@ -34,9 +34,7 @@ def test_trial_core(monkeypatch, failure):
             return OptiTrackSnapshot(OptiTrackSampleState.VALID, m, 0., m.frame_number)
 
     class Recorder:
-        invalid_count = timeout_count = 0
-
-        def check(self):
+        def check_continuity(self):
             if failure == "recording" and any(any(rc.channels) for rc in sent):
                 raise RuntimeError("recording failed")
 
@@ -44,7 +42,9 @@ def test_trial_core(monkeypatch, failure):
             calls.append(args)
 
     @contextmanager
-    def flight():
+    def flight(*, before_takeoff):
+        sleep(.1)
+        before_takeoff()
         events.append("takeoff")
         try:
             yield
@@ -94,7 +94,7 @@ def test_invalid_trial_rejected_before_io(tmp_path, command, confirmed):
 def test_runner_wraps_flight_in_recording_context(monkeypatch, tmp_path):
     events = []
     output = tmp_path / "trial"
-    recorder = object()
+    recorder = SimpleNamespace(wait_until_ready=lambda: events.append("ready"))
 
     @contextmanager
     def record(tracker, folder):
@@ -113,5 +113,6 @@ def test_runner_wraps_flight_in_recording_context(monkeypatch, tmp_path):
     monkeypatch.setattr(calibration, "record_calibration", record)
     monkeypatch.setattr(calibration, "_execute", execute)
     monkeypatch.setattr(calibration, "write_optitrack_metadata", metadata)
-    calibration.run_trial(None, None, output, command=RC(2), ground_confirmed=True)
-    assert events == ["record_start", "started", "execute", "sdk_landing_ack", "record_end"]
+    drone = SimpleNamespace(check_rc=lambda rc: events.append(rc))
+    calibration.run_trial(drone, None, output, command=RC(2), ground_confirmed=True)
+    assert events == [RC(2), "record_start", "started", "ready", "execute", "sdk_landing_ack", "record_end"]

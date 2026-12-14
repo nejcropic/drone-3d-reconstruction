@@ -59,10 +59,12 @@ class VideoFrameSampler:
                 self._error = exc
 
     def start(self):
-        if self._thread is not None:
-            raise RuntimeError("Create a new sampler for a new session.")
-        self._thread = Thread(target=self._run, name="video-frame-sampler", daemon=False)
-        self._thread.start()
+        with self._lock:
+            if self._thread is not None or self._stop.is_set():
+                raise RuntimeError("Create a new sampler for a new session.")
+            worker = Thread(target=self._run, name="video-frame-sampler", daemon=False)
+            worker.start()
+            self._thread = worker
         return self
 
     def latest(self, *, after_sequence=0, max_age_seconds=0.1):
@@ -82,10 +84,12 @@ class VideoFrameSampler:
         self._stop.set()
 
     def wait(self, timeout=None):
-        if self._thread is None:
+        with self._lock:
+            worker = self._thread
+        if worker is None:
             raise RuntimeError("Sampler has not started.")
-        self._thread.join(timeout)
-        if self._thread.is_alive():
+        worker.join(timeout)
+        if worker.is_alive():
             raise TimeoutError("Video sampler still active; keep the reader open.")
         with self._lock:
             if self._error is not None:
@@ -166,11 +170,14 @@ class PoseTimeline:
 
     def __init__(self, measurements, *, max_gap_seconds=0.05, source_to_host_offset_seconds=None):
         self._samples = tuple(measurements)
+        receive = tuple(m.received_monotonic_seconds for m in self._samples)
         if source_to_host_offset_seconds is None:
-            self._times = tuple(m.received_monotonic_seconds for m in self._samples)
+            self._times = receive
         else:
             # A single source clock can be mapped to host time using an explicit offset.
             if (not math.isfinite(source_to_host_offset_seconds)
+                    or not all(map(math.isfinite, receive))
+                    or any(b < a for a, b in zip(receive, receive[1:]))
                     or len({(m.rigid_body_id, m.session_generation) for m in self._samples}) != 1
                     or any(m.source_timestamp_seconds is None for m in self._samples)):
                 raise ValueError("Source-clock alignment requires one body/session and finite source times.")
@@ -190,15 +197,19 @@ class PoseTimeline:
         if not math.isfinite(target):
             raise ValueError("Invalid corrected timestamp.")
         index = bisect_left(self._times, target)
-        if index < len(self._times) and self._times[index] == target:
-            sample = self._samples[index]
-            pose = _spatial(sample)
-            return PoseMatch(target, pose, sample.frame_number, sample.frame_number, 0.0) if pose else None
+        # Subtracting the delay may round an exact sample just across a
+        # boundary. Allow only floating point resolution, not a time window.
+        resolution = 2 * math.ulp(target)
+        for i in (index, index - 1):
+            if 0 <= i < len(self._times) and abs(self._times[i] - target) <= resolution:
+                sample = self._samples[i]
+                pose = _spatial(sample)
+                return PoseMatch(target, pose, sample.frame_number, sample.frame_number, 0.0) if pose else None
         if index == 0 or index == len(self._times):
             return None  # No extrapolation.
         a, b = self._samples[index - 1:index + 1]
         gap = self._times[index] - self._times[index - 1]
-        if (gap > self._max_gap or a.rigid_body_id != b.rigid_body_id
+        if (gap > self._max_gap + resolution or a.rigid_body_id != b.rigid_body_id
                 or a.session_generation != b.session_generation or b.frame_number <= a.frame_number):
             return None
         pa, pb = _spatial(a), _spatial(b)

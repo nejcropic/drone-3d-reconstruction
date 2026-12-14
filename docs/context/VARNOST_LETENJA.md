@@ -1,6 +1,6 @@
 # Native let: incident, varovala in dokazi
 
-Posodobljeno 13. decembra 2026. Pred spreminjanjem strojnega vodenja preberi ta dokument.
+Posodobljeno 14. decembra 2026. Pred spreminjanjem strojnega vodenja preberi ta dokument.
 Trenutni status je v [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 ## Incident 174906
@@ -141,9 +141,13 @@ vrnitve na začetno točko. Obstoječa asimetrična meja -X ostane; zato
 lahko zavrne tudi namerni negativni odziv. Ne sproščaj je brez pregleda.
 SDK cleanup ob nepotrjenem pristanku zdaj zadrži backend. Jedro še
 ni vključeno v meni ali zagonski skript, ker strojna validacija ostaja odprta.
-Testi z lažnim SDK izvajalnikom in izseki obstoječih funkcij v ločenem
-okolju preverjajo zaporedje in 13 primerov, ne fizičnega pristanka
-ali celotnega testnega sklopa.
+Pred vzletom mora ukaz prestati tudi nastavljeno mejo gonilnika. Snemalnik
+mora v 100 ms zapisati novo meritev. Če zapis zaostaja več kot 100 ms,
+se preizkus ob naslednji kontroli prekine. Pri kalibraciji in kratkem premiku
+se po poizvedbi o bateriji in premoru SDK tik pred vzletom ponovno preveri
+nova zvezna poza istega telesa in seje, stara največ 80 ms. Preverjanje je
+sinhrono. Med blokiranim vzletom, pristankom ali operacijo diska ni zagotovila
+o odzivnem času. Celoten preizkus na fizičnem sistemu ostaja odprt.
 
 
 ### Ročni SDK EMERGENCY in kritična meja
@@ -164,9 +168,12 @@ uporabiti mejo dovoljenega prostora, ne odmika od začetka.
 Tipka ni neodvisni watchdog: med blokiranim SDK klicem, zamrznitvijo
 procesa ali izgubo Wi-Fi ne zagotavlja odziva. Potrebna sta opazovalec
 in fizično zavarovan prostor brez ljudi v območju leta oziroma padca.
-Strojna validacija ni izvedena. Šest novih testov jedra je uspešnih
-z lažnim backendom v izoliranem okolju; celotna zbirka in konzolni
-preizkus še nista izvedena.
+Po blokadi tudi zaključevanje zanke in operaterski LAND ne pošljeta RC=0.
+V običajnem letu prekinitev med pošiljanjem RC=0 še vedno sproži poskus LAND.
+Primeri `drone_hover`, `drone_movement`, `optitrack_step` in jedro kalibracije
+ob nepotrjenem pristanku ohranijo operatersko zanko znotraj kontekstov gonilnika
+in Wi-Fi. Pri lastnem klicu `flight()` mora to zagotoviti klicatelj.
+Konzolni preizkus tipke in strojna validacija ostajata odprta.
 
 
 ### Eksperimentalna obnova povezav (offline)
@@ -192,9 +199,10 @@ dokončen. Zunanji izvajalnik mora nato preiti v obstoječi postopek
 pristanka/recovery; samodejnega EMERGENCY ni. Pri nedosegljivem dronu
 niti LAND niti EMERGENCY nista zagotovljena.
 
-16 novih testov odločitvene logike je uspelo lokalno. Strojna integracija
-in celotna zbirka nista preverjeni; fizična 200 ms meja v regulatorju,
-meje kratkega preizkusa in obstoječa varovala ostanejo nespremenjeni.
+Ponovljeni okvir med normalnim napredovanjem sproži HOLD. Med obnovo
+se prej videni okvirji, tudi tisti iz časa nedosegljivosti SDK, ne štejejo
+znova. Vrnitev na starejšo sejo ne odobri nadaljevanja. Meja 200 ms v
+regulatorju in meje kratkega preizkusa ostajajo nespremenjene.
 
 
 ### SDK reconnect in offline priklop regulatorja
@@ -205,14 +213,25 @@ leta ali v zadržanem stanju po napaki. Ne zapira ali ponovno ustvarja
 DJITelloPy objekta, ne spreminja protokola in ne pošilja RC, vzleta,
 pristanka ali EMERGENCY. V največ treh poskusih zahteva odgovor
 na command in veljaven številski odgovor battery?, nato nov
-telemetrijski paket. Omejitev 5 s je logični rok: DJITelloPy uporablja
-blokirajoče čakanje in lahko dejanski čas preseže. Poznega odgovora
-ne šteje kot uspeh. UDP odgovori niso korelirani s posameznimi
+telemetrijski paket. Omejitev 5 s je logični rok. Čakanje na vsak odgovor
+pri obnovi ima svoj monotoni rok do 0,5 s. Čas razporejanja niti,
+beleženja ali pošiljanja lahko preseže rok. UDP odgovori niso korelirani s posameznimi
 zahtevami, zato niti obnovljena komunikacija ne dokazuje izvedbe
 ukaza ali stanja leta. Obnova ne odpravi blokade RC/vzleta ali
 potrebe po fizični potrditvi pristanka. V operaterski zanki SDK je
 dodan ročni RECONNECT; vsak operaterski klic ima svoj proračun.
 Če je WLAN odklopljen, ga mora operater najprej obnoviti.
+
+Zasebni adapter uporablja vtičnico in sprejemnike DJITelloPy 2.5.0.
+Pred pošiljanjem ukaza z odgovorom izprazni staro vrsto, zahteva celoten
+`ok` pri krmilnih ukazih in obide celoštevilsko omejitev čakanja knjižnice.
+Pozen paket, ki prispe po praznjenju vrste, ostaja dvoumen. Ob nepotrjenem
+vzletu poskusi pristati in zahteva PRISTAL tudi po prejetem `ok`.
+Pri običajnem uspešnem LAND program še vedno zaključi na podlagi ACK.
+Operater mora fizično preveriti pristanek. Samodejni LAND iz `end()` ali
+destruktorja knjižnice je preprečen. Zapiranje je izrecna naloga lastnika
+seje. Ponoven vstop v SDK ne ustvari novih sprejemnih niti in ne more
+popraviti že ustavljene sprejemne niti knjižnice.
 
 `TelloDriver.telemetry_status()` bere predpomnilnik brez omrežnih
 ukazov. Pri pripeti različici DJITelloPy 2.5.0 receiver zamenja slovar
@@ -235,7 +254,7 @@ Fizični 200 ms recovery ter obstoječi guardi ostanejo nespremenjeni.
 Dejanski WLAN reconnect, neblokirajoče omrežne operacije med letom,
 fizična integracija in strojna validacija še niso izvedeni.
 
-Lokalno je uspelo 46 ciljnih testov (24 novih, 22 predhodnih).
-Izvorna koda regulatorja in poti se ujema s stanjem veje, testni
-backend in manjkajoči deli paketa so nadomeščeni z lažnimi moduli.
-Celotne zaklenjene testne zbirke ni bilo mogoče pognati.
+Preverjanje 14. decembra je vključilo zaklenjeno zbirko pytest in
+`tests/test_sdk_backend.py` z nameščeno knjižnico ter simuliranim UDP
+brez omrežnih vtičnic. To preverja programske prehode in zaporedje klicev.
+Ne dokazuje vedenja firmware, dostave paketov ali fizične ustavitve motorjev.

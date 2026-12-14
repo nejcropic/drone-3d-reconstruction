@@ -119,3 +119,21 @@ def test_active_reconnect_prevents_motion_even_with_healthy_inputs():
     p = RecoveryPolicy(flight_deadline=20)
     d = step(p, 0, tello_attempt_busy=True)
     assert d.action == Action.HOLD and not d.neutral_rc
+
+
+def test_recovery_cannot_replay_frames_seen_before_link_ready():
+    policy = RecoveryPolicy(flight_deadline=20)
+    step(policy, 0, 1)
+    step(policy, .05, 10, tello_ready=False)
+    for i, frame in enumerate((8, 9, 10, 11, 12)):
+        assert step(policy, .1 + i*.05, frame).action == Action.HOLD
+    assert step(policy, .35, 13).reason == "recovered"
+
+
+def test_session_rollback_and_unverified_zone_cannot_resume():
+    policy = RecoveryPolicy(flight_deadline=20)
+    step(policy, 0, 1)
+    step(policy, .05, pose_key=(15, 1, 1))
+    for frame in (2, 3, 4):
+        assert step(policy, frame*.05, frame).action == Action.HOLD
+    assert step(policy, .25, pose_key=None, in_zone=False).action == Action.ABORT

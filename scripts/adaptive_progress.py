@@ -11,7 +11,7 @@ class AdaptiveProgress:
 
     def __init__(self):
         self.phase = 0.0
-        self.scale = 1.0
+        self.scale = 0.0
         self.finished_at = None
         self._last_time = None
         self._last_pose = None
@@ -20,22 +20,25 @@ class AdaptiveProgress:
 
     def reference(self, path, now, snapshot, previous_command, limit):
         dt = 0.0 if self._last_time is None else now - self._last_time
+        if not math.isfinite(now) or dt < 0:
+            raise ValueError("Invalid trajectory clock.")
         self._last_time = now
-        self.phase = min(path.duration, self.phase + dt * self.scale)
-        target = path.at(self.phase)
-        if self.phase >= path.duration:
-            if self.finished_at is None:
-                self.finished_at = now
-            self.scale = 0.0
-            return target
         pose = _read_pose(snapshot, now)
-        if (pose is None or (self._last_pose is not None and
+        if (pose is None or dt > 0.1 or (self._last_pose is not None and
                 (not _continuous(self._last_pose, pose) or pose.stream != self._last_pose.stream
                  or pose.frame <= self._last_pose.frame or pose.received <= self._last_pose.received))):
             self._fresh = 0
         else:
             self._fresh += 1
             self._last_pose = pose
+        if self._fresh >= 3:
+            self.phase = min(path.duration, self.phase + dt * self.scale)
+        target = path.at(self.phase)
+        if self.phase >= path.duration:
+            if self.finished_at is None:
+                self.finished_at = now
+            self.scale = 0.0
+            return target
         # Smooth RC utilization, but stop immediately on tracking loss.
         load = max(map(abs, previous_command.channels)) / limit
         self._load += (load - self._load) * dt / (0.25 + dt)

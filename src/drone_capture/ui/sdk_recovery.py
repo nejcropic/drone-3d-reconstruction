@@ -1,9 +1,22 @@
 """Manual recovery on the retained SDK transport; never auto-trigger emergency."""
 
+from contextlib import contextmanager
 import logging
 import time
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def recover_sdk_landing(drone):
+    """Keep the caller's driver and Wi-Fi contexts alive after flight failure."""
+    try:
+        yield
+    except BaseException as error:
+        if drone.sdk_landing_pending:
+            handle_sdk_landing(drone)
+            error.preserve_drone_wifi = False
+        raise
 
 
 def handle_sdk_landing(drone):
@@ -27,6 +40,9 @@ def handle_sdk_landing(drone):
                 logger.error("Brez fizične potrditve povezave ne zapiram.")
         except (KeyboardInterrupt, EOFError):
             logger.error("Povezava ostaja odprta. Fizično preveri dron.")
-            time.sleep(0.2)
+            try:
+                time.sleep(0.2)
+            except KeyboardInterrupt:
+                continue
         except Exception as exc:
             logger.error("SDK recovery: %s. Povezavo ohranjam.", exc)

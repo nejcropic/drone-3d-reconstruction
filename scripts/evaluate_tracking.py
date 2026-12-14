@@ -126,6 +126,8 @@ def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
     duration_limit = path.duration if progress is None else 5 * path.duration
     for tick in range(math.ceil((duration_limit + 4) * 20) + 1):
         now = tick / 20
+        if progress is not None and progress.finished_at is None and now > duration_limit:
+            raise TimeoutError("Adaptive simulation exceeded duration limit.")
         sample = observed
         if 35 <= tick < 35 + dropout:
             sample = OptiTrackSnapshot(OptiTrackSampleState.NO_DATA, None, None, tick)
@@ -164,8 +166,6 @@ def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
                          for old, new in zip(velocity, demand))
         position = tuple(p + v / 20 for p, v in zip(position, velocity[:3]))
         yaw += velocity[3] / 20
-    if progress is not None and progress.finished_at is None:
-        raise TimeoutError("Adaptive simulation exceeded duration limit.")
     tail = max(errors[-21:])
     return Result(1000 * _rmse(errors), _rmse(angles), 1000 * max(errors), 1000 * tail,
                   1000 * overshoot, tail <= 0.02 and max(angles[-21:]) <= 3)

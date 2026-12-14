@@ -57,6 +57,7 @@ def test_tracking_loss_aborts_and_preserves_partial_session(tmp_path):
     output = tmp_path / "orbit"
     result = run_orbit(circle(), output, dropout=10)
     assert result["outcome"] == "aborted"
+    assert result["actual_duration_s"] is None
     assert result["saved_views"] == 1
     assert len(rows(output / "flight.csv")) > 1
     captures = rows(output / "capture_metadata.csv")

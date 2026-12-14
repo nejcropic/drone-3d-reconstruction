@@ -48,13 +48,11 @@ class RecoveryTracking:
         dt = 0.0 if self._previous_time is None else now - self._previous_time
         self._previous_time = now
         pose = _read_pose(snapshot, now)
-        if pose is not None and not snapshot.measurement.reported_tracking_valid:
-            pose = None
         key = None
         in_zone = None
         if pose is not None:
             key = (pose.body, pose.stream, pose.frame)
-            in_zone = bool(self._in_safe_zone(pose))
+            in_zone = self._in_safe_zone(pose) is True
             previous = self._previous_pose
             if previous is not None:
                 in_zone = in_zone and _continuous(previous, pose)
@@ -67,7 +65,7 @@ class RecoveryTracking:
                 self._previous_pose = pose
         # A long scheduler gap is itself a loss of control readiness.
         decision = self._policy.step(now, pose_key=key, in_zone=in_zone, tello_ready=tello_ready,
-                                     resume_ready=resume_ready and dt <= 0.1,
+                                     resume_ready=resume_ready is True and dt <= 0.1,
                                      optitrack_transport_lost=optitrack_transport_lost,
                                      tello_attempt_busy=tello_attempt_busy)
         if decision.action != Action.RUN:

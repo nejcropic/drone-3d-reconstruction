@@ -7,7 +7,8 @@ from drone_capture._optitrack_hold import _read_pose
 from drone_capture.models import RC
 from drone_capture.storage.calibration import record_calibration
 from drone_capture.storage.optitrack import write_optitrack_metadata
-from examples.drone.optitrack_step import wait_for_stable_hover, within_step_limits
+from drone_capture.ui.sdk_recovery import recover_sdk_landing
+from examples.drone.optitrack_step import check_preflight_pose, wait_for_stable_hover, within_step_limits
 
 
 # Fixed short trial for offline verification. Do not extend existing flight limits.
@@ -28,6 +29,7 @@ def run_trial(drone, tracker, output, *, command: RC, ground_confirmed=False):
     if (not isinstance(command, RC) or sum(v != 0 for v in command.channels) != 1
             or max(map(abs, command.channels)) > 10):
         raise ValueError("One nonzero RC channel within the existing limit required.")
+    drone.check_rc(command)
     output = Path(output)
     plan = dict(command=list(command.channels), pre_ticks=_PRE_TICKS,
                 pulse_ticks=_PULSE_TICKS, post_ticks=_POST_TICKS, rate_hz=20)
@@ -35,7 +37,9 @@ def run_trial(drone, tracker, output, *, command: RC, ground_confirmed=False):
         trial_path = output / "trial.json"
         write_optitrack_metadata(trial_path, dict(plan, outcome="started"))
         try:
-            _execute(drone, tracker, recorder, command)
+            recorder.wait_until_ready()
+            with recover_sdk_landing(drone):
+                _execute(drone, tracker, recorder, command)
         except BaseException as error:
             try:
                 write_optitrack_metadata(trial_path, dict(plan, outcome="failed", error=str(error),
@@ -47,24 +51,24 @@ def run_trial(drone, tracker, output, *, command: RC, ground_confirmed=False):
 
 
 def _execute(drone, tracker, recorder, command):
-    def check_recording():
-        recorder.check()
-        if recorder.invalid_count or recorder.timeout_count:
-            raise TimeoutError("Calibration recording lost tracking continuity.")
-
     def read_current():
-        check_recording()
+        recorder.check_continuity()
         snapshot = tracker.latest_status
         current = _read_pose(snapshot, monotonic())
-        if current is None or not snapshot.measurement.reported_tracking_valid:
+        if current is None:
             raise TimeoutError("No fresh valid OptiTrack pose.")
         return snapshot, current
 
     _, preflight = read_current()
-    with drone.flight():
+
+    def before_takeoff():
+        recorder.check_continuity()
+        check_preflight_pose(tracker, preflight)
+
+    with drone.flight(before_takeoff=before_takeoff):
         flight_start = monotonic()
         _, start, _, initial = wait_for_stable_hover(
-            tracker, lambda *args: check_recording(), flight_start + 2, preflight)
+            tracker, lambda *args: recorder.check_continuity(), flight_start + 2, preflight)
         previous = start
         tick = 0
 
@@ -94,4 +98,4 @@ def _execute(drone, tracker, recorder, command):
         drone.rc_feedback(sample, on_dispatch_timed=recorder.on_dispatch)
         if tick != _PRE_TICKS + _PULSE_TICKS + _POST_TICKS:
             raise RuntimeError("Incomplete calibration sequence.")
-        check_recording()
+        recorder.check_continuity()

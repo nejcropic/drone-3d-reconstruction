@@ -127,7 +127,7 @@ class TelloDriver:
 
     @contextmanager
     def _operation(self, adapter, name):
-        if self._active_operation:
+        if self._active_operation or self.sdk_landing_pending:
             raise RuntimeError("Let ali videoprikaz je že aktiven.")
         self._use(adapter)
         self._active_operation = name
@@ -148,9 +148,12 @@ class TelloDriver:
             yield reader
 
     @contextmanager
-    def flight(self):
-        with self._operation(self._sdk, "flight") as adapter, adapter.flight():
-            yield self
+    def flight(self, *, before_takeoff=None):
+        """Optionally recheck time-sensitive guards after the SDK battery query."""
+        with self._operation(self._sdk, "flight") as adapter:
+            context = adapter.flight() if before_takeoff is None else adapter.flight(before_takeoff=before_takeoff)
+            with context:
+                yield self
 
     @contextmanager
     def photo_hover(self, *, ground_confirmed=False, max_seconds=90, telemetry_timeout=3):
@@ -224,10 +227,14 @@ class TelloDriver:
         Both sample() and optional on_dispatch(command, status) run synchronously.
         Optional on_dispatch_timed(command, status, started, completed) records
         actual SDK feedback calls using the host monotonic clock, not cleanup calls.
-        A completed send is not a drone acknowledgement. Always attempt RC=0 on exit.
+        A completed send is not a drone acknowledgement. Attempt RC=0 on exit
+        only while flight control is still active and permitted.
         """
         self._require_sdk_flight()
-        self._sdk.rc_feedback(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed)
+        if on_dispatch_timed is None:
+            self._sdk.rc_feedback(sample, on_dispatch=on_dispatch)
+        else:
+            self._sdk.rc_feedback(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed)
 
     def _require_sdk_flight(self) -> None:
         if self._active_operation != "flight":
@@ -257,6 +264,8 @@ class TelloDriver:
             self._use(self._sdk).land()
 
     def close(self) -> None:
+        if self._current is self._sdk:
+            self._sdk._ready()  # Reject a foreign thread before detaching the session.
         if self._active_operation == "native_landing_unconfirmed":
             error = RuntimeError(
                 "Native povezava ostane odprta: pristanek ni potrjen. "

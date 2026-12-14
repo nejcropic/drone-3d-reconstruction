@@ -1,6 +1,6 @@
 # Potrjene meritve zajema
 
-Posodobljeno 13. decembra 2026. Tu so zbrani odločilni rezultati.
+Posodobljeno 14. decembra 2026. Tu so zbrani odločilni rezultati.
 Izvorni CSV/JSON/slike ostajajo v data/. Uporaba skript je v [navodilih](../UPORABA.md).
 
 ## Fotografija proti video sličici
@@ -206,7 +206,7 @@ ne dokaz stabilnosti ali umeritev za let.
 
 ## Offline primerjava hitrosti obleta
 
-Preizkus 13. decembra uporablja 2 kroga polmera 1 m na višinah 0,6 in 1 m,
+Ponovitev 14. decembra uporablja 2 kroga polmera 1 m na višinah 0,6 in 1 m,
 60 pogledov, 20 Hz, omejitev reference zasuka 5 °/s in rampo 1 s.
 Položajna toleranca zajema je 20 mm, kotna 3°, časovno okno ±0,25 s.
 Vsaka kombinacija 6 hitrosti in 4 scenarijev ima 3 ponovitve (semena 0–2).
@@ -244,8 +244,7 @@ je arhivska ocena občutljivosti, ne kalibracija. Preizkus kaže omejitev
 nominalnega modela in nevarnost nasičenja, ne varnega delovnega območja
 dejanskega drona. Ne zvišuj fizičnih omejitev na tej podlagi.
 Ponovitev: `uv run --locked python -m scripts.evaluate_orbit_speed`.
-Lokalno preverjanje je uporabilo relevantne prenesene dele simulatorja
-in regulatorja; celotne testne zbirke repozitorija ni bilo mogoče pognati.
+Ponovitev je uporabila 72 zagonov `run_trial` iz zaklenjenega okolja projekta.
 
 
 ## Adaptivno napredovanje po trajektoriji
@@ -263,16 +262,16 @@ PD-regulator in simulacijski model ostaneta enaka. Časovno okno
 zajema je zdaj v času reference, zato upočasnitev ne izpusti pogledov
 samo zaradi zamude v dejanskem času. Primerjava ni meritev kakovosti slike.
 
-Pri 36 mm/s so bili izvedeni 3 novi adaptivni zagoni na scenarij
-(12 skupaj), primerjani z 12 obstoječimi fiksnimi zagoni.
+Pri 36 mm/s so bili 14. decembra izvedeni 3 adaptivni zagoni na scenarij
+(12 skupaj), primerjani z 12 fiksnimi zagoni iz iste ponovitve.
 Položajni RMSE in trajanje sta povprečji, število zajemov je minimum.
 
 | Scenarij | RMSE fiksno → adaptivno [mm] | Zajemi fiksno → adaptivno | Trajanje adaptivno [s] | Uspeh adaptivno |
 |---|---:|---:|---:|---:|
-| Nominalni | 13,02 → 10,88 | 60 → 60 | 428,75 | 3/3 |
-| Šibek odziv | 825,71 → 17,12 | 1 → 60 | 1291,37 | 3/3 |
-| RC ±10 | 833,88 → 6,49 | 1 → 60 | 701,40 | 3/3 |
-| 4,16× odziv, 400 ms | 55,85 → — | 2 → 39 | prekinitev pri 1806,60 | 0/3 |
+| Nominalni | 13,02 → 10,88 | 60 → 60 | 428,82 | 3/3 |
+| Šibek odziv | 825,71 → 17,12 | 1 → 60 | 1291,38 | 3/3 |
+| RC ±10 | 833,88 → 6,49 | 1 → 60 | 701,48 | 3/3 |
+| 4,16× odziv, 400 ms | 55,85 → — | 2 → 39 | zadnji korak pri 1802,55 | 0/3 |
 
 Fiksna referenca traja 360,52 s. Pri neuspešnih adaptivnih zagonih
 ni celotnega RMSE. Uspeh 3/12 → 9/12 pomeni dosežen konec s
@@ -281,8 +280,9 @@ in neuspeh visoko ojačenega modela kažejo omejitev metode. Adaptivni
 čas ne nadomesti identifikacije dinamike, ni dokaz stabilnosti in ne
 dovoljuje podaljšanja fizičnega leta. Vsi testi ostajajo offline.
 Ponovitev: `uv run --locked python -m scripts.evaluate_adaptive_orbit`.
-Lokalno je uspelo 30 ciljnih testov na kopijah relevantnih modulov;
-celotna testna zbirka ni bila ponovno izvedena.
+Čas reference miruje že ob prvem izpadu. Petkratnik nominalnega
+trajanja omejuje napredovanje. Dodatne 4 s so namenjene le umirjanju
+po doseženem koncu poti.
 
 
 ## Offline identifikacija dinamike
@@ -305,11 +305,11 @@ Za LR so predpisana ojačenja X/Y/Z (-2,000; 0,300; 5,000) mm/s/RC,
 ocenjena (-1,995; 0,305; 4,992), RMSE 0,256 mm.
 Za yaw je predpisano -0,600 in ocenjeno -0,602 °/s/RC.
 To je preizkus algoritma na istem razredu modela, ne dokaz
-primernosti modela za dron. Deset novih ciljnih testov je uspešnih.
+primernosti modela za dron.
 
 Iz priloženih zapisov 10. decembra: flight.csv 89 vrstic in 0 RC
 klicev, flight_2.csv 101 in 0, flight_new/flight.csv 19 in 9.
 Noben zapis nima popolne ločene časovne osi ukazov ter izoliranega
 impulza z nevtralnima intervaloma; ocen ne izračunamo.
 Fizični zajem namenskih zapisov še ni integriran, omejitve leta
-ostanejo nespremenjene. Celotna testna zbirka ni bila ponovno izvedena.
+ostanejo nespremenjene.

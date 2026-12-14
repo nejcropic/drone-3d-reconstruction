@@ -146,3 +146,25 @@ def test_csv_alignment(tmp_path):
     assert a["pose_matched"] == "True" and a["pose_frame"] == "rigid_body"
     assert float(a["x_m"]) == pytest.approx(0.02)
     assert b["pose_matched"] == "False" and b["x_m"] == ""
+
+
+def test_noncommuting_camera_and_body_rotations():
+    s = math.sqrt(.5)
+    result = camera_pose(SpatialPose((1, 2, 3), (0, s, 0, s)),
+                         translation_body_m=(1, 2, 3),
+                         quaternion_body_from_camera_xyzw=(s, 0, 0, s))
+    assert result.position_m == pytest.approx((4, 4, 2))
+    assert result.quaternion_xyzw == pytest.approx((.5, .5, -.5, .5))
+
+
+def test_roundoff_at_exact_sample_next_to_invalid_pose():
+    timeline = PoseTimeline([measurement(1, .05), measurement(2, .06, valid=False)])
+    assert timeline.match(.15, relative_delay_seconds=.1).before_frame == 1
+    assert timeline.match(.15 - 1e-8, relative_delay_seconds=.1) is None
+
+
+@pytest.mark.parametrize("receive", [-1., math.nan])
+def test_source_clock_does_not_hide_invalid_receiver_clock(receive):
+    with pytest.raises(ValueError):
+        PoseTimeline([measurement(1, 0.), replace(measurement(2, .02), received_monotonic_seconds=receive)],
+                     source_to_host_offset_seconds=0.)

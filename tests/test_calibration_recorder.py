@@ -119,3 +119,37 @@ def test_timeout_is_visible(tmp_path):
     with record_calibration(Tracker(), output) as recorder:
         wait_for(lambda: recorder.timeout_count > 0)
     assert json.loads((output / "recording.json").read_text())["status"] == "review_required"
+
+
+def test_preflight_cannot_use_an_old_queued_pose(tmp_path):
+    tracker = Tracker()
+    tracker.push(1, received=monotonic()-1)
+    with pytest.raises(TimeoutError), record_calibration(tracker, tmp_path / "trial") as recorder:
+        recorder.wait_until_ready()
+
+
+def test_overlapping_calls_and_repeated_frame(tmp_path):
+    tracker = Tracker()
+    with record_calibration(tracker, tmp_path / "trial") as recorder:
+        tracker.push(1)
+        recorder.wait_until_ready()
+        tracker.push(1)
+        wait_for(lambda: recorder.invalid_count == 1)
+        now = monotonic()
+        recorder.on_dispatch(RC(), "completed", now, now + .06)
+        with pytest.raises(ValueError):
+            recorder.on_dispatch(RC(2), "completed", now + .05, now + .055)
+
+
+def test_stalled_writer_blocks_trial_even_without_worker_exception(monkeypatch, tmp_path):
+    from drone_capture.storage import calibration
+
+    tracker = Tracker()
+    now = monotonic()
+    monkeypatch.setattr(calibration, "monotonic", lambda: now)
+    with record_calibration(tracker, tmp_path / "trial") as recorder:
+        tracker.push(1, received=now)
+        recorder.wait_until_ready()
+        now += .11
+        with pytest.raises(TimeoutError, match="persisted"):
+            recorder.check_continuity()

@@ -1,6 +1,6 @@
 # Arhitektura in tehnične omejitve
 
-Posodobljeno 13. decembra 2026. Za uporabo in ukaze glej [navodila](../UPORABA.md),
+Posodobljeno 14. decembra 2026. Za uporabo in ukaze glej [navodila](../UPORABA.md),
 za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 ## Razdelitev kode
@@ -34,6 +34,13 @@ Prvi izbrani protokol se zaklene pred odpiranjem povezave in ostane izbran tudi,
 če se odpiranje ne posreči. Za drug protokol začni novo sejo in ponovno vklopi
 dron; native callbacki pripadajo konkretni povezovalni seji.
 
+Odprto sejo SDK uporablja samo lastniška nit. Zasebni adapter prepreči
+drugo registracijo istega gostitelja v skupnem slovarju DJITelloPy in
+upravlja čakanje na odgovor z monotono uro. Obnovitev in omejitve UDP
+so opisane v [varnostnem pregledu](VARNOST_LETENJA.md#sdk-reconnect-in-offline-priklop-regulatorja).
+Opcijski `flight(before_takeoff=...)` pokliče preverjanje po poizvedbi
+o bateriji in premoru SDK. Izjema prepreči pošiljanje vzletnega ukaza.
+
 Viri protokolov in knjižnic so [DJITelloPy](https://github.com/damiafuentes/DJITelloPy),
 [TelloPy](https://github.com/hanyazou/TelloPy),
 [SDK 2.0](https://dl-cdn.ryzerobotics.com/downloads/Tello/Tello%20SDK%202.0%20User%20Guide.pdf)
@@ -54,7 +61,8 @@ ostaja ločen API.
 `sample()` po istem absolutnem urniku kot `rc_sequence`. Vrnjeni `RC` preveri
 in pošlje, `None` zaključi zanko. Rok 25 ms preveri pred izračunom in pred
 pošiljanjem. Po največ 200 ukazih brez zaključka sproži napako. Ob izhodu
-poskusi RC=0, izjema iz zanke sproži pristanek pri izhodu iz `flight()`.
+med aktivnim letom poskusi RC=0, izjema iz zanke sproži pristanek pri
+izhodu iz `flight()`. Po ročnem EMERGENCY sta oba samodejna koraka blokirana.
 `on_dispatch(command, status)` beleži izid klica. Oba povratna klica sta
 sinhrona. Zanke ne uporabljaj za blokirajoči zajem, čakanje na NatNet ali
 ponovno povezovanje. Ustavitev procesa ali blokiran klic ustavita tudi nadzor.
@@ -204,9 +212,13 @@ ekstrinzičnimi parametri; rezultat je camera-to-world v metrih.
 V četrtkovem measurements.csv je 1680/3601 zaporednih lokalnih intervalov
 enakih nič, medtem ko so izvorni intervali 8,333 ms. Offline skripta
 lahko uporabi izvorni čas z mediano časovne razlike, vendar je to
-približna preslikava, ne meritev zakasnitve ali drifta. Pri 900 umetnih
-časih slik pri 30 Hz in umetnem zamiku 0,10 s je povezala 837 poz,
-63 zavrnila. Največji interval povezanih vzorcev je bil 8,333 ms.
+približna preslikava, ne meritev zakasnitve ali drifta. Preverjanje na
+`data/lab/measurements.csv` z zamikom 0,10 s je uporabilo 900 umetnih
+časov slik `t0 + i/30 + 0.10` za i od 0 do 899. Pri začetku na prvem
+času prejema (2590,171 s) se je povezalo 834 poz, največji interval je
+bil 8,333 ms. Pri začetku na prvem preslikanem izvornem času
+(2590,175 s) je bilo 835 neposrednih ujemanj. Mediana odmika ur je
+361,416667 s. Tudi pri preslikavi mora čas prejema ostati nepadajoč.
 Rezultat ne potrjuje sinhronizacije fizičnih slik.
 
 
@@ -226,6 +238,7 @@ ohraniti lastna varovala. Ob prisilni ustavitvi se RC medpomnilnik lahko
 izgubi. Namenska fizična kalibracija ostaja odprta.
 
 Sintetični test poveže dejanski SDK adapter z lažnim backendom, lažni
-NatNet, oba CSV izvoza in offline identifikator. Lokalno je uspelo
-11 novih testov in 10 predhodnih testov identifikacije na kopijah
-relevantnih modulov. Celotna testna zbirka ni bila ponovno izvedena.
+NatNet, oba CSV izvoza in offline identifikator. Jedro preizkusa pred
+vzletom počaka na prvo zapisano pozo. Med preizkusom preverja tudi
+starost zadnje zapisane poze, veljavnost, vrstni red okvirjev ter telo
+in sejo. Zapisovalnik ima enega porabnika vrste in enega pisca ukazov.

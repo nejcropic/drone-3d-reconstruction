@@ -7,10 +7,18 @@ from pathlib import Path
 from threading import Event, Thread
 from time import monotonic
 
+from ..models import OptiTrackSampleState
 from .optitrack import append_optitrack_measurement, open_optitrack_csv, write_optitrack_metadata
 
 COMMAND_FIELDS = ("dispatch_monotonic_seconds", "completed_monotonic_seconds",
                   "rc_lr", "rc_fb", "rc_ud", "rc_yaw", "rc_dispatch")
+
+
+def _continuous_sample(previous, current):
+    dt = current.received_monotonic_seconds - previous.received_monotonic_seconds
+    return (0 <= dt <= 0.1 and current.rigid_body_id == previous.rigid_body_id
+            and current.session_generation == previous.session_generation
+            and current.frame_number > previous.frame_number)
 
 
 class _CalibrationRecorder:
@@ -19,14 +27,17 @@ class _CalibrationRecorder:
         self._writer, self._stream = writer, stream
         self._max_commands = max_commands
         self._stop = Event()
+        self._ready = Event()
         self._error = None
         self._commands = []
         self._started = monotonic()
+        self._last_written = None
         self._cutoff = None
         self.pose_count = self.invalid_count = self.timeout_count = 0
         self._thread = Thread(target=self._record_poses, name="calibration-poses")
 
     def _record_poses(self):
+        previous = None
         try:
             while True:
                 try:
@@ -43,11 +54,33 @@ class _CalibrationRecorder:
                     break
                 if measurement.received_monotonic_seconds < self._started:
                     continue  # Discard queued frames from before this recording.
+                if (snapshot.state != OptiTrackSampleState.VALID or not measurement.tracking_valid
+                        or not measurement.reported_tracking_valid
+                        or (previous is not None and not _continuous_sample(previous, measurement))):
+                    self.invalid_count += 1
                 append_optitrack_measurement(self._writer, self._stream, measurement, snapshot)
+                previous = measurement
+                self._last_written = measurement.received_monotonic_seconds
                 self.pose_count += 1
-                self.invalid_count += not (measurement.tracking_valid and measurement.reported_tracking_valid)
+                self._ready.set()
         except Exception as exc:
             self._error = exc
+            self._ready.set()
+
+    def wait_until_ready(self):
+        """Verify that the worker has persisted a new sample before takeoff."""
+        if not self._ready.wait(0.1):
+            raise TimeoutError("Calibration recorder has no new pose.")
+        self.check_continuity()
+
+    def check_continuity(self):
+        """Fail closed even when the worker is blocked in a disk write."""
+        self.check()
+        written = self._last_written
+        if written is None or not 0 <= monotonic() - written <= 0.1:
+            raise TimeoutError("No recent persisted calibration pose.")
+        if self.invalid_count or self.timeout_count:
+            raise TimeoutError("Calibration recording lost tracking continuity.")
 
     def check(self):
         if self._error is not None:
@@ -59,7 +92,8 @@ class _CalibrationRecorder:
             raise RuntimeError("Calibration recording is closed.")
         if (status not in ("completed", "failed") or not all(map(math.isfinite, (started, completed)))
                 or completed < started or started < self._started
-                or (self._commands and started <= self._commands[-1][0])):
+                or (self._commands and (started <= self._commands[-1][0]
+                                        or started < self._commands[-1][1]))):
             raise ValueError("Invalid SDK call timeline.")
         if len(self._commands) >= self._max_commands:
             raise BufferError("Calibration command buffer exhausted.")

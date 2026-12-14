@@ -61,12 +61,20 @@ def within_step_limits(current, previous, start, initial):
             and abs(_angle_delta(current.yaw, start.yaw)) <= 15)
 
 
+def check_preflight_pose(tracker, previous):
+    current = _read_pose(tracker.latest_status, monotonic())
+    if (current is None or current.stream != previous.stream or current.body != previous.body
+            or current.frame <= previous.frame or current.received <= previous.received
+            or not _continuous(previous, current)):
+        raise TimeoutError("Pred vzletom ni nove zvezne poze istega telesa in seje.")
+
+
 def fly_step(drone, tracker, record, *, emergency_requested=None):
     preflight = _read_pose(tracker.latest_status, monotonic())
     if preflight is None:
         raise TimeoutError("Pred vzletom ni sveže veljavne poze OptiTrack.")
 
-    with drone.flight():
+    with drone.flight(before_takeoff=lambda: check_preflight_pose(tracker, preflight)):
         flight_start = monotonic()
         def check_manual_stop():
             if emergency_requested is not None and emergency_requested():
@@ -107,7 +115,7 @@ def fly_step(drone, tracker, record, *, emergency_requested=None):
             if phase == "return" and reached:
                 record("returned", snapshot, now, target)
                 return None
-            if phase == "outbound" and (reached or now >= deadline - 4):
+            if phase == "outbound" and (reached or monotonic() >= deadline - 4):
                 outbound_reached = reached
                 record("outbound_reached" if reached else "outbound_timeout", snapshot, now, target)
                 phase = "return"

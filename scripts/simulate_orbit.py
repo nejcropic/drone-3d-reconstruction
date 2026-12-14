@@ -156,9 +156,12 @@ def run_orbit(points, output: Path, *, speed_m_s=0.024, yaw_rate_deg_s=5,
             if last_time is not None:
                 while next_view < len(views):
                     finish_view(last_time, reason="simulation_aborted" if outcome == "aborted" else "not_captured")
+            finished_at = progress.finished_at if progress is not None else trajectory.duration
+            if last_time is None or (finished_at is not None and last_time < finished_at):
+                finished_at = None
             summary = dict(synthetic=True, outcome=outcome, planned_views=len(views), saved_views=saved,
                            path_duration_s=trajectory.duration, error=error, adaptive=adaptive,
-                           actual_duration_s=(trajectory.duration if not adaptive else progress.finished_at),
+                           actual_duration_s=finished_at,
                            elapsed_s=last_time,
                            tracking_rmse_mm=result.rmse_mm if result else None,
                            tracking_yaw_rmse_deg=result.yaw_rmse_deg if result else None,

@@ -11,16 +11,16 @@ from drone_capture.models import OptiTrackMeasurement
 
 
 def read_poses(path):
+    def number(value):
+        return float(value) if value else None
+
     with Path(path).open(encoding="utf-8-sig", newline="") as stream:
         for row in csv.DictReader(stream):
-            def number(key):
-                return float(row[key]) if row[key] else None
-
             yield OptiTrackMeasurement(
                 int(row["rigid_body_id"]), int(row["frame_number"]),
-                *(number(k) for k in ("x_m", "y_m", "z_m", "qx", "qy", "qz", "qw")),
+                *(number(row[k]) for k in ("x_m", "y_m", "z_m", "qx", "qy", "qz", "qw")),
                 row["tracking_valid"] == "1", row["reported_tracking_valid"] == "1",
-                number("source_timestamp_seconds"), float(row["received_monotonic_seconds"]),
+                number(row["source_timestamp_seconds"]), float(row["received_monotonic_seconds"]),
                 int(row["session_generation"]), row.get("invalid_reason") or None,
             )
 

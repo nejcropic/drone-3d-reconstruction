@@ -87,6 +87,16 @@ def test_normal_landing_unchanged():
     backend.emergency.assert_not_called()
 
 
+def test_interrupt_during_zero_still_attempts_land():
+    drone, backend = setup_driver()
+    backend.send_rc_control.side_effect = KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt), drone, drone.flight():
+        pass
+    backend.land.assert_called_once_with()
+    backend.emergency.assert_not_called()
+    backend.end.assert_called_once_with()
+
+
 def test_emergency_does_not_connect_or_switch_protocol():
     drone, backend = setup_driver()
     with drone:
@@ -111,3 +121,25 @@ def test_recovery_requires_explicit_command(monkeypatch):
         sdk_recovery.handle_sdk_landing(drone)
         backend.emergency.assert_called_once_with()
         assert not drone.sdk_landing_pending
+
+
+def test_recovery_context_handles_interrupted_input_before_cleanup(monkeypatch):
+    drone, backend = setup_driver()
+    backend.land.side_effect = TimeoutError("lost ACK")
+    answers = iter([EOFError(), KeyboardInterrupt(), "PRISTAL"])
+
+    def answer(prompt):
+        backend.end.assert_not_called()
+        command = next(answers)
+        if isinstance(command, BaseException):
+            raise command
+        return command
+
+    monkeypatch.setattr("builtins.input", answer)
+    monkeypatch.setattr(sdk_recovery.time, "sleep", lambda _: None)
+    with pytest.raises(ValueError, match="primary") as error, drone:
+        with sdk_recovery.recover_sdk_landing(drone), drone.flight():
+            raise ValueError("primary")
+    assert error.value.preserve_drone_wifi is False
+    backend.end.assert_called_once_with()
+    backend.emergency.assert_not_called()

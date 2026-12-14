@@ -1,11 +1,10 @@
 """Compare fixed and adaptive reference clocks using the same offline model."""
 
 from datetime import datetime
-from statistics import fmean
 
 from drone_capture.config import load_trajectory_config
 from drone_capture.trajectory import plan_capture_trajectory
-from scripts.evaluate_orbit_speed import ROOT, SCENARIOS, _write, run_trial
+from scripts.evaluate_orbit_speed import ROOT, SCENARIOS, _metric, _write, run_trial
 
 SPEEDS = (0.036,)
 
@@ -16,20 +15,16 @@ def summarize(rows):
         key = row["speed_m_s"], row["scenario"], row["adaptive"]
         groups.setdefault(key, []).append(row)
     for (speed, scenario, adaptive), runs in groups.items():
-        def mean(name):
-            values = [r[name] for r in runs if r[name] is not None]
-            return fmean(values) if values else None
-
         yield dict(speed_m_s=speed, scenario=scenario, adaptive=adaptive, trials=len(runs),
                    completed=sum(r["outcome"] == "completed" for r in runs),
                    aborted=sum(r["outcome"] == "aborted" for r in runs),
                    saved_min=min(r["saved_views"] for r in runs),
                    planned_views=runs[0]["planned_views"],
-                   actual_duration_mean_s=mean("actual_duration_s"),
-                   elapsed_mean_s=mean("elapsed_s"),
-                   rmse_mean_mm=mean("tracking_rmse_mm"),
-                   yaw_rmse_mean_deg=mean("tracking_yaw_rmse_deg"),
-                   rc_limit_fraction_mean=mean("rc_limit_fraction"))
+                   actual_duration_mean_s=_metric(runs, "actual_duration_s"),
+                   elapsed_mean_s=_metric(runs, "elapsed_s"),
+                   rmse_mean_mm=_metric(runs, "tracking_rmse_mm"),
+                   yaw_rmse_mean_deg=_metric(runs, "tracking_yaw_rmse_deg"),
+                   rc_limit_fraction_mean=_metric(runs, "rc_limit_fraction"))
 
 
 def evaluate(points, output):

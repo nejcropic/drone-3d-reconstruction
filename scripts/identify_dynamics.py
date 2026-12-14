@@ -30,8 +30,13 @@ def _command_pulse(rows):
         raise ValueError("Complete successful SDK call records are required (not delivery ACKs).")
     times = np.array([float(r["dispatch_monotonic_seconds"]) for r in rows])
     rc = np.array([[int(r[k]) for k in FIELDS] for r in rows])
+    if "completed_monotonic_seconds" in rows[0]:
+        ends = np.array([float(r["completed_monotonic_seconds"]) for r in rows])
+        if (not np.isfinite(ends).all() or np.any(ends < times)
+                or np.any(ends[:-1] > times[1:])):
+            raise ValueError("Invalid or overlapping SDK calls.")
     if (not np.isfinite(times).all() or np.any(np.diff(times) <= 0)
-            or np.any(np.diff(times) > 0.15) or np.any(np.abs(rc) > 100)):
+            or np.any(np.diff(times) > 0.075) or np.any(rc < -100) or np.any(rc > 100)):
         raise ValueError("Invalid, unordered or discontinuous command log.")
     active = np.flatnonzero(np.any(rc != 0, axis=1))
     if not len(active) or active[0] == 0 or active[-1] == len(rc) - 1:
@@ -114,6 +119,12 @@ def _fit(t, observations, start, stop, amplitude):
 
 def identify(pose_csv, command_csv, *, source_clock=False):
     """Fit an effective first-order response; never write controller calibration."""
+    folder = Path(command_csv).parent
+    metadata = folder / "recording.json"
+    if metadata.exists():
+        record = json.loads(metadata.read_text(encoding="utf-8"))
+        if record.get("status") != "recorded" or Path(pose_csv).parent.resolve() != folder.resolve():
+            raise ValueError("Require one completed calibration recording.")
     commands, start, stop, axis, amplitude = _command_pulse(_rows(command_csv))
     times, xyz, yaw, offset = _poses(_rows(pose_csv), source_clock)
     # Trim to coverage by recorded SDK calls; no assumption outside their range.

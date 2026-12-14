@@ -32,7 +32,7 @@ class RecoveryPolicy:
 
     def __init__(self, *, flight_deadline, timeout=5.0, max_attempts=3, retry_interval=0.5):
         if (not all(math.isfinite(x) for x in (flight_deadline, timeout, retry_interval))
-                or not 0 < timeout <= 5 or retry_interval <= 0
+                or not 0 < timeout <= 5 or retry_interval < 0.5
                 or type(max_attempts) is not int or not 1 <= max_attempts <= 3):
             raise ValueError("Invalid recovery bounds.")
         self._flight_deadline = flight_deadline
@@ -42,7 +42,6 @@ class RecoveryPolicy:
         self._last_time = -math.inf
         self._deadline = None
         self._last_pose = None
-        self._candidate = None
         self._fresh_count = 0
         self._attempts = 0
         self._last_attempt = -math.inf
@@ -62,21 +61,28 @@ class RecoveryPolicy:
             return Decision(Action.ABORT, self._aborted)
         if now >= self._flight_deadline:
             return self._abort("flight_deadline")
-        if pose_key is not None and in_zone is False:
+        if in_zone is False:
             return self._abort("outside_safe_zone")
         if self._deadline is not None and now >= self._deadline:
             return self._abort("recovery_timeout")
 
-        pose_ok = pose_key is not None and in_zone is True and not optitrack_transport_lost
-        if pose_ok and self._last_pose is not None:
-            if pose_key[0] != self._last_pose[0]:
+        tello_ready = tello_ready is True and tello_attempt_busy is False
+        pose_ok = pose_key is not None and in_zone is True and optitrack_transport_lost is False
+        previous = self._last_pose
+        if pose_ok and previous is not None:
+            if pose_key[0] != previous[0]:
                 return self._abort("rigid_body_changed")
-            if pose_key[1] < self._last_pose[1] or (
-                    pose_key[1] == self._last_pose[1] and pose_key[2] < self._last_pose[2]):
-                pose_ok = False
-        same_session = self._last_pose is None or pose_key is not None and pose_key[:2] == self._last_pose[:2]
-        if self._deadline is None and pose_ok and same_session and tello_ready and resume_ready and not tello_attempt_busy:
+            pose_ok = pose_key[1:] >= previous[1:]
+        new_frame = pose_ok and pose_key != previous
+        if new_frame:
+            # Remember frames seen while the SDK was down, too. They cannot
+            # be replayed as evidence of recovery when it becomes available.
             self._last_pose = pose_key
+            if previous is not None and pose_key[1] != previous[1]:
+                self._fresh_count = 0
+        ready = pose_ok and tello_ready and resume_ready is True
+        if (self._deadline is None and ready and new_frame
+                and (previous is None or pose_key[1] == previous[1])):
             return Decision(Action.RUN, "healthy")
         if self._deadline is None:
             self._deadline = min(now + self._timeout, self._flight_deadline)
@@ -92,26 +98,16 @@ class RecoveryPolicy:
             self._last_attempt = now
             request_tello = True
 
-        if not (pose_ok and tello_ready and resume_ready) or tello_attempt_busy:
-            self._candidate = None
+        if not ready:
             self._fresh_count = 0
-        elif pose_key == self._last_pose:
-            self._candidate = None
-            self._fresh_count = 0
-        elif pose_key != self._candidate:
-            if self._candidate is not None and pose_key[:2] == self._candidate[:2] and pose_key[2] > self._candidate[2]:
-                self._fresh_count += 1
-            else:
-                self._fresh_count = 1
-            self._candidate = pose_key
+        elif new_frame:
+            self._fresh_count += 1
             if self._fresh_count >= 3:
-                self._last_pose = pose_key
                 self._deadline = None
-                self._candidate = None
                 self._fresh_count = 0
                 self._attempts = 0
                 self._last_attempt = -math.inf
                 self._optitrack_requested = False
                 return Decision(Action.RUN, "recovered")
-        return Decision(Action.HOLD, "recovering", neutral_rc=tello_ready and not tello_attempt_busy,
+        return Decision(Action.HOLD, "recovering", neutral_rc=tello_ready,
                         reconnect_optitrack=request_optitrack, reconnect_tello=request_tello)

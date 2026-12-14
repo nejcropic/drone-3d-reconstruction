@@ -1,7 +1,5 @@
 import math
 
-import pytest
-
 from drone_capture.models import OptiTrackMeasurement, OptiTrackSnapshot, OptiTrackSampleState, RC
 from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory
 from scripts.connection_recovery import Action
@@ -126,3 +124,12 @@ def test_outside_zone_not_masked_by_unordered_frame():
     tick(c, 0, 1)
     r = tick(c, .05, 0, snapshot=pose(.05, 0, x=.31))
     assert r.decision.action == Action.ABORT
+
+
+def test_same_cached_snapshot_does_not_authorize_capture_or_progress():
+    c = tracker()
+    sample = pose(0, 0)
+    tick(c, 0, 0, snapshot=sample)
+    r = tick(c, .05, 0, snapshot=sample)
+    assert r.decision.action == Action.HOLD
+    assert not r.capture_allowed and r.trajectory_time_s == 0

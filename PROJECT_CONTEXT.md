@@ -1,6 +1,6 @@
 # Trenutno stanje projekta
 
-Posodobljeno 13. decembra 2026. Kratek vstopni dokument za nadaljevanje dela.
+Posodobljeno 14. decembra 2026. Kratek vstopni dokument za nadaljevanje dela.
 Navodila uporabe so v [README](README.md), pravila dela v [AGENTS](AGENTS.md).
 
 ## Cilj in trenutna faza
@@ -52,13 +52,13 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
   sta pripravljena ter povezana z identifikacijo v sintetičnem testu. Jedro
   namenskega kalibracijskega preizkusa je pripravljeno brez žive vstopne točke;
   SDK ročni EMERGENCY in zadržanje povezave ob nepotrjenem pristanku sta
-  programsko pripravljena; fizična kalibracija in validacija ostajata odprti.
+  preizkušena v simulaciji. Fizična kalibracija in validacija ostajata odprti.
 - Offline avtomat obnove povezav `scripts.connection_recovery` preverja
   premor do 5 s, največ tri zahteve za SDK reconnect in pogoje za nadaljevanje.
   `TelloDriver.reconnect` obnovi že odprto SDK sejo v mirovanju ali ob
   nepotrjenem pristanku; pasivni nadzor telemetrije in offline priklop na
-  regulator sta testirana. Wi-Fi obnova in samodejni reconnect med letom
-  ostajata odprta.
+  regulator sta testirana. Preverjena je tudi pripeta DJITelloPy 2.5.0 s
+  simuliranim UDP. Samodejne obnove Wi-Fi ali nadaljevanja leta ni.
 - Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
   30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
   Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.

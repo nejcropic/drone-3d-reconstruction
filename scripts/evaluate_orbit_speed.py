@@ -28,15 +28,16 @@ def run_trial(points, speed, scenario, seed, *, adaptive=False):
     return dict(speed_m_s=speed, scenario=scenario, seed=seed, **settings, **result)
 
 
+def _metric(runs, name, aggregate=fmean):
+    values = [r[name] for r in runs if r[name] is not None]
+    return aggregate(values) if values else None
+
+
 def summarize(rows):
     groups = {}
     for row in rows:
         groups.setdefault((row["speed_m_s"], row["scenario"]), []).append(row)
     for (speed, scenario), runs in groups.items():
-        def metric(name, aggregate):
-            values = [r[name] for r in runs if r[name] is not None]
-            return aggregate(values) if values else None
-
         yield dict(speed_m_s=speed, scenario=scenario, trials=len(runs),
                    duration_s=runs[0]["path_duration_s"],
                    completed=sum(r["outcome"] == "completed" for r in runs),
@@ -44,11 +45,11 @@ def summarize(rows):
                    settled=sum(r["settled"] for r in runs),
                    saved_min=min(r["saved_views"] for r in runs), planned_views=runs[0]["planned_views"],
                    saved_mean=fmean(r["saved_views"] for r in runs),
-                   rmse_mean_mm=metric("tracking_rmse_mm", fmean),
-                   peak_max_mm=metric("tracking_peak_mm", max),
-                   yaw_rmse_mean_deg=metric("tracking_yaw_rmse_deg", fmean),
-                   tail_max_mm=metric("tail_peak_mm", max),
-                   rc_limit_fraction_mean=metric("rc_limit_fraction", fmean))
+                   rmse_mean_mm=_metric(runs, "tracking_rmse_mm"),
+                   peak_max_mm=_metric(runs, "tracking_peak_mm", max),
+                   yaw_rmse_mean_deg=_metric(runs, "tracking_yaw_rmse_deg"),
+                   tail_max_mm=_metric(runs, "tail_peak_mm", max),
+                   rc_limit_fraction_mean=_metric(runs, "rc_limit_fraction"))
 
 
 def _write(path, rows):

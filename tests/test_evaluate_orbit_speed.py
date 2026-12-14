@@ -24,3 +24,14 @@ def test_summary_retains_failures_and_excludes_missing_metrics():
     assert row["completed"] == row["aborted"] == row["settled"] == 1
     assert row["saved_min"] == 1 and row["saved_mean"] == 2
     assert row["rmse_mean_mm"] == 2 and row["rc_limit_fraction_mean"] == pytest.approx(0.2)
+
+
+def test_adaptive_summary_keeps_aborted_durations_separate():
+    from scripts.evaluate_adaptive_orbit import summarize as paired
+
+    points = [CaptureWaypoint(x, 1, 0, 1, 0, True) for x in (0, .05)]
+    fixed = run_trial(points, .024, "nominal", 0)
+    aborted = dict(fixed, adaptive=True, outcome="aborted", actual_duration_s=None)
+    a, b = paired([fixed, aborted])
+    assert a["actual_duration_mean_s"] == fixed["path_duration_s"]
+    assert b["actual_duration_mean_s"] is None and b["aborted"] == 1

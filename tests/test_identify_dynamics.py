@@ -114,3 +114,25 @@ def test_insufficient_pre_interval(tmp_path):
     write(p,rows[90:])
     with pytest.raises(ValueError,match='neutral observations'):
         identify(p,c)
+
+
+def test_one_missing_command_and_overlapping_calls_are_rejected(tmp_path):
+    p, c = trial(tmp_path)
+    with c.open() as stream:
+        rows = list(csv.DictReader(stream))
+    write(c, rows[:20] + rows[21:])
+    with pytest.raises(ValueError, match="discontinuous"):
+        identify(p, c)
+    for row in rows:
+        row["completed_monotonic_seconds"] = float(row["dispatch_monotonic_seconds"]) + .06
+    write(c, rows)
+    with pytest.raises(ValueError, match="overlapping"):
+        identify(p, c)
+
+
+@pytest.mark.parametrize("status", ["started", "failed", "review_required"])
+def test_failed_recording_is_not_a_calibration_candidate(tmp_path, status):
+    p, c = trial(tmp_path)
+    (tmp_path / "recording.json").write_text('{"status":"' + status + '"}')
+    with pytest.raises(ValueError, match="completed calibration"):
+        identify(p, c)

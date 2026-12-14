@@ -35,7 +35,8 @@ def _read_pose(snapshot: OptiTrackSnapshot, now: float) -> _Pose | None:
     if snapshot.state != OptiTrackSampleState.VALID or measurement is None:
         return None
     received = measurement.received_monotonic_seconds
-    if (not measurement.tracking_valid or not 0 <= now - received <= _MAX_POSE_AGE
+    if (not measurement.tracking_valid or not measurement.reported_tracking_valid
+            or not 0 <= now - received <= _MAX_POSE_AGE
             or snapshot.age_seconds is None or not 0 <= snapshot.age_seconds <= _MAX_POSE_AGE):
         return None
     position, quaternion = measurement.position_m, measurement.quaternion_xyzw
