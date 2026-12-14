@@ -191,9 +191,8 @@ ne zagotovljeni časi omrežnih operacij.
 
 Nadaljevanje zahteva tri nove različne veljavne okvirje istega telesa in
 seje, preverjeno varno območje, svežo telemetrijo, stanje leta in
-pripravljenost regulatorja na varen ponovni zagon. Vhodne pogoje mora
-prihodnji izvajalnik sam preveriti. Avtomat ne zna meriti telemetrije,
-zaznati izgube UDP ukazov, vzpostaviti Wi-Fi ali ponastaviti regulatorja.
+pripravljenost regulatorja na varen ponovni zagon. Avtomat prejme
+preverjene pogoje od izvajalnika.
 Ob prekoračitvi varnega območja, roka ali proračuna poskusov je ABORT
 dokončen. Zunanji izvajalnik mora nato preiti v obstoječi postopek
 pristanka/recovery; samodejnega EMERGENCY ni. Pri nedosegljivem dronu
@@ -247,14 +246,50 @@ ne napreduje čas reference, zajem je blokiran. Ob vrnitvi treh svežih
 poz v istem telesu/seji, veljavnih zunanjih pogojih in varnem območju
 se regulator ponovno inicializira, referenčna hitrost naraste v 0,5 s.
 Dovoljenje za zajem še ni geometrijska ali časovna potrditev slike.
-Zunanji izvajalnik mora neodvisno potrditi varno območje, komunikacijo
-in stanje leta. Novi testi vključujejo 2 s izpad poz, napačne okvirje,
-izpad SDK, pretečen rok, prekoračitev območja in ponastavitev regulatorja.
-Fizični 200 ms recovery ter obstoječi guardi ostanejo nespremenjeni.
-Dejanski WLAN reconnect, neblokirajoče omrežne operacije med letom,
-fizična integracija in strojna validacija še niso izvedeni.
 
-Preverjanje 14. decembra je vključilo zaklenjeno zbirko pytest in
-`tests/test_sdk_backend.py` z nameščeno knjižnico ter simuliranim UDP
-brez omrežnih vtičnic. To preverja programske prehode in zaporedje klicev.
-Ne dokazuje vedenja firmware, dostave paketov ali fizične ustavitve motorjev.
+### Neblokirajoči nadzor v simulaciji
+
+`scripts/recovery_watchdog.py` izvaja nadzor ob vsakem krmilnem koraku.
+Začne z nepreverjeno zvezo. Zahteva razpoložljiv Wi-Fi, živi sprejemni
+niti SDK, točen odgovor na `command`, veljavno baterijo in zamenjavo
+telemetrijskega slovarja po obeh odgovorih. Za vsako fazo velja največ
+0,5 s znotraj skupnega roka. Vsak nov poskus odobri isti avtomat.
+Med delovanjem simulacija po približno sekundi znova poizve po bateriji,
+da zazna tudi nemo pot odgovorov ob sveži telemetriji. Meritev pod
+nastavljeno mejo iz telemetrije ali odgovora sproži dokončno prekinitev.
+Posamezne izgube RC brez odgovora tako ni mogoče zaznati.
+
+Stanje NatNeta `NO_DATA`, `STALE` ali ustavljena sprejemna nit sproži
+obnovo. Neveljavno sledenje ob živem toku sproži samo premor. Po obnovi
+je potrebna novejša seja z meritvijo, prejeto po uspešnem koncu klica.
+Simulacija mora ob vsakem koraku izrecno potrditi stanje leta in
+pripravljenost regulatorja ter zagotoviti preverjanje območja.
+Obnova ne premakne roka leta. Zajem je dovoljen šele po koraku
+`recovered`, če so pogoji še vedno izpolnjeni.
+
+Simulirani UDP vsaki poizvedbi dodeli ločen naslov za odgovor v obliki
+povratne funkcije. Pozni odgovori ostanejo pri stari zahtevi. Te lastnosti
+skupna vrsta DJITelloPy nima. Pošiljatelj zavrže preklicane in prepozne
+zahteve, za RC velja 25 ms. Pri blokiranem pošiljanju ne kopiči gibov.
+ABORT zahteva LAND. Ročni EMERGENCY ima prednost tudi pred čakajočim LAND.
+Že začetega klica ni mogoče prekiniti. Če se ne vrne, se lahko zadrži tudi
+nujni ukaz. `stop_call.succeeded` označuje le vrnitev klica pošiljanja.
+Nadzor potrebuje delujočo krmilno zanko. Ne varuje pred ustavitvijo procesa.
+
+**Omejitve fizične obnove.** V pregledani DJITelloPy 2.5.0
+`threads_initialized` velja za ves proces. Konstruktor ročic niti ne shrani
+na objekt. Ob izjemi sprejemna zanka konča delo, zastavica ostane nastavljena.
+Ukazna vtičnica je skupna, vtičnica za stanje je lokalna sprejemni niti.
+Ponastavitev zastavice ali vzporedna nova seja lahko podvoji sprejemnike
+ali povzroči spor za vrata. Simulacija preverja znane ročice niti in
+ne posega v globalno stanje knjižnice. Testa uporabljata obe dejanski
+sprejemni funkciji s simuliranima vtičnicama.
+
+Windows `drone_wifi` preverja povezavo s SSID in nato pot IPv4 v omrežju
+Tella. Vsako čakanje ima po trenutnih nastavitvah do 20 s. Ponovni vstop
+v ta kontekst med obnovo bi lahko presegel rok ali obnovil napačno prejšnje
+omrežje. Simulacija prejme stanje pripravljenosti omrežja od zunaj in po
+vrnitvi zahteva nove odgovore SDK. Dejanskega preklopa Wi-Fi, ponovnega
+zagona niti in samodejnega nadaljevanja fizičnega leta ne izvaja.
+Ostajajo fizična meja 200 ms, operatersko ukrepanje in zadržanje povezave
+ob nepotrjenem pristanku. [Meritve in ponovitev](MERITVE.md#offline-nadzor-povezav).

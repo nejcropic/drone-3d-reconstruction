@@ -67,6 +67,16 @@ izhodu iz `flight()`. Po ročnem EMERGENCY sta oba samodejna koraka blokirana.
 sinhrona. Zanke ne uporabljaj za blokirajoči zajem, čakanje na NatNet ali
 ponovno povezovanje. Ustavitev procesa ali blokiran klic ustavita tudi nadzor.
 
+V ločeni simulaciji `scripts/recovery_watchdog.py` uporablja obstoječa
+`RecoveryTracking` in `RecoveryPolicy`. Krmilna nit v `step()` prebere lokalne
+posnetke stanja, preveri sprejemne niti in odda delo. Ena stalna nit pošilja
+vse simulirane pakete SDK, druga izvaja samo obnovo NatNeta. Med klicem
+transporta nobena ne drži zaklepa vrste. Obnova ne zaganja dodatnega
+pošiljatelja. Skupni modul `hardware/_sdk_link.py` preverja odgovore SDK
+in svežino telemetrije. Izvor poz, roki in nadzor uporabljajo isto monotono uro.
+Fizični primeri tega izvajalnika ne kličejo. Glej
+[pogoje in omejitve](VARNOST_LETENJA.md#neblokirajoči-nadzor-v-simulaciji).
+
 `trajectory.TimedTrajectory.at(t)` interpolira odseke med točkami po dolžini in
 zasuk po najkrajši poti. Trajanje odseka določa počasnejša od omejitev premika
 in zasuka. Skupni trapezni profil lahko zgladi začetek in konec poti, v ogliščih

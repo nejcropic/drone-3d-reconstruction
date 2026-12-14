@@ -1,7 +1,20 @@
-"""Passive telemetry freshness for DJITelloPy 2.5.0's replaced state dictionaries."""
+"""SDK probe checks and passive telemetry freshness for DJITelloPy 2.5.0."""
 
 from dataclasses import dataclass
 import math
+
+PROBE_TIMEOUT = 0.5
+
+
+def command_ack(response: str) -> None:
+    if not isinstance(response, str) or response.strip().lower() != "ok":
+        raise RuntimeError("SDK command mode not acknowledged.")
+
+
+def battery_percent(response: str) -> int:
+    if not response.isascii() or not response.isdecimal() or not 0 <= int(response) <= 100:
+        raise RuntimeError("Invalid SDK battery response.")
+    return int(response)
 
 
 @dataclass(frozen=True)

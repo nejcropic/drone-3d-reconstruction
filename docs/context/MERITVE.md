@@ -313,3 +313,38 @@ Noben zapis nima popolne ločene časovne osi ukazov ter izoliranega
 impulza z nevtralnima intervaloma; ocen ne izračunamo.
 Fizični zajem namenskih zapisov še ni integriran, omejitve leta
 ostanejo nespremenjene.
+
+## Offline nadzor povezav
+
+14. decembra 2026, Windows, simulirani UDP v pomnilniku, sintetične poze,
+brez fizične opreme. Ponovitev iz korena projekta
+
+```powershell
+uv run --locked pytest -q -s tests/test_recovery_watchdog.py -k wall_clock
+```
+
+Dva zagona po 77 korakov pri cilju 20 Hz. `time.perf_counter()` meri
+izvedbo `step()` brez čakanja na naslednji termin in brez priprave vhodov.
+Razmiki med začetki korakov vključujejo razporejanje niti.
+
+| Zagon | Razmik min / mediana / maks. (ms) | Korak mediana / p95 / maks. (ms) |
+|---|---|---|
+| 1 | 49,337 / 50,066 / 50,426 | 0,253 / 0,371 / 0,805 |
+| 2 | 48,430 / 50,041 / 50,574 | 0,248 / 0,386 / 0,526 |
+
+| Izpad | Do zaznave (ms), 1 / 2 | Od zaznave do dovoljenja zajema (ms), 1 / 2 |
+|---|---|---|
+| Blokiran RC in izguba NatNeta | 49,86 / 49,59 | 699,77 / 700,12 |
+| Nespremenjen predpomnilnik telemetrije | 300,28 / 300,27 | 400,08 / 449,99 |
+| Izgubljen odgovor na `battery?` | 549,84 / 549,74 | 400,20 / 400,01 |
+
+Čas zaznave RC se začne ob vstopu v blokirani klic. Naslednji korak
+zazna tudi nedosegljiv NatNet. Po petih dodatnih korakih test sprosti
+klic in vrne novo sejo. Pri telemetriji merimo od prvega branja zadnjega
+slovarja. Zgornja meja starosti vključuje že prejšnji interval, zato
+je zaznava lahko prej kot 350 ms po tem branju. Pri izgubi odgovora
+merimo od pošiljanja poizvedbe. Izpad tik po uspešnem preverjanju bi
+dodal še čakanje do naslednje poizvedbe. Prvi korak po 500 ms zazna
+prekoračitev. Dovoljenje zajema vključuje tri veljavne poze, ponovni
+zagon regulatorja in še en zdrav korak. Dejanske slike se ne zajemajo.
+Gre za opažene čase teh scenarijev brez jamstva na fizičnem sistemu.

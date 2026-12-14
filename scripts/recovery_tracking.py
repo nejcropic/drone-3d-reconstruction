@@ -41,6 +41,17 @@ class RecoveryTracking:
         self.phase = 0.0
         self._scale = 1.0
 
+    @property
+    def deadline(self):
+        return self._policy.deadline
+
+    def abort(self, reason):
+        """Latch an external safety stop without advancing the controller."""
+        self._controller = None
+        target = self._path.at(self.phase)
+        return TrackingStep(self._policy.abort(reason), MotionReference(target.position, target.yaw_deg),
+                            None, self.phase)
+
     def step(self, snapshot, *, now, tello_ready, resume_ready,
              optitrack_transport_lost=False, tello_attempt_busy=False):
         if not math.isfinite(now) or (self._previous_time is not None and now < self._previous_time):

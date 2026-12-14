@@ -15,7 +15,7 @@ from typing import Callable, Iterator, Protocol
 from ..logging_config import _has_file_logging
 from ..models import RC
 from ..validation import validate_duration
-from ._sdk_link import TelemetryMonitor
+from ._sdk_link import PROBE_TIMEOUT, TelemetryMonitor, battery_percent, command_ack
 
 logger = logging.getLogger(__name__)
 
@@ -73,12 +73,6 @@ class FrameReader(Protocol):
     def stop(self) -> None: ...
 
 
-def _battery_percent(response: str) -> int:
-    if not response.isascii() or not response.isdecimal() or not 0 <= int(response) <= 100:
-        raise RuntimeError("Invalid SDK battery response.")
-    return int(response)
-
-
 def create_backend(host: str) -> Backend:
     # Lazy import keeps help, dry-run and unit tests completely offline.
     from djitellopy.tello import Tello, drones
@@ -123,7 +117,7 @@ def create_backend(host: str) -> Backend:
             self.takeoff_uncertain = False
 
         def query_battery(self):
-            return _battery_percent(self.send_command_with_return("battery?"))
+            return battery_percent(self.send_command_with_return("battery?"))
 
         def end(self):
             # Only the driver decides when to land. In particular, PRISTAL
@@ -244,7 +238,7 @@ class _SdkDriver:
 
         def probe(command):
             now = self._clock()
-            probe_deadline = min(deadline, now + 0.5)
+            probe_deadline = min(deadline, now + PROBE_TIMEOUT)
             remaining = probe_deadline - now
             if remaining <= 0:
                 raise TimeoutError("SDK reconnect deadline expired.")
@@ -259,13 +253,12 @@ class _SdkDriver:
             attempts += 1
             started = self._clock()
             try:
-                if probe("command").lower() != "ok":
-                    raise RuntimeError("SDK command mode not acknowledged.")
-                battery = _battery_percent(probe("battery?"))
+                command_ack(probe("command"))
+                battery = battery_percent(probe("battery?"))
                 # Reject cache already present after the probes, even if valid.
                 self._telemetry = TelemetryMonitor()
                 self.telemetry_status()
-                telemetry_deadline = min(deadline, self._clock() + 0.5)
+                telemetry_deadline = min(deadline, self._clock() + PROBE_TIMEOUT)
                 while (remaining := telemetry_deadline - self._clock()) > 0:
                     self._sleep(min(0.05, remaining))
                     if self._clock() >= telemetry_deadline:

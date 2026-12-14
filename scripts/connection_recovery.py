@@ -48,9 +48,15 @@ class RecoveryPolicy:
         self._optitrack_requested = False
         self._aborted = None
 
-    def _abort(self, reason):
-        self._aborted = reason
-        return Decision(Action.ABORT, reason)
+    @property
+    def deadline(self):
+        """Absolute cutoff for any work dispatched in the current episode."""
+        return self._flight_deadline if self._deadline is None else self._deadline
+
+    def abort(self, reason):
+        if self._aborted is None:
+            self._aborted = reason
+        return Decision(Action.ABORT, self._aborted)
 
     def step(self, now, *, pose_key, in_zone, tello_ready, resume_ready,
              optitrack_transport_lost=False, tello_attempt_busy=False):
@@ -60,18 +66,18 @@ class RecoveryPolicy:
         if self._aborted is not None:
             return Decision(Action.ABORT, self._aborted)
         if now >= self._flight_deadline:
-            return self._abort("flight_deadline")
+            return self.abort("flight_deadline")
         if in_zone is False:
-            return self._abort("outside_safe_zone")
+            return self.abort("outside_safe_zone")
         if self._deadline is not None and now >= self._deadline:
-            return self._abort("recovery_timeout")
+            return self.abort("recovery_timeout")
 
         tello_ready = tello_ready is True and tello_attempt_busy is False
         pose_ok = pose_key is not None and in_zone is True and optitrack_transport_lost is False
         previous = self._last_pose
         if pose_ok and previous is not None:
             if pose_key[0] != previous[0]:
-                return self._abort("rigid_body_changed")
+                return self.abort("rigid_body_changed")
             pose_ok = pose_key[1:] >= previous[1:]
         new_frame = pose_ok and pose_key != previous
         if new_frame:
@@ -93,7 +99,7 @@ class RecoveryPolicy:
         request_tello = False
         if not tello_ready and not tello_attempt_busy and now - self._last_attempt >= self._retry_interval:
             if self._attempts >= self._max_attempts:
-                return self._abort("tello_attempts_exhausted")
+                return self.abort("tello_attempts_exhausted")
             self._attempts += 1
             self._last_attempt = now
             request_tello = True

@@ -53,12 +53,12 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
   namenskega kalibracijskega preizkusa je pripravljeno brez žive vstopne točke;
   SDK ročni EMERGENCY in zadržanje povezave ob nepotrjenem pristanku sta
   preizkušena v simulaciji. Fizična kalibracija in validacija ostajata odprti.
-- Offline avtomat obnove povezav `scripts.connection_recovery` preverja
-  premor do 5 s, največ tri zahteve za SDK reconnect in pogoje za nadaljevanje.
-  `TelloDriver.reconnect` obnovi že odprto SDK sejo v mirovanju ali ob
-  nepotrjenem pristanku; pasivni nadzor telemetrije in offline priklop na
-  regulator sta testirana. Preverjena je tudi pripeta DJITelloPy 2.5.0 s
-  simuliranim UDP. Samodejne obnove Wi-Fi ali nadaljevanja leta ni.
+- Offline nadzor povezav `scripts.recovery_watchdog` pri 20 Hz poveže
+  regulator in avtomat obnove s simuliranim UDP. Med izpadom zamrzne
+  pot in zajem. Veljajo največ 5 s, trije poskusi SDK in prvotni rok leta.
+  [Meritve](docs/context/MERITVE.md#offline-nadzor-povezav) vključujejo
+  blokiran klic in sočasni izpad NatNeta. Fizična samodejna obnova ostaja
+  izključena. `TelloDriver.reconnect` ostaja ročna sinhrona operacija.
 - Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
   30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
   Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.
