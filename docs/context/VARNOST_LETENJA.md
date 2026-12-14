@@ -195,3 +195,47 @@ niti LAND niti EMERGENCY nista zagotovljena.
 16 novih testov odločitvene logike je uspelo lokalno. Strojna integracija
 in celotna zbirka nista preverjeni; fizična 200 ms meja v regulatorju,
 meje kratkega preizkusa in obstoječa varovala ostanejo nespremenjeni.
+
+
+### SDK reconnect in offline priklop regulatorja
+
+`TelloDriver.reconnect(max_attempts=3, timeout_seconds=5.0)` je
+sinhrona operaterska obnova že izbranega SDK backenda izven aktivnega
+leta ali v zadržanem stanju po napaki. Ne zapira ali ponovno ustvarja
+DJITelloPy objekta, ne spreminja protokola in ne pošilja RC, vzleta,
+pristanka ali EMERGENCY. V največ treh poskusih zahteva odgovor
+na command in veljaven številski odgovor battery?, nato nov
+telemetrijski paket. Omejitev 5 s je logični rok: DJITelloPy uporablja
+blokirajoče čakanje in lahko dejanski čas preseže. Poznega odgovora
+ne šteje kot uspeh. UDP odgovori niso korelirani s posameznimi
+zahtevami, zato niti obnovljena komunikacija ne dokazuje izvedbe
+ukaza ali stanja leta. Obnova ne odpravi blokade RC/vzleta ali
+potrebe po fizični potrditvi pristanka. V operaterski zanki SDK je
+dodan ročni RECONNECT; vsak operaterski klic ima svoj proračun.
+Če je WLAN odklopljen, ga mora operater najprej obnoviti.
+
+`TelloDriver.telemetry_status()` bere predpomnilnik brez omrežnih
+ukazov. Pri pripeti različici DJITelloPy 2.5.0 receiver zamenja slovar
+za vsak paket (glej upstream tag 2.5.0), ne doda časa prejema.
+Zaznavanje zamenjave objekta in prejšnji monotoni čas branja podata
+konservativno oceno starosti ob rednem branju; prvi prebrani paket
+ni dokaz svežine. Privzeta eksperimentalna meja je 0,35 s.
+To ni neodvisni watchdog ali dokaz zdravja poti ukazov.
+
+`scripts/recovery_tracking.py` v offline testih poveže avtomat z
+dejanskim `_PoseHold` in `TimedTrajectory`. Med HOLD/ABORT
+ne napreduje čas reference, zajem je blokiran. Ob vrnitvi treh svežih
+poz v istem telesu/seji, veljavnih zunanjih pogojih in varnem območju
+se regulator ponovno inicializira, referenčna hitrost naraste v 0,5 s.
+Dovoljenje za zajem še ni geometrijska ali časovna potrditev slike.
+Zunanji izvajalnik mora neodvisno potrditi varno območje, komunikacijo
+in stanje leta. Novi testi vključujejo 2 s izpad poz, napačne okvirje,
+izpad SDK, pretečen rok, prekoračitev območja in ponastavitev regulatorja.
+Fizični 200 ms recovery ter obstoječi guardi ostanejo nespremenjeni.
+Dejanski WLAN reconnect, neblokirajoče omrežne operacije med letom,
+fizična integracija in strojna validacija še niso izvedeni.
+
+Lokalno je uspelo 46 ciljnih testov (24 novih, 22 predhodnih).
+Izvorna koda regulatorja in poti se ujema s stanjem veje, testni
+backend in manjkajoči deli paketa so nadomeščeni z lažnimi moduli.
+Celotne zaklenjene testne zbirke ni bilo mogoče pognati.

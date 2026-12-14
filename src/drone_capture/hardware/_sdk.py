@@ -6,12 +6,14 @@ OptiTrack coordinates. This layer does not implement an external flight controll
 
 from contextlib import contextmanager
 import logging
+import math
 import time
 from typing import Callable, Iterator, Protocol
 
 from ..logging_config import _has_file_logging
 from ..models import RC
 from ..validation import validate_duration
+from ._sdk_link import TelemetryMonitor
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +51,7 @@ def _cleanup_after(cleanup: Callable[[], None]):
 class Backend(Protocol):
     def connect(self, wait_for_state: bool = True) -> None: ...
     def query_battery(self) -> int: ...
+    def send_command_with_return(self, command: str, timeout: float) -> str: ...
     def get_current_state(self) -> dict: ...
     def takeoff(self) -> None: ...
     def land(self) -> None: ...
@@ -108,6 +111,7 @@ class _SdkDriver:
         self._may_be_flying = False
         self._landing_pending = False
         self._flight_inhibited = False
+        self._telemetry = TelemetryMonitor()
 
     def __enter__(self):
         if self._backend is not None:
@@ -119,6 +123,7 @@ class _SdkDriver:
             _run_cleanup(backend.end, exc)
             raise
         self._backend = backend
+        self._telemetry = TelemetryMonitor()
         return self
 
     def __exit__(self, exc_type, exc, traceback):
@@ -138,6 +143,73 @@ class _SdkDriver:
             raise RuntimeError(f"Neveljaven odgovor baterije: {battery!r}")
         return {"host": self.host, "battery_percent": battery,
                 "telemetry_cached": dict(backend.get_current_state())}
+
+    def telemetry_status(self, *, max_age_seconds=0.35):
+        """Read the SDK cache without a command or a blocking network wait."""
+        now = self._clock()
+        state = self._ready().get_current_state()
+        return self._telemetry.observe(state, now, max_age_seconds=max_age_seconds)
+
+    def reconnect(self, *, max_attempts=3, timeout_seconds=5.0) -> dict:
+        """Re-enter SDK mode on the retained backend, not during active control.
+
+        Only command-mode and battery probes are sent. A fresh state packet
+        after the probes is required. This is not a flight-resume authorization.
+        The upstream UDP wait can overshoot its requested timeout; do not call
+        this synchronous method from a control callback.
+        """
+        if (type(max_attempts) is not int or not 1 <= max_attempts <= 3
+                or not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= 5):
+            raise ValueError("Invalid SDK reconnect bounds.")
+        backend = self._ready()
+        if self._may_be_flying and not self._landing_pending:
+            raise RuntimeError("Reconnect is not allowed during active flight control.")
+        deadline = self._clock() + timeout_seconds
+        attempts = 0
+        last_error = "Recovery deadline expired."
+
+        def probe(command):
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                raise TimeoutError("SDK reconnect deadline expired.")
+            response = backend.send_command_with_return(command, timeout=min(0.5, remaining))
+            if self._clock() >= deadline:
+                raise TimeoutError("SDK reconnect deadline expired.")
+            if not isinstance(response, str):
+                raise RuntimeError("Invalid SDK response.")
+            return response.strip()
+
+        while attempts < max_attempts and self._clock() < deadline:
+            attempts += 1
+            started = self._clock()
+            try:
+                if probe("command").lower() != "ok":
+                    raise RuntimeError("SDK command mode not acknowledged.")
+                battery = probe("battery?")
+                if not battery.isascii() or not battery.isdecimal() or not 0 <= int(battery) <= 100:
+                    raise RuntimeError("Invalid SDK battery response.")
+                # Reject cache already present after the probes, even if valid.
+                self._telemetry = TelemetryMonitor()
+                self.telemetry_status()
+                telemetry_deadline = min(deadline, self._clock() + 0.5)
+                while self._clock() < telemetry_deadline:
+                    self._sleep(min(0.05, telemetry_deadline - self._clock()))
+                    if self._clock() >= telemetry_deadline:
+                        break
+                    status = self.telemetry_status()
+                    if status.fresh and self._clock() < deadline:
+                        return dict(connected=True, attempts=attempts, battery_percent=int(battery),
+                                    telemetry_age_upper_bound_seconds=status.age_upper_bound_seconds,
+                                    landing_pending=self._landing_pending)
+                raise TimeoutError("No new telemetry after SDK probes.")
+            except Exception as exc:
+                last_error = str(exc)
+                logger.warning("SDK reconnect attempt %s/%s: %s", attempts, max_attempts, last_error)
+            if attempts < max_attempts:
+                remaining = min(started + 0.5, deadline) - self._clock()
+                if remaining > 0:
+                    self._sleep(remaining)
+        raise TimeoutError(f"SDK reconnect failed after {attempts} attempts: {last_error}")
 
     def check_rc(self, command: RC) -> None:
         if self._flight_inhibited:

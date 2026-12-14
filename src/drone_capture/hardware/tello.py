@@ -80,6 +80,20 @@ class TelloDriver:
     def status(self) -> dict:
         return self._use(self._sdk).status()
 
+    def telemetry_status(self, *, max_age_seconds=0.35):
+        """Inspect cached SDK telemetry without opening a connection."""
+        if self._current is not self._sdk:
+            raise RuntimeError("An open SDK connection is required.")
+        return self._sdk.telemetry_status(max_age_seconds=max_age_seconds)
+
+    def reconnect(self, *, max_attempts=3, timeout_seconds=5.0) -> dict:
+        """Recover the existing SDK session outside active flight/camera operations."""
+        if self._current is not self._sdk:
+            raise RuntimeError("Reconnect requires the already selected SDK transport.")
+        if self._active_operation not in (None, "sdk_landing_unconfirmed"):
+            raise RuntimeError("Reconnect is not allowed during an active operation.")
+        return self._sdk.reconnect(max_attempts=max_attempts, timeout_seconds=timeout_seconds)
+
     def check_rc(self, command: RC) -> None:
         self._sdk.check_rc(command)
 

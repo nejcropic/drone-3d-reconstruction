@@ -1,0 +1,44 @@
+"""Passive telemetry freshness for DJITelloPy 2.5.0's replaced state dictionaries."""
+
+from dataclasses import dataclass
+import math
+
+
+@dataclass(frozen=True)
+class TelemetryStatus:
+    age_upper_bound_seconds: float | None
+    battery_percent: int | None
+    fresh: bool
+
+
+class TelemetryMonitor:
+    """Detect replacement of the cached dictionary, not changes in its values.
+
+    DJITelloPy 2.5.0 creates a new dictionary for every received state packet.
+    The first observation cannot prove freshness. Between two polls a new
+    packet must have arrived no earlier than the previous poll. Keep a strong
+    reference to the dictionary so Python cannot reuse its identity.
+    """
+
+    def __init__(self):
+        self._previous = None
+        self._last_poll = None
+        self._not_before = None
+
+    def observe(self, state, now, *, max_age_seconds=0.35):
+        if (not math.isfinite(now) or not math.isfinite(max_age_seconds)
+                or max_age_seconds <= 0):
+            raise ValueError("Invalid telemetry time or age limit.")
+        if self._last_poll is not None and now < self._last_poll:
+            raise ValueError("Telemetry clock moved backwards.")
+        battery = state.get("bat") if isinstance(state, dict) else None
+        valid = type(battery) is int and 0 <= battery <= 100
+        if not valid:
+            self._not_before = None
+        elif state is not self._previous:
+            self._not_before = self._last_poll
+        self._previous = state
+        self._last_poll = now
+        age = None if self._not_before is None else now - self._not_before
+        return TelemetryStatus(age, battery if valid else None,
+                               valid and age is not None and age <= max_age_seconds)

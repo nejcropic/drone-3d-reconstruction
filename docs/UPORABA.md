@@ -430,3 +430,15 @@ dnevnik pod `data/logs/` v delovni mapi.
 V terminalu z barvami Rich prikaže `INFO` zeleno, `WARNING` rumeno,
 `ERROR` rdeče in `DEBUG` modrozeleno. Datotečni dnevnik ostane v
 navadnem besedilu. Z okoljsko spremenljivko `NO_COLOR=1` izklopiš barve.
+
+
+### Obnova SDK komunikacije
+
+V operaterski zanki po nepotrjenem SDK pristanku lahko vneseš
+`RECONNECT`. Poskus obnovi že odprto SDK sejo brez ponovnega
+vzleta in brez sprostitve blokade. Uporablja največ tri poskuse
+in logični rok petih sekund. Če je Wi-Fi odklopljen, ga moraš
+najprej obnoviti ročno. Uspešen RECONNECT ne potrdi pristanka;
+še vedno sta na voljo LAND in ročni EMERGENCY, zaključek pa zahteva
+fizični PRISTAL. API je sinhron in ni namenjen klicu iz RC zanke.
+Automatsko nadaljevanje po izpadu je trenutno le offline preizkušeno.
