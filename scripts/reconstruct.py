@@ -1,0 +1,139 @@
+"""Run offline reconstruction stages in order, or resume from completed prerequisites."""
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+from uuid import uuid4
+
+from scripts import offline_colmap
+
+STAGES = ("sparse", "dataset", "train", "gaussian", "dense", "sync", "align", "export", "validate")
+
+
+def require(**values):
+    for name, value in values.items():
+        if value is None:
+            raise ValueError(f"Missing --{name.replace('_', '-')}")
+
+
+def run(stage, args, report, out):
+    work = out.parent
+    if stage == "sparse":
+        require(images=args.images)
+        return offline_colmap.sparse(args.images.resolve(), out, args.stride)
+    if stage == "sync":
+        from scripts.synchronize_video import synchronize
+
+        params = {
+            "pose_csv": args.pose_csv,
+            "frame_csv": args.frame_csv,
+            "relative_delay_seconds": args.relative_delay_seconds,
+            "translation_body_m": args.translation_body_m,
+            "quaternion_body_from_camera_xyzw": args.quaternion_body_from_camera_xyzw,
+        }
+        require(**params)
+        count, matched, _ = synchronize(**params, output_csv=out / "camera.csv")
+        return {"frames": count, "matched": matched}
+    if stage in ("dense", "dataset"):
+        info = report["sparse"]
+        model = work / "sparse/sparse" / str(info["model"])
+        source = Path(info["source"])
+        if stage == "dense":
+            return offline_colmap.dense(source, model, out, args.colmap)
+        return offline_colmap.dataset(source, model, out)
+    if stage == "train":
+        require(dataset=report.get("dataset"))
+        subprocess.run(
+            [
+                "ns-train",
+                "splatfacto",
+                "--data",
+                work / "dataset",
+                "--output-dir",
+                out,
+                "--vis",
+                "tensorboard",
+            ],
+            check=True,
+        )
+        (config,) = out.rglob("config.yml")
+        return {"config": str(config.relative_to(work))}
+    if stage == "gaussian":
+        subprocess.run(
+            ["ns-export", "gaussian-splat", "--load-config", work / report["train"]["config"], "--output-dir", out],
+            check=True,
+        )
+        (ply,) = out.glob("*.ply")
+        return {"file": ply.name, "frame": "Nerfstudio training"}
+    if stage == "align":
+        from scripts.offline_alignment import align
+
+        poses = args.camera_csv
+        if poses is None:
+            require(sync=report.get("sync"))
+            poses = work / "sync/camera.csv"
+        return align(report["dataset"]["centers"], poses, args.threshold_m)
+    from scripts import offline_mesh
+
+    if stage == "export":
+        mesh = args.mesh
+        if mesh is None:
+            require(dense=report.get("dense"))
+            mesh = work / "dense/mesh.ply"
+        return offline_mesh.export(mesh, report["align"], out, args.bounds)
+    return offline_mesh.validate(work / "export/model.xml", report["export"], args.size_m, args.tolerance_m)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("stages", nargs="+", choices=STAGES)
+    for option in ("images", "camera-csv", "pose-csv", "frame-csv", "mesh"):
+        parser.add_argument("--" + option, type=Path)
+    parser.add_argument("--stride", type=int, default=1)
+    parser.add_argument("--colmap", default="colmap")
+    parser.add_argument("--relative-delay-seconds", type=float)
+    parser.add_argument("--translation-body-m", type=float, nargs=3)
+    parser.add_argument("--quaternion-body-from-camera-xyzw", type=float, nargs=4)
+    parser.add_argument("--threshold-m", type=float, default=0.03)
+    parser.add_argument("--bounds", type=float, nargs=6)
+    parser.add_argument("--size-m", type=float, nargs=3)
+    parser.add_argument("--tolerance-m", type=float, default=0.005)
+    args = parser.parse_args(argv)
+    work = args.work.resolve()
+    for path in (Path("_old"), Path("data"), args.images):
+        if path and work.is_relative_to(path.resolve()):
+            parser.error("Use a separate work directory outside the images, data and archive.")
+    path = work / "quality.json"
+    if path.exists():
+        report = json.loads(path.read_text(encoding="utf-8"))
+    else:
+        work.mkdir(parents=True, exist_ok=True)
+        if any(work.iterdir()):
+            parser.error("Use an empty directory or an existing reconstruction.")
+        report = {}
+    for stage in args.stages:
+        out = work / stage
+        if stage in report:
+            raise FileExistsError(f"Stage already completed: {stage}")
+        out.mkdir()
+        try:
+            result = run(stage, args, report, out)
+            print(stage, {k: v for k, v in result.items() if k != "centers"})
+            report[stage] = result
+            if report.get("failure", {}).get("stage") == stage:
+                del report["failure"]
+        except Exception as error:
+            failed = work / f"{stage}-failed-{uuid4().hex}"
+            out.rename(failed)
+            report["failure"] = {"stage": stage, "error": str(error), "directory": failed.name}
+            raise
+        finally:
+            temp = work / f"quality-{uuid4().hex}.tmp"
+            temp.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
+            temp.replace(path)
+
+
+if __name__ == "__main__":
+    main()

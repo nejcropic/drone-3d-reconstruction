@@ -6,6 +6,11 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+if __package__:
+    from .offline_mesh import world_vertices
+else:
+    from offline_mesh import world_vertices
+
 
 model = mujoco.MjModel.from_xml_path(str(Path(__file__).with_name("metric_mesh.xml")))
 data = mujoco.MjData(model)
@@ -14,24 +19,15 @@ body = model.body("sample").id
 collision = model.geom("collision").id
 floor = model.geom("floor").id
 site = model.site("source_up").id
-mesh = model.mesh("box_mm").id
-start = model.mesh_vertadr[mesh]
-vertices = model.mesh_vert[start:start + model.mesh_vertnum[mesh]]
-
-
-def world_vertices():
-    orientation = data.geom_xmat[collision].reshape(3, 3)
-    return vertices @ orientation.T + data.geom_xpos[collision]
-
-
-size = np.ptp(world_vertices(), axis=0)
+vertices = world_vertices(model, data, collision)
+size = np.ptp(vertices, axis=0)
 up = data.site_xpos[site] - data.xpos[body]
 np.testing.assert_allclose(size, [0.120, 0.070, 0.040], atol=1e-7)
 np.testing.assert_allclose(up, [0, 0, 0.020], atol=1e-7)
 np.testing.assert_allclose(data.xmat[body].reshape(3, 3), [[1, 0, 0], [0, 0, -1], [0, 1, 0]], atol=1e-7)
 assert data.ncon == 0
 
-radius = float(np.max(np.linalg.norm(world_vertices() - data.xpos[body], axis=1)))
+radius = float(np.max(np.linalg.norm(vertices - data.xpos[body], axis=1)))
 contacts = set()
 first_contact_s = None
 max_vertex_speed_bound = 0.0
@@ -49,7 +45,7 @@ mujoco.mj_forward(model, data)
 
 assert contacts == {frozenset((collision, floor))}
 assert data.ncon > 0
-bottom_z = float(world_vertices()[:, 2].min())
+bottom_z = float(world_vertices(model, data, collision)[:, 2].min())
 assert abs(bottom_z) < 0.001
 assert max_vertex_speed_bound < 0.001
 print(json.dumps({

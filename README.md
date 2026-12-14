@@ -5,6 +5,9 @@ analizo podatkov za 3D-rekonstrukcijo. Zajem na tleh in pasivni sprejem
 OptiTracka sta preizkušena. Samodejni oblet je še v razvoju.
 [Stanje projekta](PROJECT_CONTEXT.md)
 
+Po končanem zajemu zaženi [offline rekonstrukcijo](docs/UPORABA.md#offline-rekonstrukcija)
+z `python -m scripts.reconstruct`. Posamezne faze lahko izvedeš ločeno.
+
 ## Hiter zagon
 
 Namesti Python 3.11 ali novejši in uv. Pred povezavo z Wi-Fi drona iz korena

@@ -66,9 +66,10 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 - Offline predvajanje Janovih poz beleži odločitve o upočasnitvi in zajemu.
   Ob umetnih izpadih blokira zajem in nadaljuje po treh svežih pozah.
   [Predvajanje](docs/LABORATORIJSKI_NACRT_2026-12-03.md#offline-predvajanje-pravil-prilagodljivega-obleta)
-- Pripravljen je paket Janovih slik za Splatfacto. MuJoCo je na testni mreži
-  potrdil merilo, orientacijo in stik s tlemi. Učenje in metrična rekonstrukcija
-  dejanskega objekta ostajata odprta.
+- [Offline rekonstrukcija](docs/UPORABA.md#offline-rekonstrukcija) povezuje
+  COLMAP, Nerfstudio, poravnavo Sim(3) in izvoz za MuJoCo. Na Janovih slikah
+  sta preverjena redki model in priprava podatkov. Metrična poravnava in
+  trki so preverjeni sintetično. Učenje in gost model objekta ostajata odprta.
   [Podatki in test](docs/LABORATORIJSKI_NACRT_2026-12-03.md#priprava-podatkov-za-splatfacto-in-preizkus-mujoco)
 
 ## Preberi samo dokument za trenutno nalogo

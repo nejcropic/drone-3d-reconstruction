@@ -445,3 +445,83 @@ najprej obnoviti ročno. Uspešen RECONNECT ne potrdi pristanka;
 še vedno sta na voljo LAND in ročni EMERGENCY, zaključek pa zahteva
 fizični PRISTAL. API je sinhron in ni namenjen klicu iz RC zanke.
 Nadaljevanje po izpadu je preizkušeno samo v simulaciji.
+
+## Offline rekonstrukcija
+
+Delaj iz korena projekta po končanem zajemu. Vhod je mapa fotografij ene
+kamere z enako ločljivostjo (JPG, JPEG, PNG, brez podmap). Uporabi novo
+delovno mapo zunaj slik, `data/` in `_old/`. Ukazi v PowerShellu uporabljajo
+ločeno okolje uv za obdelavo. Težkih paketov ne nameščaj v projektno okolje.
+
+```powershell
+$offline = @('run','--no-project','--python','3.11','--with','pycolmap==4.2.1','--with','trimesh','--with','scipy','--with','mujoco==3.3.7','python','-m','scripts.reconstruct')
+uv @offline tmp/poskus sparse dataset --images _old/DATASET/capture_20260826_172530 --stride 5
+```
+
+Vsaka faza lahko teče kot samostojen ukaz z isto delovno mapo. Faze se
+izvajajo po navedenem vrstnem redu. `quality.json` hrani rezultate in
+predpogoje. Uspešne faze se ne prepišejo. Po napaki preveri zapis
+`failure` in mapo z delnimi rezultati ter ponovi neuspešno fazo. Za drug
+zajem ali drugačne parametre uspešne faze izberi novo mapo. Med fazami
+ohrani izvore na istem mestu in ne spreminjaj datotek.
+
+- `sparse` uporabi vsako N-to sliko po imenu (privzeto vse), CPU SIFT,
+  eno kamero SIMPLE_RADIAL, vse pare in največji model po številu registracij.
+  Poročilo vsebuje manjkajoče slike, število točk in reprojekcijsko napako.
+- `dataset` uporabi le registrirane slike. V `dataset/` shrani kopije,
+  `image_mapping.csv`, `transforms.json` in `sparse_pc.ply`. Po vrstnem redu
+  imen sta tretja in osma slika vsake deseterice validacijska oziroma testna.
+  Osi kamere so OpenGL, svet ostane v sistemu COLMAP.
+- `train gaussian` zaženi z `python -m scripts.reconstruct tmp/poskus train gaussian`
+  v ločenem okolju Nerfstudio z dostopnima `ns-train` in `ns-export`.
+  Izvoz Gaussian PLY ostane v učnem sistemu Nerfstudio. Ni trikotniška mreža.
+- `uv @offline tmp/poskus dense` zahteva zunanji COLMAP s CUDA na PATH
+  ali `--colmap POT`. Po odpravi popačenja sledijo PatchMatch, geometrijska
+  fuzija in Poissonova mreža v sistemu redkega modela. Učenje je neodvisno.
+
+### Metrična poravnava in MuJoCo
+
+Za lasten zajem pripravi `sparse dataset` v `tmp/objekt`. Za `sync` uporabi
+projektno okolje s pripomočkom `synchronize_video`. Potrebna sta surovi
+CSV OptiTrack in CSV s stolpcema `filename,observed_monotonic_seconds`
+na isti gostiteljevi uri. V spodnjem primeru nastavi `$delay` na izmerjeno
+zakasnitev v sekundah, `$translation` na tri komponente odmika kamere v
+metrih v sistemu telesa in `$rotation` na kvaternion xyzw iz kamere v telo.
+
+```powershell
+uv run --locked python -m scripts.reconstruct tmp/objekt sync align --pose-csv poses.csv --frame-csv frames.csv --relative-delay-seconds $delay --translation-body-m @translation --quaternion-body-from-camera-xyzw @rotation
+uv @offline tmp/objekt dense export validate --bounds -0.3 -0.3 0.01 0.3 0.3 0.6 --size-m 0.12 0.07 0.04
+```
+
+Meje in mere so zgolj primer. Če že imaš sinhroniziran CSV, uporabi
+`align --camera-csv camera.csv` brez `sync`. Upoštevajo se enolična imena
+slik s potrjenim `pose_matched`, `pose_frame=camera` in končnimi
+`x_m,y_m,z_m`. Čas opazovanja je ocena časa osvetlitve. Sistematične
+časovne napake pri enakomernem obletu lahko ostanejo skrite v zasuku.
+
+Sim(3) preslika središča COLMAP v OptiTrack po enačbi `s R x + t`.
+RANSAC s 256 trojicami in ponovno oceno na soglasnih parih zahteva
+vsaj polovico registracij s pozami, vsaj šest različnih veljavnih središč
+in 70 % soglasje med pari. Skoraj kolinearna pot se zavrne. Privzeti prag
+`--threshold-m` je 0,03 m. Diagonala razpona mora doseči pet pragov,
+RMSE največ 60 % praga in največ 5 % razpona. Poročilo vsebuje merilo,
+zasuk, premik, napake po slikah in izločene pare.
+
+`export` preslika OptiTrack v MuJoCo kot `(x, -z, y)`. Namesto faze
+`dense` lahko podaš `--mesh POT` v istem svetu COLMAP. `--bounds` pomeni
+minimum XYZ in maksimum XYZ v metrih MuJoCo. Obdrži le cele trikotnike
+znotraj meja. Brez izreza se izvozi cel prizor. Preveri ozadje in tla.
+`export/model.xml` postavi statični objekt s centriranima `visual.obj`
+in `collision.obj`. Konveksna ovojnica zapolni vdolbine in vrzeli.
+`validate` v MuJoCo preveri lego in mere obeh mrež ter odmik in stik
+krogle ob najvišjem oglišču. Za neodvisno preverjanje merila podaj
+izmerjene svetovne razpone XYZ z `--size-m` (privzeta toleranca
+`--tolerance-m` je 0,005 m). Brez referenčnih mer preverja le skladnost izvoza.
+
+**Preizkus 14. decembra 2026.** Na Janovih arhivskih slikah je prvi ukaz
+registriral 30/30 slik v enem modelu s 5.894 točkami in povprečno napako
+0,526 px. Kopije in središča kamer so preverjeni za vseh 30 slik (24/3/3).
+Lokalno poročilo je v `tmp/offline-jan/quality.json`. Janovi položaji telesa
+ne zadoščajo za metrično poravnavo kamere. Poravnava, izvoz in trki so
+preverjeni na sintetičnih podatkih s kvadrom 120 × 70 × 40 mm.
+Učenje, Gaussian PLY in gosta rekonstrukcija na arhivu še niso preverjeni.

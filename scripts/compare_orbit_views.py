@@ -10,6 +10,11 @@ from time import perf_counter
 import cv2
 import pycolmap
 
+if __package__:
+    from .offline_colmap import reconstruct
+else:
+    from offline_colmap import reconstruct
+
 
 SECTOR_COUNT = 30
 SECTOR_WIDTH = 360 / SECTOR_COUNT
@@ -87,18 +92,9 @@ def main():
         assert len(names) == len(set(names)) == len(common)
         print(f"{strategy}: {len(names)} images", flush=True)
         folder = output / strategy
-        sparse = folder / "sparse"
-        sparse.mkdir(parents=True)
         db = folder / "database.db"
         start = perf_counter()
-        pycolmap.extract_features(db, source, image_names=names, camera_mode=pycolmap.CameraMode.SINGLE,
-                                  extraction_options=pycolmap.FeatureExtractionOptions(num_threads=8),
-                                  device=pycolmap.Device.cpu)
-        pycolmap.match_exhaustive(db, matching_options=pycolmap.FeatureMatchingOptions(num_threads=8),
-                                  device=pycolmap.Device.cpu)
-        results = pycolmap.incremental_mapping(
-            db, source, sparse, options=pycolmap.IncrementalPipelineOptions(num_threads=8, random_seed=0),
-        )
+        results = reconstruct(source, names, folder)
         elapsed = perf_counter() - start
         model_id, model = max(results.items(), key=lambda item: item[1].num_reg_images())
         reconstructed = [model.image(i) for i in model.reg_image_ids()]

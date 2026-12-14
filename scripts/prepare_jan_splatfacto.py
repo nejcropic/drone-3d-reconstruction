@@ -7,10 +7,11 @@ from pathlib import Path
 from shutil import copyfile
 
 import numpy as np
-from PIL import Image
 
 
 def main():
+    from PIL import Image
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -48,6 +49,12 @@ def main():
                 raise ValueError(f"Image size or encoding does not match the camera model: {name}")
             photo.load()
 
+    output.mkdir(parents=True, exist_ok=False)
+    copyfile(reconstruction / "sparse_pc.ply", output / "sparse_pc.ply")
+    write_dataset(output, capture, captures, expected_names, transforms)
+
+
+def write_dataset(output, capture, captures, expected_names, transforms):
     splits = {"train": [], "val": [], "test": []}
     mapping = []
     for index, (name, frame_path) in enumerate(zip(captures, expected_names, strict=True)):
@@ -55,11 +62,9 @@ def main():
         splits[split].append(frame_path)
         mapping.append((name, frame_path, split))
     transforms.update({f"{split}_filenames": paths for split, paths in splits.items()})
-    output.mkdir(parents=True, exist_ok=False)
     (output / "images").mkdir()
     for name, frame_path, _ in mapping:
         copyfile(capture / name, output / frame_path)
-    copyfile(reconstruction / "sparse_pc.ply", output / "sparse_pc.ply")
     (output / "transforms.json").write_text(json.dumps(transforms, indent=2) + "\n", encoding="utf-8")
     with (output / "image_mapping.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
