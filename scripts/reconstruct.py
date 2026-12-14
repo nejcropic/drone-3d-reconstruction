@@ -92,6 +92,7 @@ def main(argv=None):
     for option in ("images", "camera-csv", "pose-csv", "frame-csv", "mesh"):
         parser.add_argument("--" + option, type=Path)
     parser.add_argument("--stride", type=int, default=1)
+    parser.add_argument("--session", type=Path, help="Use recorded images, frame times, poses and calibration.")
     parser.add_argument("--colmap", default="colmap")
     parser.add_argument("--relative-delay-seconds", type=float)
     parser.add_argument("--translation-body-m", type=float, nargs=3)
@@ -101,6 +102,14 @@ def main(argv=None):
     parser.add_argument("--size-m", type=float, nargs=3)
     parser.add_argument("--tolerance-m", type=float, default=0.005)
     args = parser.parse_args(argv)
+    if args.session:
+        calibration = json.loads((args.session / "calibration.json").read_text(encoding="utf-8"))
+        args.images = args.images or args.session / "images"
+        args.pose_csv = args.pose_csv or args.session / "poses.csv"
+        args.frame_csv = args.frame_csv or args.session / "frames.csv"
+        for key in ("relative_delay_seconds", "translation_body_m", "quaternion_body_from_camera_xyzw"):
+            if getattr(args, key) is None:
+                setattr(args, key, calibration[key])
     work = args.work.resolve()
     for path in (Path("_old"), Path("data"), args.images):
         if path and work.is_relative_to(path.resolve()):

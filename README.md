@@ -2,7 +2,7 @@
 
 Projekt združuje zajem slik z dronom Tello, zajem poz z OptiTrackom in
 analizo podatkov za 3D-rekonstrukcijo. Zajem na tleh in pasivni sprejem
-OptiTracka sta preizkušena. Samodejni oblet je še v razvoju.
+OptiTracka sta preizkušena. Samodejni oblet je omogočen samo v simulaciji.
 [Stanje projekta](PROJECT_CONTEXT.md)
 
 Po končanem zajemu zaženi [offline rekonstrukcijo](docs/UPORABA.md#offline-rekonstrukcija)
@@ -16,6 +16,10 @@ repozitorija namesti odvisnosti.
 ```powershell
 uv sync --locked --python 3.11
 ```
+
+Za [celoten simuliran oblet](docs/UPORABA.md#celoten-oblet-brez-strojne-opreme)
+izberi novo mapo in zaženi `uv run --locked python -m scripts.acquire_orbit tmp/oblet`.
+Dodaj `--compare` za primerjavo fiksnega in prilagodljivega napredovanja.
 
 Na Windows dvoklikni ustrezno datoteko ali iz korena zaženi program z uv.
 

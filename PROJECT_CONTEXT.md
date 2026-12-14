@@ -34,12 +34,16 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
   dron ni dosegel cilja +10 cm znotraj 2 cm. Popravljen SDK preizkus uporablja
   neprekinjeno povratno zanko. Časovno sledenje poti s predkrmiljenjem je
   preverjeno samo v simulaciji. Pred letom preveri kalibracijo in pristajanje.
-- Offline oblet z zajemom: `scripts.simulate_orbit` poveže časovno pot,
-  regulator in označene sintetične slike s pozami. Rezultati so ločeni v
-  `data/simulated_orbits/`; fizični zajem ostaja odprt.
+- [Celoten offline oblet](docs/UPORABA.md#celoten-oblet-brez-strojne-opreme)
+  prek `scripts.acquire_orbit` povezuje dinamiko, watchdog, regulacijo,
+  sintetični video, analizo in rekonstrukcijo. [Meritve](docs/context/MERITVE.md#celoten-simuliran-oblet)
+  zajemajo oba načina napredovanja. Fizični oblet ostaja izključen.
 - `capture/video_sync.py` omogoča pasivno branje sličic in offline interpolacijo
   poz, tudi pri ponovljenih lokalnih časih prejema. Zakasnitev kamere in
-  ekstrinzična kalibracija še nista izmerjeni; SDK camera/flight guard ostaja.
+  ekstrinzična kalibracija še nista izmerjeni. Ločena konteksta SDK ostajata
+  izključujoča. Novi `video_flight()` združuje video in povratno zanko.
+  [Sočasni zajem v simulaciji](docs/UPORABA.md#sočasni-zajem-v-simulaciji)
+  poveže watchdog, krmiljenje in izvoz za rekonstrukcijo. Fizični oblet ostaja izključen.
 - Offline primerjava 72 obletov pokaže, da nominalni model pri 36 mm/s
   še sprejme 60/60 pogledov, pri 48 mm/s pa le 2/60. Nobena hitrost ni
   robustna v vseh štirih scenarijih. Fizične meje ostajajo nespremenjene.
@@ -85,9 +89,8 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 
 ## Naslednji koraki
 
-Analiza lastnih obletov lahko izvozi interaktivni 3D graf iz `flight.csv`
-neposredno v mapo seje. Ko bo pripravljen samodejni zajem, naj uporabi isti
-izvoz po koncu seje. [Uporaba](docs/UPORABA.md#primerjava-obletov)
+Simulirani zajem po koncu seje samodejno izvozi interaktivni 3D graf iz
+`flight.csv`. [Uporaba analize](docs/UPORABA.md#primerjava-obletov)
 
 1. Doma primerjati krog in vijačnico okoli vaze pri podobnem številu pogledov
    in z enakimi nastavitvami rekonstrukcije.

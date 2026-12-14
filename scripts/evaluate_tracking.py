@@ -106,15 +106,43 @@ class Result:
     completed: bool
 
 
+class FlightDynamics:
+    """20 Hz delayed RC response shared by offline simulations."""
+
+    def __init__(self, first, *, horizontal_gain=1.0, yaw_gain=1.0, delay_ticks=2):
+        self.position, self.yaw = first.position, first.yaw_deg
+        self.velocity = (0.0,) * 4
+        self.delayed = deque([RC()] * delay_ticks)
+        self.horizontal_gain = horizontal_gain
+        self.yaw_gain = yaw_gain
+
+    def advance(self, command, now):
+        self.delayed.append(command)
+        lr, fb, ud, turn = self.delayed.popleft().channels
+        lr *= self.horizontal_gain
+        fb *= self.horizontal_gain
+        turn *= self.yaw_gain
+        # Do not reuse the inverse controller calibration as ground truth.
+        heading = math.radians(self.yaw + 6)
+        forward, right = 0.00155 * fb - 0.00060 * lr, 0.00025 * fb + 0.00205 * lr
+        gust = 0.018 if 0.8 <= now < 1.3 else 0.0
+        demand = (math.cos(heading) * forward + math.sin(heading) * right,
+                  ud / (180 if ud >= 0 else 210),
+                  -math.sin(heading) * forward + math.cos(heading) * right + gust, -0.35 * turn)
+        self.velocity = tuple(old + (new - old) * (1 - math.exp(-0.05 / 0.25))
+                              for old, new in zip(self.velocity, demand))
+        self.position = tuple(p + v / 20 for p, v in zip(self.position, self.velocity[:3]))
+        self.yaw += self.velocity[3] / 20
+
+
 def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
              horizontal_gain=1.0, yaw_gain=1.0, delay_ticks=2, observer=None, progress=None):
     """20 Hz with delayed noisy measurements, command lag and a mismatched plant."""
     rng = random.Random(seed)
     first = path.at(0)
     position, yaw = first.position, first.yaw_deg
-    velocity = (0.0,) * 4
+    plant = FlightDynamics(first, horizontal_gain=horizontal_gain, yaw_gain=yaw_gain, delay_ticks=delay_ticks)
     hold = _PoseHold(pose(0, position, math.radians(yaw)), rc_limit=limit)
-    delayed = deque([RC()] * delay_ticks)
     errors, angles = [], []
     overshoot = 0.0
     end = path.at(path.duration)
@@ -146,26 +174,12 @@ def simulate(path, *, feedforward, seed=0, dropout=1, limit=20,
         previous_command = command
         if progress is not None and finish_time is not None and now >= finish_time + 4:
             break
-        delayed.append(command)
-        lr, fb, ud, turn = delayed.popleft().channels
-        lr *= horizontal_gain
-        fb *= horizontal_gain
-        turn *= yaw_gain
         # The next observation is one frame old when consumed.
         noisy = tuple(p + rng.gauss(0, 0.0015) for p in position)
         if tick:
             observed = pose(tick, noisy, math.radians(yaw + rng.gauss(0, 0.18)))
-        # Do not reuse the inverse controller calibration as ground truth.
-        heading = math.radians(yaw + 6)
-        forward, right = 0.00155 * fb - 0.00060 * lr, 0.00025 * fb + 0.00205 * lr
-        gust = 0.018 if 0.8 <= now < 1.3 else 0.0
-        demand = (math.cos(heading) * forward + math.sin(heading) * right,
-                  ud / (180 if ud >= 0 else 210),
-                  -math.sin(heading) * forward + math.cos(heading) * right + gust, -0.35 * turn)
-        velocity = tuple(old + (new - old) * (1 - math.exp(-0.05 / 0.25))
-                         for old, new in zip(velocity, demand))
-        position = tuple(p + v / 20 for p, v in zip(position, velocity[:3]))
-        yaw += velocity[3] / 20
+        plant.advance(command, now)
+        position, yaw = plant.position, plant.yaw
     tail = max(errors[-21:])
     return Result(1000 * _rmse(errors), _rmse(angles), 1000 * max(errors), 1000 * tail,
                   1000 * overshoot, tail <= 0.02 and max(angles[-21:]) <= 3)

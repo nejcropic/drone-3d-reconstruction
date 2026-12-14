@@ -98,6 +98,22 @@ def load_trajectory_config(path: Path) -> dict:
             "heights_y_m": tuple(heights), "view_count": count}
 
 
+def load_offline_orbit_config(path: Path) -> dict:
+    """Validate simulation-only settings. There is no hardware mode."""
+    settings = _required_section(path, "offline_orbit")
+    keys = {"speed_m_s", "yaw_rate_deg_s", "ramp_seconds", "adaptive", "seed", "deadline_seconds"}
+    if settings.keys() != keys:
+        raise ValueError(f"Unexpected or missing offline_orbit keys: {settings.keys() ^ keys}")
+    if type(settings["adaptive"]) is not bool or type(settings["seed"]) is not int:
+        raise ValueError("Expected boolean adaptive and integer seed.")
+    for key in keys - {"adaptive", "seed"}:
+        value = settings[key]
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0 or (
+                value == 0 and key != "ramp_seconds"):
+            raise ValueError(f"Invalid offline_orbit.{key}")
+    return settings
+
+
 def load_wifi_config(path: Path) -> dict:
     config = _read_config(path)
     settings = config.get("wifi", {})

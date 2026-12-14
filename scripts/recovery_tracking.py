@@ -6,6 +6,7 @@ import math
 from drone_capture._optitrack_hold import _PoseHold, _continuous, _read_pose
 from drone_capture.models import RC
 from drone_capture.trajectory import MotionReference
+from scripts.adaptive_progress import AdaptiveProgress
 from scripts.connection_recovery import Action, Decision, RecoveryPolicy
 
 
@@ -29,7 +30,7 @@ class RecoveryTracking:
     No path-time or capture progress is permitted during recovery.
     """
 
-    def __init__(self, path, *, flight_deadline, in_safe_zone, rc_limit=10):
+    def __init__(self, path, *, flight_deadline, in_safe_zone, rc_limit=10, adaptive=False):
         self._path = path
         self._in_safe_zone = in_safe_zone
         self._rc_limit = rc_limit
@@ -40,6 +41,8 @@ class RecoveryTracking:
         self._previous_action = None
         self.phase = 0.0
         self._scale = 1.0
+        self._progress = AdaptiveProgress() if adaptive else None
+        self._command = RC()
 
     @property
     def deadline(self):
@@ -86,17 +89,24 @@ class RecoveryTracking:
             result = TrackingStep(decision, MotionReference(target.position, target.yaw_deg),
                                   RC() if decision.neutral_rc else None, self.phase)
         else:
-            if self._previous_action == Action.RUN:
-                self._scale = min(1.0, self._scale + dt / 0.5)
-                self.phase = min(self._path.duration, self.phase + dt * self._scale)
             if self._controller is None:
                 # Drop pre-outage derivative/filter history before using a new pose.
                 self._controller = _PoseHold(snapshot, rc_limit=self._rc_limit)
-            target = self._path.at(self.phase)
-            reference = MotionReference(target.position, target.yaw_deg,
-                                        tuple(v * self._scale for v in target.velocity),
-                                        target.yaw_rate_deg_s * self._scale)
-            command = self._controller.step(snapshot, now=now, reference=reference)
-            result = TrackingStep(decision, reference, command, self.phase)
+                if self._progress is not None:
+                    self._progress = AdaptiveProgress(self.phase)
+                    self._command = RC()
+            if self._progress is not None:
+                reference = self._progress.reference(self._path, now, snapshot, self._command, self._rc_limit)
+                self.phase = self._progress.phase
+            else:
+                if self._previous_action == Action.RUN:
+                    self._scale = min(1.0, self._scale + dt / 0.5)
+                    self.phase = min(self._path.duration, self.phase + dt * self._scale)
+                target = self._path.at(self.phase)
+                reference = MotionReference(target.position, target.yaw_deg,
+                                            tuple(v * self._scale for v in target.velocity),
+                                            target.yaw_rate_deg_s * self._scale)
+            self._command = self._controller.step(snapshot, now=now, reference=reference)
+            result = TrackingStep(decision, reference, self._command, self.phase)
         self._previous_action = decision.action
         return result

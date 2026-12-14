@@ -41,3 +41,11 @@ trajectory:
   radius_m: 1.0 # Horizontal distance from the center to the camera
   heights_y_m: [0.6, 1.0] # Example absolute OptiTrack Y coordinates, lowest first
   view_count: 60 # Total capture viewpoints, including views on vertical legs
+
+offline_orbit:
+  speed_m_s: 0.018
+  yaw_rate_deg_s: 3.0
+  ramp_seconds: 1.0
+  adaptive: false
+  seed: 42
+  deadline_seconds: 1800

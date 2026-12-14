@@ -4,7 +4,7 @@ Connections open on first use. Each session uses one protocol: SDK or native
 photos. Changing protocols requires closing the session and restarting Tello.
 """
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import logging
 import math
 import time
@@ -13,7 +13,7 @@ from ..models import RC
 from ..validation import validate_duration
 from ._photo import Photo, _PhotoDriver
 from ._photo_errors import PhotoCaptureTimeout, PhotoConnectionTimeout
-from ._sdk import _SdkDriver, _run_cleanup
+from ._sdk import _SdkDriver, _cleanup_after, _run_cleanup
 
 __all__ = ["TelloDriver", "RC", "Photo", "PhotoCaptureTimeout", "PhotoConnectionTimeout",
            "validate_duration"]
@@ -31,6 +31,7 @@ class TelloDriver:
         self._selected = None
         self._current = None
         self._active_operation = None
+        self._pending_video = None
 
     @property
     def photo_quality(self):
@@ -148,6 +149,27 @@ class TelloDriver:
             yield reader
 
     @contextmanager
+    def video_flight(self, *, before_takeoff=None):
+        """Yield a passive sampler. The calling thread retains all SDK commands."""
+        from ..capture.video_sync import VideoFrameSampler
+
+        with self._operation(self._sdk, "video") as adapter:
+            video = ExitStack()
+            with _cleanup_after(video.close):
+                reader = video.enter_context(adapter.camera())
+                sampler = VideoFrameSampler(reader).start()
+                video.callback(sampler.wait)
+                try:
+                    with adapter.flight(before_takeoff=before_takeoff):
+                        self._active_operation = "flight"
+                        yield sampler
+                finally:
+                    # LAND runs first. Keep even streamoff out of operator recovery.
+                    sampler.stop()
+                    if self.sdk_landing_pending:
+                        self._pending_video = video.pop_all()
+
+    @contextmanager
     def flight(self, *, before_takeoff=None):
         """Optionally recheck time-sensitive guards after the SDK battery query."""
         with self._operation(self._sdk, "flight") as adapter:
@@ -256,6 +278,9 @@ class TelloDriver:
             raise RuntimeError("Ni zaključenega SDK leta, ki čaka na potrditev.")
         self._sdk.confirm_landed()
         self._active_operation = None
+        if self._pending_video is not None:
+            video, self._pending_video = self._pending_video, None
+            video.close()
 
     def land(self) -> None:
         if self._active_operation in ("photo_hover", "laboratory_hover", "native_landing_unconfirmed"):

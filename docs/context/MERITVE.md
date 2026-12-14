@@ -3,6 +3,99 @@
 Posodobljeno 14. decembra 2026. Tu so zbrani odločilni rezultati.
 Izvorni CSV/JSON/slike ostajajo v data/. Uporaba skript je v [navodilih](../UPORABA.md).
 
+## Celoten simuliran oblet
+
+14. decembra 2026, Windows. [Ukazi za ponovitev](../UPORABA.md#celoten-oblet-brez-strojne-opreme).
+Po en par za `healthy` in `recover`. V paru so enaki seme 42, šum po
+korakih, trenutki motenj, začetna poza, teksture in dinamika. Dva kroga
+polmera 1 m pri Y = 0,6 in 1,0 m, 60 načrtovanih pogledov, 18 mm/s,
+3°/s, rampa 1 s, RC ±10, zakasnitev ukazov 100 ms, časovna konstanta
+250 ms in sunek vetra 18 mm/s med 0,8 in 1,3 s. Standardni odklon
+šuma je 1,5 mm po osi in 0,18° za zasuk. Nominalna pot traja 720,034 s.
+
+| Scenarij | Napredovanje | Položaj RMSE / maks. [mm] | Zasuk RMSE / maks. [°] | Čas do konca poti [s] | Slike / načrt | Poze / slike | Pokritost [°] |
+|---|---|---:|---:|---:|---:|---:|---:|
+| healthy | fiksno | 6,859 / 13,214 | 0,235 / 0,878 | 720,70 | 60/60 | 60/60 | 347,98 |
+| healthy | prilagodljivo | 6,274 / 11,976 | 0,227 / 1,036 | 799,65 | 60/60 | 60/60 | 347,95 |
+| recover | fiksno | 6,854 / 12,988 | 0,234 / 0,878 | 722,25 | 60/60 | 60/60 | 348,00 |
+| recover | prilagodljivo | 6,258 / 12,038 | 0,227 / 1,033 | 801,95 | 60/60 | 60/60 | 347,99 |
+
+Zaključek poti z umiritvijo je uspel v 2/2 poskusih vsake strategije.
+Čas vključuje vzpostavljanje povezav in premore. Sledijo še 4 s umirjanja.
+V zadnji sekundi morajo biti vse meritve veljavne z napako do 20 mm in 3°.
+Napake so iz vseh veljavnih poz proti zapisani referenci, vključno s premori
+in umirjanjem. Pokritost je 360° minus največja krožna vrzel azimutov
+sinhroniziranih zajemov okoli središča XZ, združeno po višinah. Prilagajanje
+zmanjša položajni RMSE za 8,5–8,7 %, podaljša pot za približno 11 % in
+poveča največjo napako zasuka. Vzorec je premajhen za oceno zanesljivosti.
+
+| Scenarij | Napredovanje | Krmilni korak mediana / p95 / maks. [ms] | Vrh tracemalloc [MiB] | Stenski čas zajema [s] |
+|---|---|---:|---:|---:|
+| healthy | fiksno | 1,139 / 2,056 / 13,296 | 4,09 | 81,27 |
+| healthy | prilagodljivo | 1,201 / 2,850 / 29,105 | 3,45 | 102,03 |
+| recover | fiksno | 1,072 / 1,902 / 29,546 | 4,11 | 80,29 |
+| recover | prilagodljivo | 1,218 / 2,277 / 11,475 | 3,44 | 86,03 |
+
+`perf_counter` meri `watch.step` brez čakanja na niti. Vrh sledenih alokacij
+med zajemom izpušča del izvornega pomnilnika in poznejšo analizo. Obremenitev
+računalnika med zagoni se je spreminjala. Dva maksimuma sta presegla 25 ms.
+Roki simulacije tečejo po virtualni uri pri 20 Hz. Rezultati ne zagotavljajo
+pravočasne oddaje RC na opremi.
+
+Začetna potrditev pri 0,40 s je zahtevala 8 korakov HOLD. Pri `recover`
+sta izguba Wi-Fi pri 1,25 s in NatNeta pri 1,35 s zahtevali eno dodatno
+vzpostavitev SDK in en ponovni zagon NatNeta. Nadaljevanje pri 1,95 s,
+po neveljavnih pozah od 3,25 s še pri 3,55 s. Skupaj 28 korakov HOLD,
+brez zajema med prekinitvami. Vsi štirje zagoni so zaključili simulirani
+pristanek in niti. Ločeni `outage` je pri 6,25 s sprožil `recovery_timeout`,
+ohranil 1/60 slik z ujemajočo se pozo in zaključil niti. LAND je bil zahtevan,
+pristanek je ostal nepotrjen. Testi preverijo tudi manjkajoč SDK ali NatNet,
+nevaren odmik, nizko baterijo, rok leta, kamero, zapis, Ctrl+C in napako rekonstrukcije.
+
+Na fiksnem `healthy` je pycolmap 4.2.1 registriral 60/60 slik v enem modelu
+s 7863 točkami in povprečno napako reprojekcije 0,141 px. Priprava podatkov
+in poravnava Sim(3) sta uspeli s 60/60 središči in RMSE 2,853 mm.
+Sintetični prizor in sočasni virtualni časovni žigi ne preverjajo kalibracije
+Tella, meritev zakasnitve ali fizičnega leta.
+
+Preverjanje 14. decembra 2026 je zaradi nedostopne privzete mape pytest
+uporabilo ločene začasne mape. Za ponovitev izberi nova imena, ker pytest
+izprazni `--basetemp`. Celoten zaklenjeni nabor je imel 458 uspešnih testov,
+23 uspešnih podtestov in en izpuščen test z izbirnimi odvisnostmi.
+Ločeno je z dodatnimi paketi uspelo vseh 12 testov rekonstrukcije.
+
+```powershell
+uv run --locked pytest -q tests/test_acquire_orbit.py --basetemp=tmp/pytest-acquire-02 --tb=short
+uv run --locked pytest -q --basetemp=tmp/pytest-orbit-full-01 --tb=short
+uv run --locked --with trimesh --with scipy --with mujoco==3.3.7 python -m pytest -q tests/test_reconstruct.py --basetemp=tmp/pytest-orbit-recon-01 --tb=short -rs
+```
+
+## Sočasni video in krmiljenje
+
+Po en [simulirani zagon](../UPORABA.md#sočasni-zajem-v-simulaciji) na
+kratkem loku z osmimi pogledi. Sintetični JPEG 960 × 720 pri nominalnih
+30 Hz, OptiTrack 40 Hz, regulator 20 Hz in zapis PNG brez kompresije.
+Vsi časi v tabeli so v ms.
+
+| Scenarij | Koraki | Perioda p95 / max | Delo zanke p95 / max | Zajem mediana / p95 | Vrh MiB | Izpuščene / dekodirane | Shranjene |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| healthy | 125 | 50,57 / 51,54 | 2,81 / 4,69 | 109,15 / 126,97 | 17,86 | 62 / 186 | 8/8 |
+| recover | 157 | 50,41 / 51,02 | 2,43 / 2,92 | 89,88 / 116,56 | 17,79 | 78 / 234 | 8/8 |
+| outage | 126 | 50,42 / 51,14 | 2,05 / 2,96 | 97,88 / 97,88 | 13,75 | 62 / 187 | 1/8 |
+
+Delo zanke vključuje simulacijo, odločanje in oddajo v vrsto. Zajem traja
+od opazovanja do preimenovanja PNG. Vrh meri tracemalloc in ne zajame
+vsega pomnilnika procesa. Število izpuščenih zajema dekodirane sličice,
+ki jih zanka ni prevzela po začetni predpomnjeni sliki. Ločeno je izbor
+zavrnil 115, 147 in 123 prevzetih sličic. Izgub paketov H.264 nismo merili.
+
+Vsi trije zagoni so uporabili po eno nit za ukaze, poslali simulirani LAND
+in zaključili delovne niti. Pri obnovi je bilo 29 korakov HOLD, en ponovni
+zagon NatNeta in tri potrditve pripravljenosti skupaj z začetno.
+`scripts.reconstruct sync` je povezal 8/8 slik. Trajni izpad je sprožil
+`recovery_timeout`. Poslani LAND ne potrjuje prejema. Meritev ne preverja
+fizičnega leta, kalibracije, registracije COLMAP ali celotne poti iz YAML.
+
 ## Fotografija proti video sličici
 
 JPEG photo low je2592×1936, video_frame PNG960×720. JPEG ohranja več teksture,

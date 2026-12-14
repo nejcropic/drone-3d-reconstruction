@@ -9,8 +9,8 @@ from drone_capture.trajectory import MotionReference, _angle_delta
 class AdaptiveProgress:
     """Slow reference time using measured error and previous RC utilization."""
 
-    def __init__(self):
-        self.phase = 0.0
+    def __init__(self, phase=0.0):
+        self.phase = phase
         self.scale = 0.0
         self.finished_at = None
         self._last_time = None

@@ -188,6 +188,41 @@ metrika. Starost poze in razlog zavrnitve ostaneta v izvozu zajemov.
 
 ## Offline integracija obleta in zajema
 
+Glavna [vstopna točka](../UPORABA.md#celoten-oblet-brez-strojne-opreme)
+`scripts.acquire_orbit` uporabi obstoječe bralnike YAML in preveri še
+`offline_orbit`, čas za pot z umirjanjem, simulirano baterijo in zaporedje
+faz rekonstrukcije. Izhodna mapa mora biti nova. Zapisovalnik pred krmiljenjem
+odpre vse tabele, izvajalnik pa zapiše nastavitve poskusa brez podatkov Wi-Fi.
+Simulacija se začne v lebdenju na prvi točki. Vzlet, spust in stik s tlemi niso
+modelirani. Obdelava LAND v dosegljivem simuliranem SDK zaključi stanje leta.
+Pri izgubi zveze se zahteva in izid vodita ločeno. Fizičnega izvajalnika ni.
+
+`scripts.orbit_simulation` objavlja sintetične meritve telesa iz YAML in
+odgovore SDK v pomnilniku. `RecoveryWatchdog` in `RecoveryTracking` preverita
+povezavi, svežino, kontinuiteto in odmik pod 75 mm od trenutno aktivne
+reference. To je simulacijska meja. Omejitev RC je ±10. Ob HOLD se čas poti
+ustavi. Ob obnovi se regulator in po potrebi `AdaptiveProgress` inicializirata
+na ohranjeni fazi. Rok velja od začetka simulacije. Le oddani RC ukazi
+vplivajo na skupni model `evaluate_tracking.FlightDynamics`.
+
+V koraku virtualne ure 50 ms teče izris RGB 320 × 240 v svoji niti sočasno
+z regulatorjem. Projekcija vidnih stranic teksturiranega kvadra uporablja
+pravi simulirani položaj in zasuk, goriščnico 235 px in optično os +X telesa.
+Os kamere desno kaže v +Z, navzdol v −Y. Poza za regulacijo in izbor ima
+šum. Kamera in OptiTrack imata isti trenutek meritve brez zakasnitve.
+`VideoSession` obdela sličico v zapisovalni niti. Ura napreduje šele po
+dokončanju delovnih nalog koraka. To zagotovi enake pogoje ne glede na
+razporejanje niti. Za meritve s pravo uro ostaja `scripts.benchmark_video`.
+
+Izhod iz konteksta watchdoga zahteva LAND pred zapiranjem kamere in
+zapisovalnika, tudi ob izjemi. Po zaprtju `compare_orbits` prebere
+`flight.csv` in `capture_metadata.csv`, `write_trajectory` pripravi 3D graf,
+`reconstruct sync` pa preveri shranjene slike. Dodatne faze tečejo šele
+po zaključeni poti, umiritvi, simuliranem pristanku in ujemanju vseh
+načrtovanih slik. `acquired` loči uspeh zajema od izida dodatnih faz.
+
+### Ločen geometrijski preizkus
+
 `TimedTrajectory.waypoint_times` poda čas vsake vhodne točke po
 inverziji profila pospeševanja in zaviranja. `scripts.evaluate_tracking.simulate`
 lahko prek opcijskega observerja izpostavi čas regulacije, referenco,
@@ -211,6 +246,25 @@ Pred zaprtjem readerja ustavi in združi worker. Identiteta objekta je
 indikator nove dekodirane sličice, ne dokaz sveže ekspozicije. Branje
 `latest()` ne čaka na dekodiranje ali disk, kodiranje in zapis pa še nista
 integrirana v fizično regulacijsko zanko.
+
+`TelloDriver.video_flight(before_takeoff=...)` pripravi SDK video in vrne
+pasivni sampler znotraj obstoječega varovanega leta. Lastnik kliče
+`rc_feedback` in vse ukaze SDK. Gnezdenje `camera()` in `flight()` ostaja
+blokirano. Izhod najprej izvede postopek pristanka. Ob nepotrjenem pristanku
+se ustavljanje samplerja zahteva brez čakanja. Čakanje na nit in streamoff
+se odložita do `confirm_sdk_landed()`. Obnovitev in avtonomni oblet sta
+še vedno samo simulirana. Zataknjen bralnik lahko po pristanku zadrži zapiranje.
+
+`scripts.video_session` sprejme do štiri čakajoče korake s surovimi pozami
+in po eno novo sličico. Polna vrsta ali napaka zapisovalnika prekine poskus.
+Watchdog zahteva LAND pred čakanjem na video in disk. Zapisovalnik zahteva
+dva zaporedna dovoljena koraka, sličico v tem intervalu, starost do 100 ms
+ob izboru in ujemanje po PoseTimeline. Napredek interpolira v času poze.
+Prvi pogled v oknu ±0,20 s z napakama do 2 cm in 3° zahteva še kontrast
+vsaj 10 in povprečni absolutni odziv Laplaceovega filtra vsaj 1.
+To so poskusni pragovi za sintetični vir. Zapis že izbrane slike se lahko
+konča med HOLD. Kalibracija simulacije uporablja ničelno zakasnitev,
+ničelni odmik in enotski kvaternion. Vse niti uporabljajo isti perf_counter.
 
 `PoseTimeline` poišče sosednja vzorca, linearno interpolira položaj in
 uporabi SLERP kvaterniona xyzw. Čas je čas opazovanja slike minus izrecno

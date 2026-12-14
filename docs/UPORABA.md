@@ -215,6 +215,69 @@ Y ostane navzgor; pri yaw se oceni le kotni odziv. Mrtvo območje zahteva
 ločene meritve pri različnih amplitudah, ponovitve in primerjavo.
 Ne uvažaj ocen samodejno v regulator.
 
+### Celoten oblet brez strojne opreme
+
+Iz korena uporabi za vsak zagon novo mapo zunaj `data/` in arhiva.
+Noben ukaz za simulacijo ne odpre povezave z opremo. Prvi ukaz izvede
+en oblet, naslednja dva primerjata obe strategiji na celotni poti.
+
+```powershell
+uv run --locked python -m scripts.acquire_orbit tmp/oblet
+uv run --locked python -m scripts.acquire_orbit tmp/orbit-pair --compare
+uv run --locked python -m scripts.acquire_orbit tmp/orbit-recovery --scenario recover --compare
+uv run --locked python -m scripts.acquire_orbit tmp/orbit-outage --scenario outage
+```
+
+`--config` sprejme drugo pot do YAML. `trajectory` določi geometrijo in število
+pogledov. `offline_orbit` določi hitrost, hitrost zasuka, trajanje rampe, način
+`adaptive`, seme šuma in absolutni rok simulacije. Primerjava preglasi samo
+način in zapiše `fixed/`, `adaptive/` ter `comparison.json`. Vir je vedno
+sintetični video, tudi ko je za ločeno serijo na tleh izbran `capture.mode: photo`.
+
+Privzeti scenarij je `healthy`. `recover` prekine Wi-Fi, NatNet in veljavnost poz.
+`outage` izgubi Wi-Fi do konca, `no_sdk` ne odgovarja na poizvedbe, `no_tracking`
+ne objavlja poz. `unsafe`, `battery` in `camera` sprožijo odmik iz dovoljenega
+območja, prazno baterijo in napako kamere. Pri nepopolnem zajemu ali napaki
+je izhodna koda neničelna. Nepotrjen pristanek označuje `simulated_landed=false`.
+
+Preveri `preflight.json`, `result.json`, `flight.csv`, grafe v `analysis/` in
+sinhronizirane poze v `reconstruction/sync/camera.csv`. Seznam `missed` vsebuje
+indekse manjkajočih pogledov. [Rezultati in omejitve](context/MERITVE.md#celoten-simuliran-oblet).
+Za dodatne faze po uspešnem zajemu uporabi prvi ukaz spodaj. Za obstoječo
+sejo iz primerjave uporabi drugega. Faze v isti mapi izvajaj samo enkrat.
+
+```powershell
+uv run --locked --with pycolmap==4.2.1 python -m scripts.acquire_orbit tmp/model --reconstruct sparse dataset align
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruct tmp/orbit-pair/fixed/reconstruction sparse dataset align --session tmp/orbit-pair/fixed
+```
+
+Za druge faze veljajo [odvisnosti offline rekonstrukcije](#offline-rekonstrukcija).
+Sinhronizacija se izvede samodejno. Ob napaki poznejše faze ostanejo zajem,
+njegova statistika in poročilo `reconstruction/quality.json`.
+
+### Sočasni zajem v simulaciji
+
+Uporabi nove izhodne mape. Ukaza ne odpirata omrežnih povezav.
+
+```powershell
+uv run --locked python -m scripts.benchmark_video tmp/arc-recover --scenario recover
+uv run --locked python -m scripts.reconstruct tmp/arc-work sync --session tmp/arc-recover
+```
+
+Privzeti `healthy` prevozi lok s 8 pogledi. `recover` prekine Wi-Fi in NatNet,
+nato še veljavnost sledenja. `outage` simulira trajno izgubo Wi-Fi.
+Opcija `--orbit` uporabi celotno pot iz config.yaml v realnem času pri
+14 mm/s. Pri privzetih merah lahko simulacija traja več kot 15 minut.
+Fizične izvedbe ni. Sintetična tekstura s številko sličice preizkuša prenos
+in sinhronizacijo. Za geometrijsko rekonstrukcijo potrebuješ poglede
+dejanskega prizora s paralakso.
+
+`--session` prebere `images/`, `poses.csv`, `frames.csv` in `calibration.json`.
+Izrecni argumenti rekonstrukcije imajo prednost. Imena slik v `frames.csv`
+so relativna na `images/`, v `capture_metadata.csv` pa na mapo seje.
+`control.csv` beleži odločitve in RC, `observations.csv` prevzete sličice,
+`result.json` pa [meritve](context/MERITVE.md#sočasni-video-in-krmiljenje).
+
 ### Offline sinhronizacija video sličic
 
 `scripts.synchronize_video` prebere izvorni OptiTrack CSV in ločen CSV
@@ -242,7 +305,8 @@ Brez obeh eksplicitnih parametrov `--translation-body-m X Y Z` in
 `--quaternion-body-from-camera-xyzw X Y Z W` je rezultat poza rigid bodyja,
 ne kamere. Z obema je rezultat camera-to-world. `pose_matched=True`
 pomeni uspešno interpolacijo, ne potrjenega časa ekspozicije.
-Fizično sočasno SDK snemanje in let ostajata onemogočena.
+Kontekst SDK `video_flight()` je preizkušen le s simuliranim vmesnikom.
+Fizični avtonomni oblet ostaja izključen.
 
 ### Kratek preizkus na dronu
 

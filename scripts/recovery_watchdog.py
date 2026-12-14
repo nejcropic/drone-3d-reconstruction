@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from threading import Condition, Thread
+from threading import Condition, Event, Thread
 import time
 
 from drone_capture.hardware._sdk_link import PROBE_TIMEOUT, TelemetryMonitor, battery_percent, command_ack
@@ -39,6 +39,8 @@ class _Owner:
         self._condition = Condition()
         self._pending = []
         self._closing = False
+        self.idle = Event()
+        self.idle.set()
         self.thread = Thread(target=self._run, name=name, daemon=True)
 
     def submit(self, operation, deadline, *, priority=False):
@@ -47,6 +49,7 @@ class _Owner:
             if priority:
                 self._pending.clear()
             self._pending.append(call)
+            self.idle.clear()
             self._condition.notify()
         return call
 
@@ -71,6 +74,10 @@ class _Owner:
                 call.succeeded = call.completed_at < call.deadline
             except Exception:
                 call.succeeded = False
+            finally:
+                with self._condition:
+                    if not self._pending:
+                        self.idle.set()
 
 
 class RecoveryWatchdog:
@@ -108,6 +115,16 @@ class RecoveryWatchdog:
         self._sdk.thread.start()
         self._natnet.thread.start()
         return self
+
+    def wait_idle(self):
+        """Virtual clock barrier only. Never wait for I/O in a real-time control loop."""
+        for owner in (self._sdk, self._natnet):
+            if not owner.idle.wait(2):
+                raise TimeoutError("Simulated transport stalled.")
+
+    @property
+    def stopped(self):
+        return not any(owner.thread.is_alive() for owner in (self._sdk, self._natnet))
 
     def __exit__(self, *exc):
         if self._terminal is None:

@@ -25,10 +25,11 @@ class VideoFrameSampler:
     copied frame is retained. The timestamp is host observation, not exposure.
     """
 
-    def __init__(self, reader, *, poll_seconds=0.005):
+    def __init__(self, reader, *, poll_seconds=0.005, clock=None):
         if not math.isfinite(poll_seconds) or poll_seconds <= 0:
             raise ValueError("Invalid video poll interval.")
         self._reader = reader
+        self._clock = clock or monotonic
         self._interval = poll_seconds
         self._stop = Event()
         self._lock = Lock()
@@ -42,7 +43,7 @@ class VideoFrameSampler:
             sequence = 0
             while not self._stop.is_set():
                 frame = self._reader.frame
-                observed_at = monotonic()
+                observed_at = self._clock()
                 if frame is not previous:
                     previous = frame
                     if (isinstance(frame, np.ndarray) and frame.ndim == 3
@@ -76,7 +77,7 @@ class VideoFrameSampler:
                 raise RuntimeError("Video sampler failed.") from self._error
             frame = self._latest
         if (frame is None or frame.sequence <= after_sequence
-                or monotonic() - frame.observed_at > max_age_seconds):
+                or self._clock() - frame.observed_at > max_age_seconds):
             return None
         return frame
 
