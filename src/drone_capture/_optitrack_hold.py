@@ -95,6 +95,10 @@ class _PoseHold:
         self._candidate_count = 0
         self._timed_out = False
 
+    @property
+    def recovering(self) -> bool:
+        return self._recovery_deadline is not None
+
     def set_target_position(self, position: tuple[float, float, float]) -> None:
         self._target = MotionReference(position, self._target.yaw_deg)
 

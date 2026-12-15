@@ -326,7 +326,7 @@ class _SdkDriver:
             yield reader
 
     @contextmanager
-    def flight(self, *, before_takeoff=None) -> Iterator["_SdkDriver"]:
+    def flight(self, *, before_takeoff=None, require_landing_confirmation=False) -> Iterator["_SdkDriver"]:
         backend = self._ready()
         if self._may_be_flying or self._flight_inhibited:
             raise RuntimeError("Let je že aktiven ali varnostno blokiran.")
@@ -339,9 +339,17 @@ class _SdkDriver:
             before_takeoff()
             if self._ready() is not backend or self._flight_inhibited or self._may_be_flying:
                 raise RuntimeError("SDK session changed during preflight.")
+
+        def finish():
+            try:
+                self._land_if_flying()
+            finally:
+                if require_landing_confirmation:
+                    self._retain_for_recovery()
+
         # Set BEFORE takeoff: a lost ACK does not prove the drone stayed down.
         self._may_be_flying = True
-        with _cleanup_after(self._land_if_flying):
+        with _cleanup_after(finish):
             backend.takeoff()
             yield self
 
@@ -370,20 +378,29 @@ class _SdkDriver:
             self.check_rc(command)
         self._dispatch_rc(iter(samples).__next__, len(samples))
 
-    def rc_feedback(self, sample: Callable[[], RC | None], *, on_dispatch=None, on_dispatch_timed=None) -> None:
+    def rc_feedback(self, sample: Callable[[], RC | None], *, on_dispatch=None, on_dispatch_timed=None,
+                    flight_deadline=None) -> None:
         """Stop on None. A controller that never finishes must fail closed."""
-        self._dispatch_rc(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed)
+        self._dispatch_rc(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed,
+                          flight_deadline=flight_deadline)
 
-    def _dispatch_rc(self, sample, sequence_length=None, on_dispatch=None, on_dispatch_timed=None) -> None:
+    def _dispatch_rc(self, sample, sequence_length=None, on_dispatch=None, on_dispatch_timed=None,
+                     flight_deadline=None) -> None:
         count = sequence_length or _RC_SEQUENCE_MAX_SAMPLES
         with self._rc_session() as backend:
             start = self._clock()
+            if flight_deadline is not None:
+                if type(flight_deadline) not in (int, float) or not math.isfinite(flight_deadline):
+                    raise ValueError("Invalid RC deadline.")
+                count = max(0, math.ceil((flight_deadline - start) / _RC_PERIOD))
             for index in range(count):
                 scheduled = start + index * _RC_PERIOD
                 remaining = scheduled - self._clock()
                 if remaining > 0:
                     self._sleep(remaining)
                 deadline = scheduled + _RC_PERIOD / 2
+                if flight_deadline is not None:
+                    deadline = min(deadline, flight_deadline)
                 if self._clock() >= deadline:
                     raise TimeoutError(f"Zamujen termin RC po {index}/{count} vzorcih.")
                 command = sample()
@@ -412,6 +429,8 @@ class _SdkDriver:
                     on_dispatch_timed(command, "completed", started_at, self._clock())
                 if on_dispatch is not None:
                     on_dispatch(command, "completed")
+            if flight_deadline is not None:
+                raise TimeoutError("RC flight deadline reached.")
             remaining = start + count * _RC_PERIOD - self._clock()
             if remaining > 0:
                 self._sleep(remaining)

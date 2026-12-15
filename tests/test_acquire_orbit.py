@@ -141,3 +141,18 @@ def test_reconstruction_failure_preserves_acquisition(tmp_path, short_path, monk
     assert_closed(result)
     assert result["acquired"] and not result["success"]
     assert (folder / "reconstruction/sync/camera.csv").is_file()
+
+
+def test_sparse_can_use_incomplete_view_set(tmp_path, monkeypatch):
+    points = [CaptureWaypoint(1, 0.6, z, -1, -z, True) for z in (0, 0.035, 0.07, 0.105)]
+    monkeypatch.setattr(orbit, "plan_capture_trajectory", lambda **kwargs: points)
+    capture = orbit.VideoSession._capture
+
+    def stop_after_three(self, *args):
+        return len(self.saved) < 3 and capture(self, *args)
+
+    monkeypatch.setattr(orbit.VideoSession, "_capture", stop_after_three)
+    monkeypatch.setattr(orbit.reconstruct.offline_colmap, "sparse", lambda *args: {"input": 3})
+    result = orbit.acquire(tmp_path / "session", stages=["sparse"])
+    assert result["saved"] == 3 and result["planned"] == 4
+    assert not result["acquired"] and result["reconstructed"] == ["sparse"]

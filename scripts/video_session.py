@@ -164,7 +164,8 @@ class VideoSession:
                 px, _, pz = match.pose.position_m
                 azimuth = math.degrees(math.atan2(pz - self.center[1], px - self.center[0])) % 360
             metadata.writerow((f"images/{name}", index, frame.sequence, frame.observed_at, phase, planned,
-                               distance, angle, quality.contrast, quality.edge_response, latency, True,
+                               distance, angle, quality.contrast, quality.edge_response, latency,
+                               self.calibration.get("synthetic"),
                                end.received_monotonic_seconds, True, azimuth))
             self.latencies.append(latency)
             self.saved.add(index)
