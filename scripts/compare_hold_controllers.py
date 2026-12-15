@@ -1,0 +1,172 @@
+"""Offline sensitivity study of horizontal hold, not a flight controller.
+
+The FB fit is from LAB_2026-12-15.md, not a new fit. LR, negative RC,
+wind/disturbance and landing dynamics are unvalidated. No hardware imports.
+"""
+
+import argparse
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+
+DT = 0.05  # host control period
+SUBSTEPS = 5
+HORIZON = 4.0
+BOUNDARY = 0.5  # existing horizontal hold abort-request radius, NOT a safe stopping radius
+FIT_GAIN = 0.0129447
+FIT_TAU = 1.2966
+FIT_DELAY = 0.2869
+
+
+@dataclass(frozen=True)
+class Plant:
+    name: str
+    fb_gain: float = FIT_GAIN
+    lr_gain: float = FIT_GAIN
+    tau: float = FIT_TAU
+    delay: float = FIT_DELAY
+    coupling: float = 0.0
+    drift: tuple = (0.0, 0.0)
+    negative_scale: float = 1.0
+
+
+@dataclass(frozen=True)
+class Initial:
+    name: str
+    offset: tuple
+    velocity: tuple
+
+
+@dataclass(frozen=True)
+class Controller:
+    name: str
+    kp: float
+    kd: float = 0.0
+    ki: float = 0.0
+    warm: bool = False
+
+
+# These are explicit sensitivity probes, not confidence intervals or measured LR parameters.
+PLANTS = (
+    Plant("fb_fit_isotropic_assumption"),
+    Plant("slow_weak", fb_gain=0.0065, lr_gain=0.0032, tau=2.0, delay=0.45),
+    Plant("fast_strong", fb_gain=0.0194, lr_gain=0.0194, tau=0.65, delay=0.15),
+    Plant("cross_axis_drift", coupling=0.35, drift=(0.02691, -0.02)),
+    Plant("weak_reverse", negative_scale=0.25, drift=(0.02691, 0.0)),
+    Plant("weak_lr", lr_gain=0.0032, drift=(0.0, 0.03)),
+)
+# Speeds/offset norms come from the lab summary, but their relative directions
+# are hypothetical. These are not replays of the four physical recordings.
+INITIALS = (
+    Initial("small_motion", (0.0, 0.0), (0.0, 0.02)),
+    Initial("trial1_aligned", (-0.3972, 0.0), (-0.1020, 0.0037)),
+    Initial("trial2_aligned", (0.0, -0.4301), (-0.0016, -0.0194)),
+    Initial("trial3_aligned", (0.0, 0.1872), (0.0236, 0.2111)),
+    Initial("trial3_transverse", (0.1872, 0.0), (0.0236, 0.2111)),
+)
+CONTROLLERS = (
+    Controller("neutral", 0), Controller("P20", 20), Controller("P15", 15), Controller("P10", 10),
+    Controller("PD20_8", 20, 8), Controller("PD15_8", 15, 8), Controller("PD10_8", 10, 8),
+    Controller("PD20_4", 20, 4), Controller("PD15_4", 15, 4), Controller("PD10_4", 10, 4),
+    Controller("PD20_8_warm", 20, 8, warm=True), Controller("PI15_2", 15, ki=2),
+)
+
+
+def command(error, velocity, integral, controller, cap=4):
+    """Fixed yaw-zero world XZ -> FB/LR, matching the existing common scaling.
+
+    Return FB, LR; conditional integration freezes both axes under saturation.
+    PI is an offline comparison only. Quantization is Python round as in hold.
+    """
+    trial = integral + DT * error if controller.ki else integral
+    raw = controller.kp * error - controller.kd * velocity + controller.ki * trial
+    if controller.ki and np.max(np.abs(raw)) > cap:
+        raw = controller.kp * error - controller.kd * velocity + controller.ki * integral
+    else:
+        integral = trial
+    scale = max(1.0, np.max(np.abs(raw)) / cap)
+    return np.array([round(float(x / scale)) for x in raw]), integral
+
+
+def simulate(plant, initial, controller):
+    """Fixed-reference counterfactual over 4 s; does not model LAND or takeoff.
+
+    The boundary crossing is measured, not enforced in this offline study.
+    All post-crossing motion is hypothetical and cannot predict stopping distance.
+    """
+    dt = DT / SUBSTEPS
+    p = np.array(initial.offset, dtype=float)
+    reference = p.copy()
+    v = np.array(initial.velocity, dtype=float)
+    estimated = v.copy() if controller.warm else np.zeros(2)
+    integral = np.zeros(2)
+    previous = p.copy()
+    drift = np.array(plant.drift)
+    gain = np.array([[plant.fb_gain, plant.coupling * plant.lr_gain],
+                     [-plant.coupling * plant.fb_gain, plant.lr_gain]])
+    # Fractional delay rounded to nearest integration step (<=5 ms error).
+    delay_steps = round(plant.delay / dt)
+    history = [np.zeros(2) for _ in range(delay_steps)]
+    positions, velocities, commands = [p.copy()], [v.copy()], []
+    crossing = 0.0 if np.linalg.norm(p) >= BOUNDARY else None
+    a = np.exp(-dt / plant.tau)
+    for i in range(round(HORIZON / DT)):
+        if i:
+            # Same backward difference / low-pass formula as the live Velocity class.
+            estimated += (p - previous - DT * estimated) / (0.2 + DT)
+        previous = p.copy()
+        u, integral = command(reference - p, estimated, integral, controller)
+        commands.append(u)
+        for j in range(SUBSTEPS):
+            history.append(u)
+            delayed = history.pop(0)
+            effective = np.where(delayed < 0, plant.negative_scale * delayed, delayed)
+            target = gain @ effective + drift
+            # Exact zero-order-hold integration of p'=v, v'=(target-v)/tau.
+            p += target * dt + (v - target) * plant.tau * (1 - a)
+            v = target + (v - target) * a
+            if crossing is None and np.linalg.norm(p) >= BOUNDARY:
+                crossing = (i * SUBSTEPS + j + 1) * dt
+        positions.append(p.copy())
+        velocities.append(v.copy())
+    positions = np.array(positions)
+    errors = np.linalg.norm(positions[1:] - reference, axis=1)
+    radius = np.linalg.norm(positions, axis=1)
+    return dict(plant=plant.name, initial=initial.name, controller=controller.name,
+                rmse_m=float(np.sqrt(np.mean(errors**2))), peak_error_m=float(max(errors)),
+                final_error_m=float(errors[-1]), max_offset_m=float(max(radius)),
+                final_speed_m_s=float(np.linalg.norm(velocities[-1])),
+                saturation_fraction=float(np.mean(np.max(np.abs(commands), axis=1) >= 4)),
+                first_boundary_crossing_s=crossing)
+
+
+def study():
+    results = [simulate(p, i, c) for p in PLANTS for i in INITIALS for c in CONTROLLERS]
+    summaries = []
+    for c in CONTROLLERS:
+        rows = [r for r in results if r["controller"] == c.name]
+        summaries.append(dict(controller=c.name, cases=len(rows),
+                              median_rmse_m=float(np.median([r["rmse_m"] for r in rows])),
+                              worst_rmse_m=max(r["rmse_m"] for r in rows),
+                              worst_offset_m=max(r["max_offset_m"] for r in rows),
+                              boundary_crossings=sum(r["first_boundary_crossing_s"] is not None for r in rows)))
+    return dict(model="hypothetical fixed-yaw first-order velocity response; no takeoff/landing",
+                flight_validated=False, dt_s=DT, horizon_s=HORIZON, boundary_m=BOUNDARY,
+                plants=[asdict(p) for p in PLANTS], initials=[asdict(i) for i in INITIALS],
+                controllers=[asdict(c) for c in CONTROLLERS], summaries=summaries, results=results)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args(argv)
+    report = study()
+    with args.output.open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2, allow_nan=False)
+    print(json.dumps(report["summaries"], indent=2))
+
+
+if __name__ == "__main__":
+    main()
