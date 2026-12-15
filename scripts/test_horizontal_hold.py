@@ -84,6 +84,58 @@ def main():
     live(args.baseline_only, settings, handoff_shadow_height_m=args.handoff_shadow_height_m)
 
 
+def run_hold_control(drone, recorder, read_pose, telemetry, clock, anchor, settings,
+                     baseline_only, summary, *, launch=None):
+    """Shared RC callback. The launch-relative candidate is exercised offline only.
+
+    Callers own the flight context, pose guard, operator and battery checks,
+    and landing/recovery. The physical entry point uses launch=None.
+    """
+    from drone_capture.models import RC
+
+    reference = tuple(anchor.position)
+    velocity = Velocity()
+    if launch is not None:
+        if baseline_only or settings.baseline_s != 0:
+            raise ValueError("Launch return requires immediate feedback without a neutral phase")
+        state, velocity = launch
+        if velocity.stamp is None or velocity.last is None:
+            raise RuntimeError("Launch return requires initialized velocity")
+        if (abs(anchor.received - velocity.stamp) > 0.05
+                or math.dist(anchor.position, state.airborne_xyz_m) > 0.15):
+            raise RuntimeError("Launch return requires a coherent airborne anchor")
+        # Only XZ is regulated. Preserve the observed airborne Y and yaw bounds.
+        reference = (state.reference_xyz_m[0], anchor.position[1], state.reference_xyz_m[2])
+    summary["reference_xyz_m"] = reference
+    summary["reference_yaw_deg"] = anchor.yaw
+    start = clock()
+    summary["control_started_at"] = start
+    duration = settings.duration(baseline_only)
+
+    def sample():
+        p = read_pose(True)
+        if not telemetry().fresh:
+            raise RuntimeError("SDK telemetry stale")
+        if abs((p.yaw - anchor.yaw + 180) % 360 - 180) > 15:
+            raise RuntimeError("Yaw drift exceeded laboratory bound")
+        if abs(p.position[1] - anchor.position[1]) > 0.20:
+            raise RuntimeError("Altitude drift exceeded laboratory bound")
+        elapsed = clock() - start
+        xz = p.position[0], p.position[2]
+        error = reference[0] - xz[0], reference[2] - xz[1]
+        v = velocity.update(xz, p.received)
+        if elapsed >= duration:
+            return None
+        active = settings.active(elapsed, baseline_only)
+        lr, fb = horizontal_rc(error, v, p.yaw, settings) if active else (0, 0)
+        summary["samples"].append(dict(t=elapsed, phase="pd" if active else "baseline",
+            xyz=p.position, yaw=p.yaw, error_xz=error, velocity_xz=v, lr=lr, fb=fb))
+        return RC(lr=lr, fb=fb)
+
+    drone.rc_feedback(sample, on_dispatch_timed=recorder.on_dispatch,
+                      flight_deadline=start + duration + 0.3)
+
+
 def live(baseline_only, settings=HoldSettings(), *, handoff_shadow_height_m=None):
     from datetime import datetime
     from pathlib import Path
@@ -97,7 +149,6 @@ def live(baseline_only, settings=HoldSettings(), *, handoff_shadow_height_m=None
     from drone_capture.hardware.tello import TelloDriver
     from drone_capture.hardware.wifi import drone_wifi
     from drone_capture.logging_config import configure_logging
-    from drone_capture.models import RC
     from drone_capture.storage.calibration import record_calibration
     from drone_capture.storage.optitrack import write_optitrack_metadata
     from drone_capture.trajectory import _angle_delta
@@ -187,35 +238,8 @@ def live(baseline_only, settings=HoldSettings(), *, handoff_shadow_height_m=None
                                     summary["handoff_shadow"].update(asdict(state), status="available")
                                 except (RuntimeError, ValueError) as error:
                                     summary["handoff_shadow"].update(status="unavailable", error=str(error))
-                            summary["reference_xyz_m"] = anchor.position
-                            summary["reference_yaw_deg"] = anchor.yaw
-                            start = monotonic()
-                            summary["control_started_at"] = start
-                            velocity = Velocity()
-                            duration = settings.duration(baseline_only)
-
-                            def sample():
-                                p = read_pose(True)
-                                if not telemetry().fresh:
-                                    raise RuntimeError("SDK telemetry stale")
-                                if abs(_angle_delta(p.yaw, anchor.yaw)) > 15:
-                                    raise RuntimeError("Yaw drift exceeded laboratory bound")
-                                if abs(p.position[1] - anchor.position[1]) > 0.20:
-                                    raise RuntimeError("Altitude drift exceeded laboratory bound")
-                                elapsed = monotonic() - start
-                                xz = p.position[0], p.position[2]
-                                error = anchor.position[0] - xz[0], anchor.position[2] - xz[1]
-                                v = velocity.update(xz, p.received)
-                                if elapsed >= duration:
-                                    return None
-                                active = settings.active(elapsed, baseline_only)
-                                lr, fb = horizontal_rc(error, v, p.yaw, settings) if active else (0, 0)
-                                summary["samples"].append(dict(t=elapsed, phase="pd" if active else "baseline",
-                                    xyz=p.position, yaw=p.yaw, error_xz=error, velocity_xz=v, lr=lr, fb=fb))
-                                return RC(lr=lr, fb=fb)
-
-                            drone.rc_feedback(sample, on_dispatch_timed=recorder.on_dispatch,
-                                              flight_deadline=start + duration + 0.3)
+                            run_hold_control(drone, recorder, read_pose, telemetry, monotonic,
+                                             anchor, settings, baseline_only, summary)
                     finally:
                         if authorized and not drone.sdk_landing_pending:
                             confirm_physical_landing(drone)

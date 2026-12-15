@@ -226,3 +226,43 @@ in an isolated Python environment using the recorder, storage functions and
 synthetic snapshots. The modified recorder and handoff files and new tests were
 hash-checked against the committed blobs. This was not the full locked repo
 suite, actual live entry point, SDK or real NatNet validation.
+
+## Shared feedback execution and launch-return review
+
+The actual horizontal hold RC callback is extracted as run_hold_control in
+scripts/test_horizontal_hold.py. The physical entry point uses it with the
+original airborne reference and zero velocity initialization. The function can
+also consume the launch handoff state and seeded velocity in a fake SDK
+context. This candidate corrects XZ towards the launch position from the first
+tick. It retains the observed airborne Y and yaw for drift checks. Immediate
+feedback is required; the neutral phase is not used in the candidate. Existing
+gain/RC limits, pose guard, telemetry checks, duration, and landing ownership
+are unchanged. There is deliberately no physical launch-return CLI switch
+pending critical integration and safety review.
+
+A deterministic fake SDK calls the shared callback at 20 Hz for four seconds,
+starting 25 cm from launch with 10 cm/s outward motion. The hypothetical
+one-axis plant uses the provisional FB gain and time constant but no delay,
+wind, yaw, takeoff or landing dynamics.
+
+| Metric | Old airborne reference | Launch reference and velocity seed |
+|---|---:|---:|
+| First FB command | 0 | -4 |
+| RC dispatch count | 80 | 80 |
+| Peak sampled horizontal launch offset | 33.08 cm | 30.39 cm |
+| Final launch offset | 31.31 cm | 22.40 cm |
+
+This is a software integration check, not a robustness benchmark or flight
+authorization. The previous delayed sensitivity study and incident remain
+relevant. Six new tests cover candidate execution, missing seed, stale
+telemetry, horizontal boundary, altitude drift, and neutral-phase rejection.
+42 focused tests passed locally in 6.50 s with the available subset of exact
+repository files, and the original CLI dry-run completed without hardware.
+The full locked suite, real SDK timing, takeoff/landing and UD remain
+unverified.
+
+Next review: examine the recorder/anchor timing race and SDK owner context,
+verify the full test suite on the Windows checkout, review the takeoff and
+landing incident and the unresolved LR/reverse response. The launch candidate
+is not exposed for physical use. Do not equate the simulated feedback result
+with safe containment of the aircraft.
