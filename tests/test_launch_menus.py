@@ -95,6 +95,8 @@ def test_failed_tool_reports_exit_code_and_cancel_leaves_menu(monkeypatch, capsy
 @pytest.mark.parametrize(("label", "arguments"), [
     ("Načrt vrnitve nad vzletišče – brez povezave", ["scripts.test_horizontal_hold", "--launch-return"]),
     ("Načrt fizičnega obleta – brez povezave", ["scripts.physical_orbit", "plan"]),
+    ("Načrt obleta z vrnitvijo nad vzletišče – brez povezave",
+     ["scripts.physical_orbit", "plan", "--launch-recovery"]),
     ("Preveri oblet – na tleh", ["scripts.physical_orbit", "preflight", "--physical"]),
 ])
 def test_new_measurement_menu_routes(monkeypatch, tmp_path, label, arguments):

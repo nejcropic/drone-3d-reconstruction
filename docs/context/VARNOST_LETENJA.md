@@ -183,22 +183,33 @@ SDK, sprejem in Wi-Fi na voljo za LAND, RECONNECT in ročni EMERGENCY do
 vnosa PRISTAL po fizičnem pregledu tal in mirujočih motorjev. Tudi uspešen
 ACK ne odpravi te zahteve. Tipke med blokiranim klicem niso odzivne.
 
-**Priprava novega prevzema po vzletu (offline).** `video_flight()` ima zdaj
-izbirni `during_takeoff` callback, ki se posreduje obstoječemu SDK nadzoru
-v lastniški niti. `scripts/orbit_launch.py` vsebuje kandidat za zbiranje
-veljavnih poz med čakanjem na ACK ter inicializacijo `_PoseHold` z oceno
-XYZ hitrosti iz zadnjih 250 ms. Ponovljena branja istega okvirja ne
-izničijo zgodovine. Preverjanje prostorskih mej prejme od klicatelja;
-ni nadomestilo za laboratorijske meje ali neodvisni watchdog. Pri kandidatu
-je začetna referenca XZ nad vzletiščem in trenutni Y/yaw. To NI laboratorijski
-PD Kp 20/Kd 8: `_PoseHold` uporablja svojo inverzno preslikavo odziva in
-obstoječo regulacijo višine/yaw. Nobena fizična pot ga še ne kliče.
-Obletni `_control` in `_session` ostajata nespremenjena. Pred priklopom
-preveri konkretne meje vzleta in objekta, časovni proračun, kalibracijo
-odziva, nadzor baterije/telemetrije in prehod na gibljivo referenco.
-Dvanajst namenskih offline testov je uspešnih na lokalnem podnaboru kode.
-Dodana sta tudi dva testa posredovanja callbacka in cleanupa v video kontekstu;
-ta in celoten zaklenjeni paket še nista izvedena. Fizičnega leta ne odobri.
+**Eksperimentalna integracija vrnitve nad vzletišče.** Način
+`physical_orbit --launch-recovery` je izbiren; obstoječa pot ostaja
+privzeta. Zahteva lokalno kalibracijo, ne Janove nadomestne preslikave.
+Video kontekst posreduje nadzor vzleta SDK lastniški niti. Med čakanjem
+na ACK preverja svežino poz in telemetrije, baterijo, operaterja, rok
+8 s, omejitve obleta, valj objekta in laboratorijsko omejitev vzleta.
+Ocenjevalnik potrebuje skladne meritve zadnjih 250 ms; brez njih
+preide v obstoječi postopek pristanka, brez RC.
+
+Po ACK se ohrani prvotni XZ, višina in yaw sta izmerjena po vzletu.
+Prve 4 s uporabi laboratorijski PD (Kp 20, Kd 8, RC največ 4,
+UD in yaw 0). Obletni regulator hkrati ohranja oceno hitrosti.
+Ob začetku gibljive reference se ukazi linearno prepletejo v 1 s;
+trajektorija začne na istem referenčnem položaju. Laboratorijski radij,
+višina, projekcija drifta in geometrijski pregled povratne daljice
+veljajo tudi med prehodom. Izguba sledenja v teh prvih 5 s prekine
+zanko. Med običajnim obletom veljajo dosedanje meje in recovery.
+Čas stabilizacije ni zagotovilo konvergence; rok leta se ne podaljša.
+RC ostane omejen na 10, pristanek in fizična potrditev sta nespremenjena.
+Program ne zagotavlja zavorne poti ali varnega leta.
+
+Lokalno je uspelo 22 namenskih testov: 19 čistih testov prevzema in
+regulatorja ter 3 preizkusi izvlečka dejanske kontrolne zanke s
+skriptiranimi pozami. To niso testi fizične dinamike. Celotni SDK/video
+kontekst, zaklenjeni regresijski paket in let niso bili izvedeni v
+tem okolju. Pred fizičnim poskusom so obvezni lokalna regresijska
+validacija, pregled incidenta ter pogoji iz laboratorijskih navodil.
 
 Odmik od reference, zameglitev in izgubljene slike so podatki za analizo.
 Sami po sebi ne pomenijo izgube obvladljivosti. Ne čakaj na boljši posnetek

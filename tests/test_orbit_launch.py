@@ -93,3 +93,48 @@ def test_insufficient_ascent_history_cannot_initialize():
     p = snapshot(2, .01, (0., 1., 0.))
     with pytest.raises(RuntimeError, match="No coherent"):
         h.prepare(p, .01, horizontal_response=RESPONSE, rc_limit=4)
+
+
+def test_startup_pd_and_blend_preserve_reference_and_limits():
+    from scripts.orbit_launch import OrbitStartup, BLEND_S, HOLD_S
+    from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory
+
+    h, p = history()
+    state, controller = h.prepare(p, 1., horizontal_response=RESPONSE, rc_limit=10)
+    pose = _read_pose(p, 1.)
+    route = TimedTrajectory([CaptureWaypoint(0., 1.7, 0., 1., 0., False),
+                             CaptureWaypoint(.3, 1.7, 0., 1., 0., False)],
+                            speed_m_s=.03, yaw_rate_deg_s=3., ramp_seconds=1.)
+    startup = OrbitStartup(state, h.ground, None, route, center=(-1., 0.), clearance=.3)
+    assert startup.reference_at(0.) == startup.reference_at(HOLD_S) == state.reference
+    assert startup.reference_at(HOLD_S + 1e-8).position == pytest.approx(state.reference.position)
+    full = controller.step(p, now=1., reference=state.reference)
+    assert startup.command(full, pose, state.velocity_xyz_m_s, 0.) == RC(fb=-4)
+    assert startup.command(RC(10, -10, 10, 10), pose, state.velocity_xyz_m_s, HOLD_S) == RC(fb=-4)
+    assert startup.command(RC(10, -10, 10, 10), pose, state.velocity_xyz_m_s, HOLD_S+.5) == RC(5,-7,5,5)
+    assert startup.command(full, pose, state.velocity_xyz_m_s, HOLD_S+BLEND_S) == full
+    assert startup.phase_name(0.) == 'stabilize' and startup.phase_name(HOLD_S) == 'orbit'
+    assert startup.duration == pytest.approx(HOLD_S + route.duration)
+
+
+@pytest.mark.parametrize('pos,ref,blocked', [((1.,1.,0.), (-1.,1.,0.), True),
+    ((1.,1.,0.), (2.,1.,0.), False), ((1.,1.,.3), (-1.,1.,.3), True),
+    ((1.,1.,.31), (-1.,1.,.31), False), ((1.,1.,0.), (1.,1.,0.), False)])
+def test_return_segment(pos, ref, blocked):
+    from scripts.orbit_launch import check_return_segment
+    if blocked:
+        with pytest.raises(RuntimeError, match='object clearance'):
+            check_return_segment(pos, ref, (0.,0.), .3)
+    else:
+        check_return_segment(pos, ref, (0.,0.), .3)
+
+
+def test_startup_projected_boundary():
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from scripts.orbit_launch import OrbitStartup
+    h, p = history()
+    state, _ = h.prepare(p, 1., horizontal_response=RESPONSE, rc_limit=10)
+    with pytest.raises(RuntimeError, match='Projected drift'):
+        OrbitStartup(replace(state, airborne_xyz_m=(.46, 1.7, 0.), velocity_xyz_m_s=(.1,0.,0.)),
+                     h.ground, None, SimpleNamespace(duration=20.), center=(-1.,0.), clearance=.3)

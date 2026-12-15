@@ -108,6 +108,10 @@ class _PoseHold:
     def recovering(self) -> bool:
         return self._recovery_deadline is not None
 
+    @property
+    def velocity_xyz_m_s(self) -> tuple[float, float, float]:
+        return self._velocity[:3]
+
     def set_target_position(self, position: tuple[float, float, float]) -> None:
         self._target = MotionReference(position, self._target.yaw_deg)
 

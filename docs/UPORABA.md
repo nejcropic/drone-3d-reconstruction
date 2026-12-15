@@ -733,6 +733,28 @@ ne odobri ali samodejno omogoči; veljajo ločeni pogoji iz varnostnih navodil.
 Vnosi poti lahko vsebujejo presledke. Preklic vnosa ne zažene ukaza.
 Oba BAT zaganjalnika ostajata nespremenjena.
 
+### Eksperimentalna vrnitev nad vzletišče pri obletu
+
+Po uspešnem ločenem preizkusu regulatorja in kalibraciji je na voljo
+izbirna integracija `--launch-recovery`. Zaenkrat preveri načrt brez
+povezave:
+
+```powershell
+uv run --locked python -m scripts.physical_orbit plan --launch-recovery
+uv run --locked pytest -q tests/test_orbit_launch.py tests/test_orbit_control_startup.py tests/test_video_takeoff_callback.py tests/test_physical_orbit.py
+uv run --locked pytest -q
+```
+
+Načrt zahteva lokalno preslikavo za novi način. Zagon načrta ni
+odobritev fizičnega leta. V novem načinu se v eni RC seji izvede
+stabilizacija XZ (4 s), 1 s prepletanja ukazov med začetkom prihoda
+in nato oblet. `result.json` shrani prevzem, hitrost in trajanje
+faz, `flight.csv` pa tudi fazo stabilize. Obstoječe nastavitve YAML
+in privzeti način obleta ostanejo. Uporaba v fizičnem načinu zahteva
+predhodno celotno regresijsko preverjanje in ločeno odobritev ter
+izpolnjene [varnostne pogoje](context/VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).
+Meni ponuja samo načrt novega načina, ne samodejnega vzleta.
+
 ### Enoten offline workflow fizičnega zajema
 
 `scripts.process_orbit` poveže obstoječi fizični zapis (tudi delni oblet)
