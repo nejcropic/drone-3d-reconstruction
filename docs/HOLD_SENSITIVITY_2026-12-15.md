@@ -148,3 +148,36 @@ controller, flight limit, or authorization changed.
 Local isolated Python verification: 22 focused tests passed in 6.60 s and
 the benchmark completed. Full locked repository tests and raw-data replay
 remain outstanding. Follow the December 15 incident handoff.
+
+## Shared horizontal launch handoff candidate
+
+`scripts/horizontal_hold_math.py` extracts the existing experimental horizontal
+PD math, velocity filter, settings, and volume check without changing their
+implementation. The original horizontal hold script imports these names, so
+its live behavior and default parameters remain unchanged.
+
+`scripts/launch_handoff.py` combines the rolling pose history with the
+launch-relative XYZ reference. It accepts snapshots with the existing
+OptiTrack field names and seeds the same Velocity filter used by the live
+horizontal hold experiment. The first LR/FB command is calculated but never
+sent. The candidate requires a fresh airborne anchor within the existing
+volume, same body and stream, and coherent recent velocity observations.
+An identity change is latched. Missing, stale, future or incoherent samples
+do not authorize a command. The target height is relative to launch; the
+vertical channel is not controlled by this component.
+
+The tests cover the direction of the candidate command at four yaw angles,
+filter initialization, the existing volume bounds, stale/changed tracking
+and timing coherence. These use simulated snapshots, not a NatNet connection.
+The existing recorder is not yet wired to observe(), and the candidate is not
+called by the live flight path. A live integration should use the existing
+single pose consumer and a coherent anchor/velocity handoff; avoid a second
+NatNet queue consumer or waiting for history while airborne. Review how to
+handle a missing estimate through the existing landing/recovery policy.
+The unresolved blocking takeoff and landing dynamics and the lab incident
+remain outside this component.
+
+Local verification of the extracted pure math and candidate files:
+33 focused offline tests passed in 6.32 s, including 11 new test cases.
+The changed import in the full live script and the locked repository suite
+have not been executed in this environment. No hardware connection was made.
