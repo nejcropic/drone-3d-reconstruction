@@ -8,6 +8,7 @@ from statistics import median
 
 from drone_capture.capture.video_sync import PoseTimeline, camera_pose
 from drone_capture.models import OptiTrackMeasurement
+from scripts.pose_timestamps import coalesce
 
 
 def read_poses(path):
@@ -26,12 +27,17 @@ def read_poses(path):
 
 
 def synchronize(pose_csv, frame_csv, output_csv, *, relative_delay_seconds, source_clock=False,
-                max_gap_seconds=0.05, translation_body_m=None, quaternion_body_from_camera_xyzw=None):
+                max_gap_seconds=0.05, translation_body_m=None, quaternion_body_from_camera_xyzw=None,
+                coalesce_receive_times=False):
     if not math.isfinite(relative_delay_seconds):
         raise ValueError("Relative delay must be finite.")
     if (translation_body_m is None) != (quaternion_body_from_camera_xyzw is None):
         raise ValueError("Provide both camera extrinsics or neither.")
     samples = list(read_poses(pose_csv))
+    if coalesce_receive_times:
+        if source_clock:
+            raise ValueError("Receive-time coalescing cannot be combined with source-clock alignment.")
+        samples = list(coalesce(samples))
     offset = None
     if source_clock:
         if not samples or any(m.source_timestamp_seconds is None for m in samples):
@@ -76,6 +82,7 @@ def main():
     parser.add_argument("frame_csv", type=Path)
     parser.add_argument("output_csv", type=Path)
     parser.add_argument("--relative-delay-seconds", type=float, required=True)
+    parser.add_argument("--coalesce-receive-times", action="store_true")
     parser.add_argument("--source-clock", action="store_true", help="Map source time by median receive-source offset.")
     parser.add_argument("--max-gap-seconds", type=float, default=0.05)
     parser.add_argument("--translation-body-m", type=float, nargs=3)

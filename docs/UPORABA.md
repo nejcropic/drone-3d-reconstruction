@@ -708,3 +708,71 @@ Lokalno poročilo je v `tmp/offline-jan/quality.json`. Janovi položaji telesa
 ne zadoščajo za metrično poravnavo kamere. Poravnava, izvoz in trki so
 preverjeni na sintetičnih podatkih s kvadrom 120 × 70 × 40 mm.
 Učenje, Gaussian PLY in gosta rekonstrukcija na arhivu še niso preverjeni.
+
+### Enoten offline workflow fizičnega zajema
+
+`scripts.process_orbit` poveže obstoječi fizični zapis (tudi delni oblet)
+z rekonstrukcijo. Brez povezave s strojno opremo. Izberi novo delovno mapo
+zunaj izvora in zaščitenih map. Primer za osnovni CPU postopek:
+
+```powershell
+uv run --locked --with pycolmap==4.2.1 python -m scripts.process_orbit tmp/lab-orbit-01 tmp/model-01
+uv run --locked --with pycolmap==4.2.1 python -m scripts.process_orbit _old/DATASET/capture_20260826_172530 tmp/jan-model --images-only --stride 5
+```
+
+Profili: `basic` (sparse, dataset), `visual` (+train, gaussian, evaluate),
+`metric` (+sync, align, dense, export, validate), `full` (obe veji).
+Obstoječi `analysis/images`, `views.csv` in binarni model COLMAP se
+ponovno uporabijo pri enakem izboru, zakasnitvi in stride 1. V nasprotnem
+primeru se izbor izvede ločeno. `selected_frames.csv` vključuje le izbrane
+slike z veljavnim časom opazovanja. Neznana poza ne prepreči vizualne
+rekonstrukcije. `--selection-delay` je predpostavka za izbor, privzeto 0 s;
+ni dokaz kalibracije. Za ponovljene časovne oznake prejema se ohrani
+zadnji veljavni vzorec ali neveljavna ovira interpolacije, če je skupina
+dvoumna. Izvorni CSV ostane nedotaknjen.
+
+V istem delovnem imeniku lahko po osnovnem koraku zaženeš profil visual
+iz okolja Nerfstudio (ns-train, ns-export, ns-eval na PATH):
+
+```powershell
+python -m scripts.process_orbit tmp/lab-orbit-01 tmp/model-01 --profile visual
+```
+
+Uporabi iste argumente izbora, če so bili spremenjeni. Vizualni profil
+izvozi Gaussian PLY ter PSNR, SSIM in LPIPS prek ns-eval na testnem
+naboru. Potrebuje vsaj eno testno sliko (pri obstoječi delitvi vsaj 8
+registriranih slik). SFM in začetni oblak uporabljata vse registrirane
+poglede, zato to ni povsem neodvisna geometrijska evalvacija. Za seminarsko
+primerjavo uporabi isti testni nabor in ločeno učno geometrijo.
+
+Za metrični profil pripravi JSON z izmerjenimi ključi
+`relative_delay_seconds`, `translation_body_m` (3 komponente v metrih)
+in `quaternion_body_from_camera_xyzw` (4 komponente). Potrebni so tudi
+izmerjeni izrez in svetovni razponi XYZ v MuJoCo metrih; ne uporabi
+izmišljenih mer. Spodnji PowerShell uporablja že nastavljene spremenljivke
+`$bounds` in `$size`, kalibracijo pa v camera-calibration.json:
+
+```powershell
+uv run --locked --with pycolmap==4.2.1 --with trimesh --with scipy --with mujoco==3.3.7 python -m scripts.process_orbit tmp/lab-orbit-01 tmp/model-01 --profile metric --calibration camera-calibration.json --bounds @bounds --size-m @size
+```
+
+Gosta rekonstrukcija potrebuje zunanji COLMAP s CUDA na PATH ali
+`--colmap POT`. `--mesh POT` dovoli že obstoječo mrežo v svetu COLMAP,
+`--camera-csv POT` pa že sinhronizirane metrične poze kamere.
+Pri profilu full morajo biti na voljo vse odvisnosti, sicer zaženi
+visual in metric ločeno v njunih okoljih.
+
+`workflow.json` shrani izvor, parametre in SHA-256 izbranih slik.
+`reconstruction/quality.json` hrani zaključene in neuspešno fazo.
+Ponovni zagon istega profila preskoči zaključene faze in ponovno poskusi
+neuspešno fazo, ne prepiše delnih rezultatov. Spremenjeni vhodi zahtevajo
+novo mapo. Obstoječi model, izvorne slike in izbrane datoteke morajo ostati
+na istem mestu; ne spreminjaj jih med obdelavo. Ponovni poskus po napaki v
+prvotni pripravi izbora zahteva novo mapo. Ukaz ni namenjen sočasnim
+zagonom v isti mapi. Osnovni in vizualni profil ne zahtevata potrjenega
+pristanka ali popolnega kroga, saj obdelujeta le že shranjene podatke.
+
+Fizična validacija leta ni del tega workflowa. Integracijski testi
+nadomeščajo COLMAP, Nerfstudio in MuJoCo s kontroliranimi rezultati.
+V okolju pregleda brez GPU, PyCOLMAP, COLMAP in MuJoCo niso bili
+izvedeni dejansko učenje, rekonstrukcija ali fizikalna validacija.

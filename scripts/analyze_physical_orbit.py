@@ -18,6 +18,7 @@ from drone_capture.capture.video_sync import PoseTimeline
 from drone_capture.trajectory import _angle_delta
 from scripts import offline_colmap
 from scripts.synchronize_video import read_poses
+from scripts.pose_timestamps import coalesce
 
 
 def _rows(path):
@@ -61,14 +62,8 @@ def _tracking(folder, output, center):
 
 
 def _timeline(folder):
-    # Windows receive times can repeat. Retain invalid samples as interpolation barriers.
-    samples = []
-    for pose in read_poses(folder / "poses.csv"):
-        if samples and pose.received_monotonic_seconds == samples[-1].received_monotonic_seconds:
-            if samples[-1].tracking_valid and samples[-1].reported_tracking_valid:
-                samples[-1] = pose
-        else:
-            samples.append(pose)
+    # Coalescing preserves invalid or ambiguous duplicate groups as barriers.
+    samples = list(coalesce(read_poses(folder / "poses.csv")))
     return PoseTimeline(samples) if samples else None
 
 
@@ -163,7 +158,7 @@ def _select(folder, output, session, result, delay):
     )
 
 
-def analyze(folder, output, *, delay=0.0):
+def analyze(folder, output, *, delay=0.0, select_only=False):
     if not math.isfinite(delay):
         raise ValueError("Invalid relative delay.")
     source = folder / "result.json"
@@ -177,7 +172,9 @@ def analyze(folder, output, *, delay=0.0):
     except (OSError, KeyError, ValueError, ImportError) as error:
         result["tracking_error"] = repr(error)
     _select(folder, output, session, result, delay)
-    if result["usable_images"] < 3:
+    if select_only:
+        result["reconstruction"] = {"status": "not_requested"}
+    elif result["usable_images"] < 3:
         result["reconstruction"] = {"status": "too_few_images"}
     else:
         try:
@@ -197,8 +194,9 @@ def main():
     parser.add_argument("session", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--delay", type=float, default=0.0, help="Assumed video minus pose latency in seconds.")
+    parser.add_argument("--select-only", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(analyze(args.session, args.output, delay=args.delay), indent=2))
+    print(json.dumps(analyze(args.session, args.output, delay=args.delay, select_only=args.select_only), indent=2))
 
 
 if __name__ == "__main__":

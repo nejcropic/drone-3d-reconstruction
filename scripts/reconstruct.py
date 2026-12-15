@@ -2,13 +2,14 @@
 
 import argparse
 import json
+import math
 import subprocess
 from pathlib import Path
 from uuid import uuid4
 
 from scripts import offline_colmap
 
-STAGES = ("sparse", "dataset", "train", "gaussian", "dense", "sync", "align", "export", "validate")
+STAGES = ("sparse", "dataset", "train", "gaussian", "evaluate", "dense", "sync", "align", "export", "validate")
 
 
 def require(**values):
@@ -33,11 +34,12 @@ def run(stage, args, report, out):
             "quaternion_body_from_camera_xyzw": args.quaternion_body_from_camera_xyzw,
         }
         require(**params)
-        count, matched, _ = synchronize(**params, output_csv=out / "camera.csv")
+        count, matched, _ = synchronize(**params, output_csv=out / "camera.csv",
+                                       coalesce_receive_times=args.coalesce_receive_times)
         return {"frames": count, "matched": matched}
     if stage in ("dense", "dataset"):
         info = report["sparse"]
-        model = work / "sparse/sparse" / str(info["model"])
+        model = Path(info["model_path"]) if "model_path" in info else work / "sparse/sparse" / str(info["model"])
         source = Path(info["source"])
         if stage == "dense":
             return offline_colmap.dense(source, model, out, args.colmap)
@@ -66,6 +68,19 @@ def run(stage, args, report, out):
         )
         (ply,) = out.glob("*.ply")
         return {"file": ply.name, "frame": "Nerfstudio training"}
+    if stage == "evaluate":
+        transforms = json.loads((work / "dataset/transforms.json").read_text(encoding="utf-8"))
+        if not transforms.get("test_filenames"):
+            raise ValueError("No held-out test images in dataset.")
+        path = out / "metrics.json"
+        subprocess.run(["ns-eval", "--load-config", work / report["train"]["config"],
+                        "--output-path", path], check=True)
+        metrics = json.loads(path.read_text(encoding="utf-8"))["results"]
+        if not all(isinstance(metrics.get(k), (int, float)) and math.isfinite(metrics[k])
+                   for k in ("psnr", "ssim", "lpips")):
+            raise ValueError("Missing or nonfinite reconstruction quality metrics.")
+        return {"file": path.name, "test_images": len(transforms["test_filenames"]),
+                "split": "test", **{k: metrics[k] for k in ("psnr", "ssim", "lpips")}}
     if stage == "align":
         from scripts.offline_alignment import align
 
@@ -95,6 +110,7 @@ def main(argv=None):
     parser.add_argument("--session", type=Path, help="Use recorded images, frame times, poses and calibration.")
     parser.add_argument("--colmap", default="colmap")
     parser.add_argument("--relative-delay-seconds", type=float)
+    parser.add_argument("--coalesce-receive-times", action="store_true")
     parser.add_argument("--translation-body-m", type=float, nargs=3)
     parser.add_argument("--quaternion-body-from-camera-xyzw", type=float, nargs=4)
     parser.add_argument("--threshold-m", type=float, default=0.03)
