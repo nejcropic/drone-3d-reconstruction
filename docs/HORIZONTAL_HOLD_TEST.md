@@ -54,3 +54,23 @@ uv run --locked python -m scripts.test_horizontal_hold --baseline-s 0 --kp 20 --
 Record settings and compare equal-duration portions, saturation fraction and
 first/final/maximum error. The options cannot raise the previous gain or RC
 limits; LR calibration, altitude control and orbit behavior are unchanged.
+
+## Offline comparison of recorded trials
+
+Run from the repository root without connecting to hardware:
+
+```powershell
+uv run --locked python -m scripts.analyze_hold_trials data/horizontal_hold/session_1 data/horizontal_hold/session_2
+uv run --locked pytest -q tests/test_analyze_hold_trials.py
+```
+
+Replace the example paths with actual session directories. Each must contain
+trial.json, measurements.csv and commands.csv. The report retains failed trials,
+including those with zero RC calls. It reports host command cadence, recorded
+horizontal displacement from launch, and a least-squares XZ velocity estimate
+using up to 0.4 s of continuous valid observations before the first RC call.
+Tracking gaps are not bridged for this estimate. Post-call displacement may
+include landing or movement after landing, not a measured stopping distance.
+The script does not identify a plant, modify flight settings or authorize flight.
+The December 15 incident and hardware validation requirements remain in
+[the lab handoff](context/LAB_2026-12-15.md).
