@@ -56,6 +56,42 @@ def check_volume(position, ground):
         raise RuntimeError("Laboratory height boundary reached")
 
 
+@dataclass
+class PoseGuard:
+    """Check continuity within a phase, not across the blocking SDK takeoff."""
+
+    ground: object
+    continuous: object
+    previous: object = None
+    airborne: bool = False
+
+    def accept(self, p, airborne):
+        if p is None:
+            raise RuntimeError("No fresh valid OptiTrack pose")
+        if p.body != self.ground.body or p.stream != self.ground.stream:
+            raise RuntimeError("OptiTrack body or stream changed")
+        previous = self.previous if self.previous is not None else self.ground
+        if p.frame < previous.frame or p.received < previous.received:
+            raise RuntimeError("OptiTrack frame or time regressed")
+        if self.airborne and not airborne:
+            raise RuntimeError("Unexpected return to ground phase")
+        if airborne and not self.airborne:
+            # The pose recorder still supervises tracking through takeoff.
+            # This callback was not running during the blocking SDK call.
+            if self.previous is None or p.frame <= previous.frame or p.received <= previous.received:
+                raise RuntimeError("No new pose after takeoff")
+            yaw_change = abs((p.yaw - previous.yaw + 180) % 360 - 180)
+            if yaw_change > 20:
+                raise RuntimeError("Unexpected yaw change during takeoff")
+        elif not self.continuous(previous, p):
+            raise RuntimeError("OptiTrack pose discontinuity within phase")
+        if airborne:
+            check_volume(p.position, self.ground.position)
+        self.previous = p
+        self.airborne = airborne
+        return p
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fly", action="store_true")
@@ -113,7 +149,7 @@ def live(baseline_only):
             raise RuntimeError("No valid configured ground pose")
         summary["ground_xyz_m"] = ground.position
         authorized = False
-        previous = None
+        guard = PoseGuard(ground, _continuous)
         def telemetry():
             status = drone.telemetry_status()
             if status.battery_percent is not None and status.battery_percent < dc["min_battery"]:
@@ -121,18 +157,10 @@ def live(baseline_only):
             return status
         with record_calibration(tracker, output, max_commands=200) as recorder:
             def read_pose(airborne):
-                nonlocal previous
                 check_operator(drone)
                 recorder.check_continuity()
                 p = _read_pose(tracker.latest_status, monotonic(), nose_axis=NOSE_AXIS)
-                if (p is None or p.body != ground.body or p.stream != ground.stream
-                        or (previous is not None and (p.frame < previous.frame
-                            or p.received < previous.received or not _continuous(previous, p)))):
-                    raise RuntimeError("Tracking invalid or discontinuous")
-                if airborne:
-                    check_volume(p.position, ground.position)
-                previous = p
-                return p
+                return guard.accept(p, airborne)
 
             def wait_telemetry(airborne, timeout):
                 deadline = monotonic() + timeout
