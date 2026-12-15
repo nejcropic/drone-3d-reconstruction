@@ -776,3 +776,24 @@ Fizična validacija leta ni del tega workflowa. Integracijski testi
 nadomeščajo COLMAP, Nerfstudio in MuJoCo s kontroliranimi rezultati.
 V okolju pregleda brez GPU, PyCOLMAP, COLMAP in MuJoCo niso bili
 izvedeni dejansko učenje, rekonstrukcija ali fizikalna validacija.
+
+#### Primerjava celotnih workflowov
+
+```powershell
+uv run --locked python -m scripts.compare_workflows tmp/model-01 tmp/model-02 --output tmp/comparison-01
+```
+
+`comparison.csv` in `comparison.json` združita izmerjene napake sledenja,
+trajanje, pokritost, delež registracije, napako reprojekcije, metriko
+poravnave, PSNR/SSIM/LPIPS in mere/trke, če so na voljo. Manjkajoči
+rezultati ostanejo prazni. Delne seje in neuspele faze so vidne.
+SHA-256 množice testnih slik omogoča zaznavo različnih testnih naborov;
+enak nabor sam po sebi še ne dokazuje neodvisne ocene geometrije.
+
+Lokalni pregled je izvedel 17 namenskih testov. Poleg nadomeščenih težkih
+faz je dejansko izvedel izbor 24 od 26 sintetičnih slik, zavrnitev
+poškodovane in podvojene slike, sinhronizacijo 23 poz, Sim(3) z znanim
+merilom 0,4 in izvoz testnega kvadra 120 × 70 × 40 mm v OBJ/MJCF.
+Poze COLMAP so bile v tem preizkusu analitično podane; MuJoCo validator je
+bil nadomeščen. To ni rekonstrukcija resničnega objekta ali preizkus trkov.
+Celotna zaklenjena testna zbirka ni bila izvedena v tem okolju.
