@@ -19,14 +19,42 @@ HARD_RADIUS = 0.50
 Y_BOUNDS = (0.35, 1.50)
 
 
-def horizontal_rc(error, velocity, yaw_deg):
+@dataclass(frozen=True)
+class HoldSettings:
+    kp: float = KP
+    kd: float = KD
+    rc_limit: int = RC_LIMIT
+    baseline_s: float = BASELINE_S
+
+    def __post_init__(self):
+        if not (math.isfinite(self.kp) and 0 <= self.kp <= KP):
+            raise ValueError(f"kp must be between 0 and {KP}")
+        if not (math.isfinite(self.kd) and 0 <= self.kd <= KD):
+            raise ValueError(f"kd must be between 0 and {KD}")
+        if type(self.rc_limit) is not int or not 1 <= self.rc_limit <= RC_LIMIT:
+            raise ValueError(f"rc-limit must be an integer between 1 and {RC_LIMIT}")
+        if not (math.isfinite(self.baseline_s) and 0 <= self.baseline_s <= BASELINE_S):
+            raise ValueError(f"baseline-s must be between 0 and {BASELINE_S}")
+
+    def duration(self, baseline_only):
+        if baseline_only:
+            if self.baseline_s == 0:
+                raise ValueError("baseline-only needs a positive baseline duration")
+            return self.baseline_s
+        return self.baseline_s + HOLD_S
+
+    def active(self, elapsed, baseline_only):
+        return not baseline_only and elapsed >= self.baseline_s
+
+
+def horizontal_rc(error, velocity, yaw_deg, settings=HoldSettings()):
     """World XZ error/velocity -> (LR, FB), +X forward/+Z right at yaw 0."""
     if not all(map(math.isfinite, (*error, *velocity, yaw_deg))):
         raise ValueError("Nonfinite controller input")
-    wx, wz = (KP * e - KD * v for e, v in zip(error, velocity))
+    wx, wz = (settings.kp * e - settings.kd * v for e, v in zip(error, velocity))
     c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
     fb, lr = c * wx - s * wz, s * wx + c * wz
-    scale = max(1.0, abs(lr) / RC_LIMIT, abs(fb) / RC_LIMIT)
+    scale = max(1.0, abs(lr) / settings.rc_limit, abs(fb) / settings.rc_limit)
     return round(lr / scale), round(fb / scale)
 
 
@@ -92,19 +120,34 @@ class PoseGuard:
         return p
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fly", action="store_true")
     parser.add_argument("--baseline-only", action="store_true")
-    args = parser.parse_args()
-    print(f"Baseline {BASELINE_S}s; horizontal PD {0 if args.baseline_only else HOLD_S}s; RC cap {RC_LIMIT}.")
+    parser.add_argument("--kp", type=float, default=KP)
+    parser.add_argument("--kd", type=float, default=KD)
+    parser.add_argument("--rc-limit", type=int, default=RC_LIMIT)
+    parser.add_argument("--baseline-s", type=float, default=BASELINE_S)
+    args = parser.parse_args(argv)
+    try:
+        settings = HoldSettings(args.kp, args.kd, args.rc_limit, args.baseline_s)
+        settings.duration(args.baseline_only)
+    except ValueError as exc:
+        parser.error(str(exc))
+    return args, settings
+
+
+def main():
+    args, settings = parse_args()
+    print(f"Baseline {settings.baseline_s}s; horizontal PD {0 if args.baseline_only else HOLD_S}s; "
+          f"Kp={settings.kp}, Kd={settings.kd}, RC cap {settings.rc_limit}.")
     if not args.fly:
         print("Plan only; no hardware connection.")
         return
-    live(args.baseline_only)
+    live(args.baseline_only, settings)
 
 
-def live(baseline_only):
+def live(baseline_only, settings=HoldSettings()):
     from datetime import datetime
     from pathlib import Path
     import logging
@@ -133,10 +176,10 @@ def live(baseline_only):
     configure_logging()
     logging.getLogger("djitellopy").setLevel(logging.WARNING)
     output = root / "data" / "horizontal_hold" / f"session_{datetime.now():%Y%m%d_%H%M%S_%f}"
-    summary = dict(nose_axis=NOSE_AXIS, rc_limit=RC_LIMIT, kp=KP, kd=KD,
-                   baseline_s=BASELINE_S, hold_s=0 if baseline_only else HOLD_S,
+    summary = dict(nose_axis=NOSE_AXIS, rc_limit=settings.rc_limit, kp=settings.kp, kd=settings.kd,
+                   baseline_s=settings.baseline_s, hold_s=0 if baseline_only else HOLD_S,
                    lr_calibrated=False, outcome="started", samples=[])
-    with drone_wifi(config), OptiTrackDriver(**opt) as tracker, TelloDriver(**dc, rc_limit=RC_LIMIT) as drone:
+    with drone_wifi(config), OptiTrackDriver(**opt) as tracker, TelloDriver(**dc, rc_limit=settings.rc_limit) as drone:
         battery = drone.status()["battery_percent"]
         if battery < dc["min_battery"]:
             raise RuntimeError("Battery below configured minimum")
@@ -189,7 +232,7 @@ def live(baseline_only):
                             summary["reference_yaw_deg"] = anchor.yaw
                             start = monotonic()
                             velocity = Velocity()
-                            duration = BASELINE_S + (0 if baseline_only else HOLD_S)
+                            duration = settings.duration(baseline_only)
 
                             def sample():
                                 p = read_pose(True)
@@ -205,8 +248,8 @@ def live(baseline_only):
                                 v = velocity.update(xz, p.received)
                                 if elapsed >= duration:
                                     return None
-                                active = elapsed >= BASELINE_S and not baseline_only
-                                lr, fb = horizontal_rc(error, v, p.yaw) if active else (0, 0)
+                                active = settings.active(elapsed, baseline_only)
+                                lr, fb = horizontal_rc(error, v, p.yaw, settings) if active else (0, 0)
                                 summary["samples"].append(dict(t=elapsed, phase="pd" if active else "baseline",
                                     xyz=p.position, yaw=p.yaw, error_xz=error, velocity_xz=v, lr=lr, fb=fb))
                                 return RC(lr=lr, fb=fb)
@@ -222,9 +265,13 @@ def live(baseline_only):
                 raise
             finally:
                 for phase in ("baseline", "pd"):
-                    errors = [math.hypot(*s["error_xz"]) for s in summary["samples"] if s["phase"] == phase]
+                    samples = [s for s in summary["samples"] if s["phase"] == phase]
+                    errors = [math.hypot(*s["error_xz"]) for s in samples]
                     if errors:
-                        summary[phase] = dict(count=len(errors), rms_m=math.sqrt(sum(e*e for e in errors)/len(errors)), max_m=max(errors))
+                        summary[phase] = dict(count=len(errors), rms_m=math.sqrt(sum(e*e for e in errors)/len(errors)),
+                                              max_m=max(errors), first_m=errors[0], final_m=errors[-1],
+                                              saturation_fraction=sum(max(abs(s["lr"]), abs(s["fb"])) >= settings.rc_limit
+                                                                      for s in samples) / len(samples))
                 write_optitrack_metadata(output / "trial.json", summary)
                 print(f"Recording: {output}")
 

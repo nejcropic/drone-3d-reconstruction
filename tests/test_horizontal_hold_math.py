@@ -76,3 +76,37 @@ def test_normal_takeoff_is_not_a_tracking_jump():
 def test_takeoff_does_not_bypass_other_guards(p, match):
     with pytest.raises(RuntimeError, match=match):
         ground_guard().accept(p, True)
+
+
+from scripts.test_horizontal_hold import HoldSettings, parse_args
+
+
+def test_early_activation_and_fixed_duration():
+    args, settings = parse_args(["--baseline-s", "0"])
+    assert not args.fly
+    assert settings.active(0, False)
+    assert settings.duration(False) == 4
+    assert not HoldSettings().active(1.99, False)
+    assert HoldSettings().active(2, False)
+    assert HoldSettings().duration(False) == 6
+    assert not HoldSettings().active(2, True)
+
+
+def test_configured_gains_and_cap():
+    settings = HoldSettings(kp=10, kd=0, rc_limit=2)
+    assert horizontal_rc((0.1, 0), (0, 0), 0, settings) == (0, 1)
+    assert horizontal_rc((0, 0), (1, 0), 0, settings) == (0, 0)
+    assert horizontal_rc((1, 0), (0, 0), 0, settings) == (0, 2)
+
+
+@pytest.mark.parametrize("argv", [
+    ["--kp", "21"], ["--kp", "nan"], ["--kp", "-1"],
+    ["--kd", "9"], ["--kd", "inf"], ["--kd", "-1"],
+    ["--rc-limit", "5"], ["--rc-limit", "0"],
+    ["--baseline-s", "-1"], ["--baseline-s", "3"],
+    ["--baseline-s", "nan"], ["--baseline-only", "--baseline-s", "0"],
+])
+def test_reject_invalid_settings(argv):
+    with pytest.raises(SystemExit) as exc:
+        parse_args(argv)
+    assert exc.value.code == 2

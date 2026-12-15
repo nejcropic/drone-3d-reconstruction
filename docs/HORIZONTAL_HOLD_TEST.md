@@ -36,3 +36,21 @@ A completed test does not establish repeatability or prove LR calibration.
 The controller math was tested separately; SDK integration and physical flight
 have not been validated. Do not treat this experiment as authorization for
 the full orbit.
+
+## Bounded parameter comparison
+
+The original defaults remain unchanged. The new options allow smaller gains
+and RC caps, and a shorter neutral phase (0–2 s). The active phase remains
+four seconds. Zero neutral time means feedback starts after the existing
+checked airborne pose and telemetry readiness, not during SDK takeoff.
+No translation reference is introduced. Use the same physical precautions
+and do not continue if tracking or native flight is unreliable.
+
+Offline example (no hardware connection):
+```powershell
+uv run --locked python -m scripts.test_horizontal_hold --baseline-s 0 --kp 20 --kd 8 --rc-limit 4
+```
+
+Record settings and compare equal-duration portions, saturation fraction and
+first/final/maximum error. The options cannot raise the previous gain or RC
+limits; LR calibration, altitude control and orbit behavior are unchanged.
