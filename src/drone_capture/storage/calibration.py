@@ -22,8 +22,9 @@ def _continuous_sample(previous, current):
 
 
 class _CalibrationRecorder:
-    def __init__(self, tracker, writer, stream, max_commands):
+    def __init__(self, tracker, writer, stream, max_commands, on_pose=None):
         self._tracker = tracker
+        self._on_pose = on_pose
         self._writer, self._stream = writer, stream
         self._max_commands = max_commands
         self._stop = Event()
@@ -62,6 +63,8 @@ class _CalibrationRecorder:
                 previous = measurement
                 self._last_written = measurement.received_monotonic_seconds
                 self.pose_count += 1
+                if self._on_pose is not None:
+                    self._on_pose(snapshot)
                 self._ready.set()
         except Exception as exc:
             self._error = exc
@@ -102,12 +105,17 @@ class _CalibrationRecorder:
 
 
 @contextmanager
-def record_calibration(tracker, output, *, max_commands=200):
+def record_calibration(tracker, output, *, max_commands=200, on_pose=None):
     """Record one short trial from an already connected, exclusively drained tracker.
 
     Own no hardware; enter before RC calls, exit after flight cleanup. The
     recorder cannot guarantee delivery, exposure times, or physical landing.
+    Optional on_pose receives persisted snapshots on the recorder thread; it
+    must be bounded and must not perform hardware I/O. Exceptions follow the
+    existing recorder failure path.
     """
+    if on_pose is not None and not callable(on_pose):
+        raise TypeError("on_pose must be callable.")
     if type(max_commands) is not int or not 1 <= max_commands <= 4096:
         raise ValueError("Invalid command buffer size.")
     output = Path(output)
@@ -119,7 +127,7 @@ def record_calibration(tracker, output, *, max_commands=200):
         commands = csv.writer(command_file)
         commands.writerow(COMMAND_FIELDS)
         command_file.flush()
-        recorder = _CalibrationRecorder(tracker, writer, stream, max_commands)
+        recorder = _CalibrationRecorder(tracker, writer, stream, max_commands, on_pose)
         recorder._thread.start()
         primary = None
         try:

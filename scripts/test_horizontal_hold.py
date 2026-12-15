@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from scripts.horizontal_hold_math import (
     BASELINE_S, HARD_RADIUS, HOLD_S, KD, KP, NOSE_AXIS, RC_LIMIT, Y_BOUNDS,
@@ -59,10 +59,14 @@ def parse_args(argv=None):
     parser.add_argument("--kd", type=float, default=KD)
     parser.add_argument("--rc-limit", type=int, default=RC_LIMIT)
     parser.add_argument("--baseline-s", type=float, default=BASELINE_S)
+    parser.add_argument("--handoff-shadow-height-m", type=float,
+                        help="Log a launch-relative candidate only; does not change RC commands.")
     args = parser.parse_args(argv)
     try:
         settings = HoldSettings(args.kp, args.kd, args.rc_limit, args.baseline_s)
         settings.duration(args.baseline_only)
+        if args.handoff_shadow_height_m is not None and not Y_BOUNDS[0] < args.handoff_shadow_height_m < Y_BOUNDS[1]:
+            raise ValueError("Shadow height must be inside the existing launch-relative bounds.")
     except ValueError as exc:
         parser.error(str(exc))
     return args, settings
@@ -72,13 +76,15 @@ def main():
     args, settings = parse_args()
     print(f"Baseline {settings.baseline_s}s; horizontal PD {0 if args.baseline_only else HOLD_S}s; "
           f"Kp={settings.kp}, Kd={settings.kd}, RC cap {settings.rc_limit}.")
+    if args.handoff_shadow_height_m is not None:
+        print(f"Shadow diagnostic only, launch-relative height {args.handoff_shadow_height_m:g} m.")
     if not args.fly:
         print("Plan only; no hardware connection.")
         return
-    live(args.baseline_only, settings)
+    live(args.baseline_only, settings, handoff_shadow_height_m=args.handoff_shadow_height_m)
 
 
-def live(baseline_only, settings=HoldSettings()):
+def live(baseline_only, settings=HoldSettings(), *, handoff_shadow_height_m=None):
     from datetime import datetime
     from pathlib import Path
     import logging
@@ -98,6 +104,7 @@ def live(baseline_only, settings=HoldSettings()):
     from drone_capture.ui.sdk_recovery import recover_sdk_landing
     from examples.drone.optitrack_calibration import confirm_physical_landing
     from scripts.physical_orbit import check_operator
+    from scripts.launch_handoff import LaunchHandoff
 
     if sys.platform != "win32":
         raise RuntimeError("Windows operator controls required")
@@ -124,12 +131,18 @@ def live(baseline_only, settings=HoldSettings()):
         summary["ground_xyz_m"] = ground.position
         authorized = False
         guard = PoseGuard(ground, _continuous)
+        handoff = (LaunchHandoff(ground, height_m=handoff_shadow_height_m, settings=settings)
+                   if handoff_shadow_height_m is not None else None)
+        if handoff is not None:
+            summary["handoff_shadow"] = {"status": "not_reached", "dispatched": False,
+                                         "height_m": handoff_shadow_height_m}
         def telemetry():
             status = drone.telemetry_status()
             if status.battery_percent is not None and status.battery_percent < dc["min_battery"]:
                 raise RuntimeError("Low battery")
             return status
-        with record_calibration(tracker, output, max_commands=200) as recorder:
+        with record_calibration(tracker, output, max_commands=200,
+                                on_pose=handoff.observe if handoff is not None else None) as recorder:
             def read_pose(airborne):
                 check_operator(drone)
                 recorder.check_continuity()
@@ -151,6 +164,7 @@ def live(baseline_only, settings=HoldSettings()):
                 p = wait_telemetry(False, 0.5)
                 if math.dist(p.position, ground.position) > 0.02 or abs(_angle_delta(p.yaw, ground.yaw)) > 3:
                     raise RuntimeError("Ground pose changed; repeat preflight")
+                summary["takeoff_authorized_at"] = monotonic()
                 authorized = True
 
             try:
@@ -158,10 +172,25 @@ def live(baseline_only, settings=HoldSettings()):
                 with recover_sdk_landing(drone):
                     try:
                         with drone.flight(before_takeoff=before_takeoff):
+                            summary["takeoff_returned_at"] = monotonic()
                             anchor = wait_telemetry(True, 0.5)
+                            summary["airborne_anchor_received_at"] = anchor.received
+                            summary["airborne_height_m"] = anchor.position[1] - ground.position[1]
+                            summary["airborne_offset_m"] = math.hypot(anchor.position[0] - ground.position[0],
+                                                                      anchor.position[2] - ground.position[2])
+                            if handoff is not None:
+                                shadow_at = monotonic()
+                                summary["handoff_shadow"]["evaluated_at"] = shadow_at
+                                try:
+                                    state, _ = handoff.prepare_observed(
+                                        shadow_at, lambda snapshot, now: _read_pose(snapshot, now, nose_axis=NOSE_AXIS))
+                                    summary["handoff_shadow"].update(asdict(state), status="available")
+                                except (RuntimeError, ValueError) as error:
+                                    summary["handoff_shadow"].update(status="unavailable", error=str(error))
                             summary["reference_xyz_m"] = anchor.position
                             summary["reference_yaw_deg"] = anchor.yaw
                             start = monotonic()
+                            summary["control_started_at"] = start
                             velocity = Velocity()
                             duration = settings.duration(baseline_only)
 

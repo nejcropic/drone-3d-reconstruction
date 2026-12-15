@@ -181,3 +181,48 @@ Local verification of the extracted pure math and candidate files:
 33 focused offline tests passed in 6.32 s, including 11 new test cases.
 The changed import in the full live script and the locked repository suite
 have not been executed in this environment. No hardware connection was made.
+
+## Recorder integration and shadow handoff
+
+The calibration recorder now accepts an optional bounded on_pose callback on
+its existing pose-consumer thread, after a CSV row is persisted and counted.
+No second NatNet consumer is created. Callback exceptions follow the existing
+recorder failure path; all prior continuity and cleanup checks remain.
+
+The experimental horizontal hold runner now records host times for takeoff
+authorization, blocking SDK return, accepted airborne pose and control start,
+along with actual launch-relative height and XZ drift. The authorization time
+precedes the backend takeoff call; the first real RC dispatch is already in
+commands.csv. These are host observations, not proof of aircraft actuation.
+
+An optional --handoff-shadow-height-m argument enables a passive candidate
+calculation from the recorder's coherent snapshot/history, using the existing
+pose conversion and horizontal PD math. Its result (including initial velocity,
+reference and proposed LR/FB) is written to trial.json; it is **never dispatched**.
+The actual hold controller still uses its existing airborne reference and
+velocity initialization. No live flight settings, gains, RC limits, safety gates,
+or default command generation are changed. Example offline CLI check only:
+
+```powershell
+uv run --locked python -m scripts.test_horizontal_hold --handoff-shadow-height-m 0.8
+uv run --locked pytest -q tests/test_handoff_recorder_integration.py tests/test_launch_handoff.py tests/test_calibration_recorder.py
+```
+
+0.8 m is illustrative, not an identified native takeoff altitude. The shadow
+snapshot can differ slightly from the live control anchor. The shadow callback
+adds bounded CPU work to the recorder; Windows timing is not verified. Failure
+to produce a shadow estimate is logged as unavailable, not replaced by zero.
+A candidate command is not authorization to fly.
+
+SDK source review: _SdkDriver.flight calls backend.takeoff synchronously before
+yielding, and subsequent RC dispatch requires the SDK owner context. The
+recorder can observe motion during this interval but cannot stop it. Do not send
+RC concurrently with takeoff or change protocol/reply ownership merely to
+shorten the delay. A real controlled takeoff/landing architecture requires
+further review and hardware evidence after the documented incident.
+
+Local verification: 36 focused tests passed (including 3 new integration tests)
+in an isolated Python environment using the recorder, storage functions and
+synthetic snapshots. The modified recorder and handoff files and new tests were
+hash-checked against the committed blobs. This was not the full locked repo
+suite, actual live entry point, SDK or real NatNet validation.

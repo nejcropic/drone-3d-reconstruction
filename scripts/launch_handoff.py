@@ -6,7 +6,7 @@ module owns no hardware and never dispatches RC. Vertical error is diagnostic.
 
 from dataclasses import dataclass
 import math
-from threading import Lock
+from threading import RLock
 
 from scripts.handoff_velocity import PoseHistory
 from scripts.horizontal_hold_math import HoldSettings, Velocity, check_volume, horizontal_rc
@@ -42,8 +42,9 @@ class LaunchHandoff:
         check_volume(self.reference, ground.position)
         self.settings = settings
         self._history = PoseHistory()
-        self._lock = Lock()
+        self._lock = RLock()
         self._latest = None
+        self._latest_snapshot = None
         self._identity_changed = False
 
     def observe(self, snapshot):
@@ -52,6 +53,7 @@ class LaunchHandoff:
             if m is None:
                 self._history.add(0., (), body=None, session=None, frame=0, valid=False)
                 self._latest = None
+                self._latest_snapshot = None
                 return
             if (m.rigid_body_id, m.session_generation) != (self.ground.body, self.ground.stream):
                 self._identity_changed = True
@@ -61,6 +63,21 @@ class LaunchHandoff:
                               body=m.rigid_body_id, session=m.session_generation,
                               frame=m.frame_number, valid=valid)
             self._latest = m if valid else None
+            self._latest_snapshot = snapshot if valid else None
+
+    def prepare_observed(self, now, read_pose):
+        """Use the same persisted snapshot for the pose and its history.
+
+        read_pose(snapshot, now) must be a pure conversion, not hardware I/O.
+        The recorder may advance after this diagnostic returns.
+        """
+        with self._lock:
+            if self._latest_snapshot is None:
+                raise RuntimeError("No valid persisted snapshot")
+            anchor = read_pose(self._latest_snapshot, now)
+            if anchor is None:
+                raise RuntimeError("No fresh persisted anchor")
+            return self.prepare(anchor, now)
 
     def prepare(self, anchor, now):
         """Return coherent handoff diagnostics and a seeded existing Velocity filter.
