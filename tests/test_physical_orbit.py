@@ -30,7 +30,10 @@ from scripts import physical_orbit as orbit
 @pytest.fixture
 def config(tmp_path):
     settings = yaml.safe_load((orbit.ROOT / "config.yaml").read_text(encoding="utf-8"))
-    settings["physical_orbit"].update(speed_m_s=0.03, max_flight_seconds=160)
+    settings["physical_orbit"].update(
+        center_xz_m=[0, 0], x_bounds_m=[-1.25, 1.25], z_bounds_m=[-1.25, 1.25],
+        speed_m_s=0.03, max_flight_seconds=160,
+    )
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(settings))
     folder, identity = mapping_location(path)
@@ -75,6 +78,7 @@ class Tracker:
         self.frame = 0
         self.failure = None
         self.y_offset = 0
+        self.x_offset = self.z_offset = 0
         self.start = None
         _ = self.latest_status
 
@@ -98,9 +102,9 @@ class Tracker:
         measurement = OptiTrackMeasurement(
             15,
             self.frame,
-            radius * math.cos(angle),
+            self.x_offset + radius * math.cos(angle),
             self.y_offset + (0.85 if airborne else 0.05),
-            radius * math.sin(angle),
+            self.z_offset + radius * math.sin(angle),
             0,
             math.sin(yaw),
             0,
@@ -192,6 +196,7 @@ def test_short_flight_without_calibration_uses_available_battery(rig, tmp_path):
     config = tmp_path / "example/config.yaml"
     config.parent.mkdir()
     config.write_bytes((orbit.ROOT / "config.yaml").read_bytes())
+    rig.tracker.x_offset, rig.tracker.z_offset = orbit.settings(config)["center_xz_m"]
     rig.backend.battery = 60
     result = orbit.acquire(rig.folder, config=config, fly=True)
     assert result["launch_origin_y_m"] == pytest.approx(1.25)
@@ -214,7 +219,7 @@ def test_absolute_height_keeps_ceiling_and_accepts_elevated_pad(config):
     with pytest.raises(RuntimeError, match="outside_flight_volume"):
         orbit.check_volume(result["flight_settings"], (0.6, 1.51, 0))
     with pytest.raises(RuntimeError, match="Launch Y"):
-        orbit._launch(options, SimpleNamespace(position=(0.6, 0.9, 0)), result)
+        orbit._launch(options, SimpleNamespace(position=(0.6, 0.9, 0), yaw=180), result)
 
 
 def test_ground_check_without_orbit_settings(rig, config):
@@ -225,6 +230,22 @@ def test_ground_check_without_orbit_settings(rig, config):
     result = rig.acquire(fly=False)
     assert result["termination"] == "ground_check"
     assert "takeoff" not in rig.backend.events
+
+
+@pytest.mark.parametrize("fly", [False, True])
+def test_launch_volume_reports_both_axes_before_prompt(rig, fly):
+    rig.tracker.x_offset = 1
+    rig.tracker.z_offset = -1.25
+    result = rig.acquire(fly=fly)
+    message = result["termination" if fly else "geometry_warning"]
+    assert "outside_flight_volume (launch)" in message
+    assert "X=1.6600" in message and "x_bounds_m" in message
+    assert "Z=-1.2500" in message and "z_bounds_m" in message
+    assert result["launch_xyz_m"] == pytest.approx((1.66, 0.05, -1.25))
+    assert rig.answers == ["VZLET", "PRISTAL"]
+    assert "takeoff" not in rig.backend.events
+    if not fly:
+        assert result["termination"] == "ground_check"
 
 
 def test_supervised_circle_with_tracking_errors_and_short_hold(rig):

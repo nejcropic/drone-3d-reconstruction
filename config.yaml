@@ -50,17 +50,17 @@ offline_orbit:
   seed: 42
   deadline_seconds: 1800
 
-# Physical example only. Replace with measurements in the protected lab.
+# Lab coordinates from the tracked body at the object base. Recheck if Motive origin or setup changes.
 physical_orbit:
-  center_xz_m: [0.0, 0.0]
+  center_xz_m: [-0.7309, -1.6242]
   radius_m: 0.60
   height_reference: launch # height_y_m and y_bounds_m relative to the tracked body on the pad
   height_y_m: 0.85
   object_radius_m: 0.15
   clearance_m: 0.22 # includes aircraft extent, latency and braking margin
-  x_bounds_m: [-1.25, 1.25] # allowed rigid-body center, already inset from obstacles
+  x_bounds_m: [-1.9809, 0.5191] # confirmed +/-1.25 m around object for rigid-body center
   y_bounds_m: [0.35, 1.50]
-  z_bounds_m: [-1.25, 1.25]
+  z_bounds_m: [-2.8742, -0.3742]
   speed_m_s: 0.015
   yaw_rate_deg_s: 3.0
   max_flight_seconds: 300 # takeoff request to LAND, including approach and any holds

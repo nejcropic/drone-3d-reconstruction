@@ -60,17 +60,24 @@ def settings(config):
     if radius * math.cos(math.pi / SEGMENTS) <= options["object_radius_m"] + options["clearance_m"]:
         raise ValueError("Orbit cuts into object clearance.")
     for sign in (-1, 1):
-        check_volume(options, (cx + sign * radius, height, cz + sign * radius))
+        check_volume(options, (cx + sign * radius, height, cz + sign * radius), phase="planned orbit")
     if options["yaw_rate_deg_s"] > 0.380 * RC_LIMIT:
         raise ValueError("Yaw rate exceeds the controller model at the RC limit.")
     return options
 
 
-def check_volume(o, position, *, ground=False):
+def check_volume(o, position, *, ground=False, phase="flight"):
     x, y, z = position
     cx, cz = o["center_xz_m"]
-    if math.hypot(x - cx, z - cz) <= o["object_radius_m"] + o["clearance_m"]:
+    distance = math.hypot(x - cx, z - cz)
+    if distance <= o["object_radius_m"] + o["clearance_m"]:
+        if ground:
+            raise RuntimeError(
+                f"object_clearance (launch): {distance:.3f} m from object center. "
+                f"Place the drone on the {o['radius_m']:g} m ring facing the center."
+            )
         raise RuntimeError("object_clearance")
+    violations = []
     for axis, value in zip("xyz", position):
         low, high = o[f"{axis}_bounds_m"]
         if ground and axis == "y":
@@ -80,7 +87,11 @@ def check_volume(o, position, *, ground=False):
                     "Check height_reference and the Motive origin."
                 )
         elif not low < value < high:
-            raise RuntimeError("outside_flight_volume")
+            violations.append(
+                f"{axis.upper()}={value:.4f} m, require {low:g} < {axis.upper()} < {high:g} ({axis}_bounds_m)"
+            )
+    if violations:
+        raise RuntimeError(f"outside_flight_volume ({phase}): " + ", ".join(violations))
 
 
 def routes(o, start, yaw):
@@ -192,7 +203,7 @@ def _battery(status, minimum):
         raise RuntimeError("low_battery")
 
 
-def _launch(o, pose, result):
+def _launch_geometry(o, pose, result):
     if o.get("height_reference") == "launch":
         # Resolve once before operator approval. Never move the envelope during flight.
         origin = result.setdefault("launch_origin_y_m", pose.position[1])
@@ -202,7 +213,13 @@ def _launch(o, pose, result):
             "height_reference": "absolute",
         }
     result["flight_settings"] = o
-    check_volume(o, pose.position, ground=True)
+    result["launch_xyz_m"] = pose.position
+    result["launch_yaw_deg"] = pose.yaw
+    check_volume(o, pose.position, ground=True, phase="launch")
+
+
+def _launch(o, pose, result):
+    _launch_geometry(o, pose, result)
     available = result["battery_before"] - result["min_battery"]
     result["flight_budget_s"] = min(o["max_flight_seconds"], 60 * available / o["battery_percent_per_minute"])
     x, _, z = pose.position
@@ -210,8 +227,6 @@ def _launch(o, pose, result):
     distance = abs(math.hypot(x - cx, z - cz) - o["radius_m"])
     if 10 + distance / o["speed_m_s"] >= result["flight_budget_s"]:
         raise ValueError("Too little time to reach the circle. Start closer to the ring or recharge.")
-    result["launch_xyz_m"] = pose.position
-    result["launch_yaw_deg"] = pose.yaw
 
 
 def _ground(drone, tracker, sampler, record, result):
@@ -240,6 +255,12 @@ def _ground(drone, tracker, sampler, record, result):
         _launch(result["settings"], pose, result)
     else:
         result.update(ground_xyz_m=pose.position, ground_yaw_deg=pose.yaw)
+        # Report geometry independently of the camera and tracking checks.
+        if "settings" in result:
+            try:
+                _launch_geometry(result["settings"], pose, result)
+            except RuntimeError as error:
+                result["geometry_warning"] = str(error)
     record.event("ready", status.battery_percent)
     return pose
 
@@ -266,7 +287,7 @@ def _control(drone, tracker, record, result, ground):
             raise RuntimeError("invalid_hover_pose")
         if pose.position[1] <= ground.position[1]:
             raise RuntimeError("No measured rise after takeoff.")
-        check_volume(o, pose.position)
+        check_volume(o, pose.position, phase="after takeoff")
         if previous is not None:
             if not _continuous(previous, pose):
                 raise RuntimeError("discontinuous_hover")
@@ -438,6 +459,11 @@ def acquire(output, *, config, fly):
         "body": load_optitrack_config(config)["rigid_body_id"],
         "required_battery": drone_options["min_battery"],
     }
+    if not fly:
+        try:
+            result["settings"] = settings(config)
+        except (ValueError, RuntimeError) as error:
+            result["geometry_warning"] = str(error)
     output = Path(output).resolve()
     if any(output.is_relative_to(ROOT / name) for name in ("_old", "data", ".venv", ".uv-cache", ".git")):
         raise ValueError("Choose a new directory outside protected folders.")
@@ -496,6 +522,8 @@ def main(argv=None):
     print(f"Session: {output}")
     result = acquire(output, config=args.config, fly=args.mode == "fly")
     print(json.dumps(result, indent=2))
+    if warning := result.get("geometry_warning") or result.get("error"):
+        print(warning)
     if "error" in result or "analysis_error" in result:
         raise SystemExit(1)
 

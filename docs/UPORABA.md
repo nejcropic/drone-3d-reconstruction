@@ -45,6 +45,11 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
    in vnesi tudi absolutni cilj. To velja tudi za stare datoteke brez tega ključa.
    X in Z ostajata absolutna. Preveri kader na tej višini. Vzletno mesto
    naj bo blizu kroga, nos obrnjen proti središču. Prihod do kroga je radialen.
+   V trenutni postavitvi je središče predmeta pri X = −0,7309 m, Z = −1,6242 m
+   (povprečje 295 poz telesa na mestu predmeta). Potrjeni vodoravni meji sta
+   ±1,25 m od središča po obeh oseh. Za začetek na strani −Z postavi dron pri
+   X = −0,7309 m, Z = −2,2242 m z nosom proti +Z. Ob spremembi izhodišča
+   Motive ali premiku predmeta ponovno preveri središče in meje.
 2. Brez `data/optitrack_calibration/mapping.json` ob konfiguraciji program
    uporabi Janov model kot oceno. Če datoteka obstaja, preveri pripadnost
    dronu in telesu. Vir je v `response_source`. Pred VZLET preveri osi,
@@ -60,6 +65,12 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
    prilagodi načrt izmerjenim odzivom in prostoru.
 
 **Preverjanje na tleh** uporablja Tello, NatNet, video in zapis brez vzleta.
+Če so na voljo nastavitve kroga, preveri tudi izmerjeno vzletišče.
+Pri `geometry_warning` preveri `ground_xyz_m` in meje v koordinatah Motive.
+`outside_flight_volume (launch)` navede os, meritev in interval za vzletišče,
+`planned orbit` pa označuje odstopanje načrtovane poti. Uspešen preizkus
+snemanja na tleh je mogoč tudi z opozorilom. Iz ene poze drona ni mogoče
+določiti središča predmeta ali varnih meja prostora.
 Za vsako sejo izberi novo mapo zunaj zaščitenih map. Za primer je potrebnih
 približno 2,9 GB prostega prostora, dejanska velikost je odvisna od prizora.
 
