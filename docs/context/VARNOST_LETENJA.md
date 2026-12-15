@@ -1,6 +1,6 @@
-# Native let: incident, varovala in dokazi
+# Varnost letenja, incident in dokazi
 
-Posodobljeno 14. decembra 2026. Pred spreminjanjem strojnega vodenja preberi ta dokument.
+Posodobljeno 15. decembra 2026. Pred spreminjanjem strojnega vodenja preberi ta dokument.
 Trenutni status je v [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 ## Incident 174906
@@ -16,7 +16,7 @@ send_result=True za LAND ni dokaz pristanka. Zadnji podatki so bili height9,
 em_sky1/fly_mode11. Brez packet trace ni mogoče dokazati vseh dejanskih pošiljk.
 Vpliv nevtralnega STICK heartbeat ali izgubljenega LAND ostaja hipoteza.
 
-## Obvezna pravila
+## Obvezna pravila za native
 
 - Preveri argumente, izhodne mape in zapisljivost pred vzletom. Loči preflight/ in capture/.
 - Uporabi eno native sejo, svežo telemetrijo, baterijsko mejo in fizično potrditev VZLET.
@@ -112,20 +112,69 @@ zavarovan laboratorij, opazovalca in dogovorjeno neodvisno fizično obvladovanje
    odzivov LR in FB sta stolpca M. Ločeno oceni UD gor/dol in odviti yaw.
    Zabeleži mrtvo območje, zamik do začetka gibanja in čas zaviranja.
    Če odziv ni ustaljen ali se predznaki ne ujemajo, kalibracije ne uporabi.
-4. Šele po kalibraciji primerjaj vsaj tri ponovitve držanja in kratkega premika
+4. Za vrednotenje kratkega premika po kalibraciji primerjaj vsaj tri ponovitve držanja in kratkega premika
    pri enakih pogojih. Beleži napake po oseh in zasuku, nasičenje, prenihaj,
    doseganje cilja in vrnitev ločeno. Izgubo povezave preverjaj v simulaciji.
 
 Izhodišče za preverjanje v modelu je 20 Hz, Kp/Kd za XZ 0,50/0,04,
 Y 0,65/0,36 in yaw 0,60/0,14 (Kp v s⁻¹, Kd brez enote). Filtriranje
 hitrosti naj ostane 0,20 s, za Y 0,10 s. Začni z mirujočo referenco brez
-predkrmiljenja. Pred premikajočo se referenco ponovi [preizkus občutljivosti](MERITVE.md#občutljivost-na-ojačenje-in-zamik)
-z izmerjenimi odzivi. Ob naraščanju nihanj ali trajnem nasičenju ne nadaljuj.
+predkrmiljenja. Pri uglaševanju lahko ponoviš [preizkus občutljivosti](MERITVE.md#občutljivost-na-ojačenje-in-zamik)
+z izmerjenimi odzivi. Ob izgubi obvladljivosti prekini let.
 
-Po umiritvi veljajo omejitve 20 cm od prve in od umirjene poze, največ 3 cm
+Za kratek preizkus po umiritvi veljajo omejitve 20 cm od prve in od umirjene poze, največ 3 cm
 v −X od izhodišča, 15° zasuka, RC ±10, obrat najpozneje pri 4 s in konec
 pri 8 s od vrnitve ukaza za vzlet. Veljajo tudi preverjanje baterije, ročna
-potrditev in pristanek ob napaki. Daljše poti ostajajo simulacije.
+potrditev in pristanek ob napaki.
+
+### Nadzor enega kroga SDK
+
+[Postopek in ukazi](../UPORABA.md#nadzorovani-fizični-oblet) veljajo izključno za
+en vodoravni krog z operaterjem. Strojna potrditev še manjka. Primer v YAML
+ni meritev laboratorija. Pred izbiro `lab_verified: true` preveri naslednje.
+
+- Motive podaja metre, +Y navzgor, os +X telesa kaže v smer nosu in kamere,
+  +Z desno. Potrdi identiteto, orientacijo pri dveh zasukih, predznak yaw, UD
+  ter odziv in zaviranje. Uporabi preverjeno LR/FB preslikavo za isti SSID,
+  strežnik in telo. Ločeno preveri obvladljivo lebdenje, ročni izhod in pristanek.
+  Kalibracija zamika in odmika kamere je potrebna za metrično interpretacijo slik.
+- Izmeri dovoljeni kvader za središče telesa. Meje že zmanjšaj za velikost drona,
+  zamik, drift in zavorno pot. Prepovedani navpični valj zajema objekt, podstavek
+  in dodaten odmik `clearance_m` z enakimi rezervami. Preveri prosto vzletno
+  navpičnico ter prosta tla za pristanek kjerkoli vzdolž prihoda in obleta.
+  V prostoru leta in padca naj ne bo ljudi. Zagotovi opazovalca in dogovorjeno
+  neodvisno fizično obvladovanje. Program drugih ovir ne zaznava.
+- Preveri dejansko višino po vzletu in porabo pri primerljivi bateriji z videom.
+  Predvidi rezervo za spust. Rok do zahteve LAND teče od zahteve za vzlet.
+  Niti izpad niti ročni postopek ne podaljšata časa za RC.
+
+Pred vzletom se preverijo celoten krog tudi med točkami, tla (±5 cm od
+`ground_y_m`), predvideni radialni prihod, proračun in svežina meritev.
+Po vrnitvi vzletnega klica se preverita dejanska višina v dovoljenem območju
+in nova zvezna poza istega telesa in seje. Prihod se ponovno izračuna iz
+izmerjene poze. Skripta preverja meje med vodenjem pri 20 Hz. Med blokiranim
+vzletom in pristajanjem ne more poseči v gibanje. Prezgodnji ACK ali izpad
+povezave lahko onemogoči uspešno izvedbo. Obvezno ostani pri konzoli.
+
+Krmilni ukazi ostanejo omejeni na ±10. Zamuda ukaza za 25 ms, iztek časa,
+neustrezna baterija, zastarela telemetrija SDK (0,35 s), zamenjava telesa
+ali seje, kršitev kvadra ali odmika vodijo v postopek pristanka.
+Regulator pri neveljavni, prestari (>80 ms) ali nezvezni pozi zamrzne
+napredovanje in zahteva nevtralni RC. Za obnovo potrebuje tri nove skladne
+poze v 0,20 s. Nevtralni RC ne jamči mirovanja. Samodejnega reconnecta ni.
+Zveza SDK temelji na telemetriji, vsakega posameznega RC ni mogoče potrditi.
+
+Če dron uhaja, se nevarno približuje oviri ali ga ni mogoče obvladovati,
+operater zahteva LAND s preslednico ali Esc. Ctrl+C med vodenjem prav tako
+sproži poskus pristanka. E izrecno zahteva takojšnjo ustavitev motorjev s
+tveganjem padca. Samodejnega EMERGENCY ni. Po vsakem poskusu vzleta ostanejo
+SDK, sprejem in Wi-Fi na voljo za LAND, RECONNECT in ročni EMERGENCY do
+vnosa PRISTAL po fizičnem pregledu tal in mirujočih motorjev. Tudi uspešen
+ACK ne odpravi te zahteve. Tipke med blokiranim klicem niso odzivne.
+
+Odmik od reference, zameglitev in izgubljene slike so podatki za analizo.
+Sami po sebi ne pomenijo izgube obvladljivosti. Ne čakaj na boljši posnetek
+ali uspeh simulacije, kadar je potreben pristanek. Ohrani tudi delne rezultate.
 
 
 ### Eksperimentalno jedro kalibracijskega preizkusa

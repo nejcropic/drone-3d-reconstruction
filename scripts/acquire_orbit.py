@@ -183,7 +183,7 @@ def acquire(output, *, config=ROOT / "config.yaml", scenario="healthy", adaptive
         if result["ready_at_s"]:
             _analyze(output, result)
         result["acquired"] = (result["completed"] and sim.landed and result["saved"] == result["matched"] == len(views))
-        if stages and result["acquired"]:
+        if stages and result["saved"] >= 3:
             _write(output / "result.json", result)
             reconstruct.main([str(output / "reconstruction"), *stages, "--session", str(output)])
             result["reconstructed"] = list(stages)

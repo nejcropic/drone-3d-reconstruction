@@ -7,11 +7,16 @@
 - Before modifying files in a subdirectory, follow any applicable
   nested AGENTS.md. Do not load unrelated nested instructions.
 
+## Experimental priorities
+
+- Prefer the shortest functional, supervised acquisition path. Reuse existing checks and avoid duplicate validation or extra layers. Use real measurements to guide tuning. Simulation supports development and regression testing. Perfect synthetic tracking is not a prerequisite for implementing hardware workflows.
+- Separate safety, tracking performance and image quality. Record errors, drops and partial outcomes for offline analysis. Poor accuracy or blur alone must not end a flight. Keep experiment-specific limits local and explain which physical risk each flight guard addresses.
+
 ## Tello and flight safety
 
-- Before hardware-related changes, read and follow [flight safety](docs/context/VARNOST_LETENJA.md). Preserve all safeguards, including flight limits, landing on failure and protocol-switch guards. Never trigger emergency commands automatically.
+- Before hardware-related changes, read and follow [flight safety](docs/context/VARNOST_LETENJA.md). Preserve bounded control, calibrated axes, a checked flight volume and object clearance, tracking and battery supervision, deadlines, operator abort, controlled landing on failure and protocol isolation. Replace short-test restrictions only with justified limits for the actual experiment. Never trigger emergency commands automatically.
 - Keep `TelloDriver` in `src/drone_capture/hardware/tello.py` as the public Tello driver and protocol adapters private. Imports and constructors must neither connect to nor fly the drone.
-- Keep driver cleanup inside the Wi-Fi context. If native landing is unconfirmed, keep the adapter, receiver and Wi-Fi active for operator recovery. Use one protocol per session. Switching SDK/native requires a new session and drone restart.
+- Keep driver cleanup inside the Wi-Fi context. If landing is unconfirmed, keep the adapter, receiver and Wi-Fi active for operator recovery. Require physical landing confirmation for the orbit even after SDK acknowledgement. Use one protocol per session. Switching SDK/native requires a new session and drone restart.
 - Simulate hardware in tests. Never connect to, energize or fly physical hardware during tests. Hardware validation requires explicit user authorization. Report simulated and hardware evidence separately.
 
 ## Verification

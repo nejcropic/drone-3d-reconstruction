@@ -25,10 +25,11 @@ class VideoFrameSampler:
     copied frame is retained. The timestamp is host observation, not exposure.
     """
 
-    def __init__(self, reader, *, poll_seconds=0.005, clock=None):
+    def __init__(self, reader, *, poll_seconds=0.005, clock=None, on_frame=None):
         if not math.isfinite(poll_seconds) or poll_seconds <= 0:
             raise ValueError("Invalid video poll interval.")
         self._reader = reader
+        self._on_frame = on_frame
         self._clock = clock or monotonic
         self._interval = poll_seconds
         self._stop = Event()
@@ -52,8 +53,11 @@ class VideoFrameSampler:
                         pixels = frame.copy()
                         pixels.flags.writeable = False
                         sequence += 1
+                        observation = VideoFrame(sequence, observed_at, pixels)
                         with self._lock:
-                            self._latest = VideoFrame(sequence, observed_at, pixels)
+                            self._latest = observation
+                        if self._on_frame is not None:
+                            self._on_frame(observation)
                 self._stop.wait(self._interval)
         except Exception as exc:
             with self._lock:

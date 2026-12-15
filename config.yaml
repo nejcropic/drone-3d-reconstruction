@@ -49,3 +49,21 @@ offline_orbit:
   adaptive: false
   seed: 42
   deadline_seconds: 1800
+
+# Physical example only. Replace with measurements in the protected lab.
+physical_orbit:
+  lab_verified: false # Y up, +X nose/camera, yaw sign, UD, flight volume and battery budget
+  center_xz_m: [0.0, 0.0]
+  radius_m: 0.60
+  height_y_m: 0.85
+  object_radius_m: 0.15
+  clearance_m: 0.22 # includes aircraft extent, latency and braking margin
+  x_bounds_m: [-1.25, 1.25] # allowed rigid-body center, already inset from obstacles
+  y_bounds_m: [0.35, 1.50]
+  z_bounds_m: [-1.25, 1.25]
+  ground_y_m: 0.05 # rigid-body center on the launch pad
+  takeoff_rise_m: 0.80 # estimated, checked against actual tracked position after takeoff
+  speed_m_s: 0.015
+  yaw_rate_deg_s: 3.0
+  max_flight_seconds: 300 # takeoff request to LAND, including approach and any holds
+  battery_percent_per_minute: 8 # example upper estimate, measure with this battery

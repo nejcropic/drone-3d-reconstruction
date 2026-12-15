@@ -1,6 +1,6 @@
 # Trenutno stanje projekta
 
-Posodobljeno 14. decembra 2026. Kratek vstopni dokument za nadaljevanje dela.
+Posodobljeno 15. decembra 2026. Kratek vstopni dokument za nadaljevanje dela.
 Navodila uporabe so v [README](README.md), pravila dela v [AGENTS](AGENTS.md).
 
 ## Cilj in trenutna faza
@@ -12,6 +12,12 @@ Pripravljena je modularna knjižnica za krmiljenje, zajem in offline analizo.
 Pasivni sprejem poz iz OptiTracka je laboratorijsko preverjen. COLMAP je iz domačega
 ročnega zajema zgradil redki model prizora. Lastni samodejni oblet s Tellom in
 rekonstrukcija objekta iz tega obleta ostajata odprta.
+
+Prednost ima prvi uporaben posnetek v zavarovanem laboratoriju.
+[Nadzorovani oblet SDK](docs/UPORABA.md#nadzorovani-fizični-oblet) je
+implementiran in preverjen s simuliranimi vmesniki. Fizični let še ni potrjen.
+Najprej izmeri prostor, smeri in odziv ter preveri baterijski proračun.
+Shrani tudi prekinjene poskuse. Napake sledenja in kakovost slik oceni po letu.
 
 ## Kaj deluje in kaj ostaja odprto
 
@@ -37,13 +43,13 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 - [Celoten offline oblet](docs/UPORABA.md#celoten-oblet-brez-strojne-opreme)
   prek `scripts.acquire_orbit` povezuje dinamiko, watchdog, regulacijo,
   sintetični video, analizo in rekonstrukcijo. [Meritve](docs/context/MERITVE.md#celoten-simuliran-oblet)
-  zajemajo oba načina napredovanja. Fizični oblet ostaja izključen.
+  zajemajo oba načina napredovanja. To ostaja ločen sintetični preizkus.
 - `capture/video_sync.py` omogoča pasivno branje sličic in offline interpolacijo
   poz, tudi pri ponovljenih lokalnih časih prejema. Zakasnitev kamere in
   ekstrinzična kalibracija še nista izmerjeni. Ločena konteksta SDK ostajata
-  izključujoča. Novi `video_flight()` združuje video in povratno zanko.
-  [Sočasni zajem v simulaciji](docs/UPORABA.md#sočasni-zajem-v-simulaciji)
-  poveže watchdog, krmiljenje in izvoz za rekonstrukcijo. Fizični oblet ostaja izključen.
+  izključujoča. `video_flight()` združuje video in povratno zanko.
+  `scripts.physical_orbit` uporabi časovno referenco in beleži neprekinjeno.
+  Po fizični potrditvi pristanka izbere poglede in poskusi redko rekonstrukcijo.
 - Offline primerjava 72 obletov pokaže, da nominalni model pri 36 mm/s
   še sprejme 60/60 pogledov, pri 48 mm/s pa le 2/60. Nobena hitrost ni
   robustna v vseh štirih scenarijih. Fizične meje ostajajo nespremenjene.
@@ -93,11 +99,10 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 Simulirani zajem po koncu seje samodejno izvozi interaktivni 3D graf iz
 `flight.csv`. [Uporaba analize](docs/UPORABA.md#primerjava-obletov)
 
-1. Doma primerjati krog in vijačnico okoli vaze pri podobnem številu pogledov
-   in z enakimi nastavitvami rekonstrukcije.
-2. V laboratoriju na tleh potrditi vodoravne smeri pri dveh zasukih in izmeriti
-   odmik kamere od TELLO_RB. Pred obletom povezati beleženje poz in zajema ter
-   preveriti držanje položaja in varnostne odzive.
+1. V laboratoriju preveriti TELLO_RB pri dveh zasukih, preslikavo LR/FB, UD in
+   yaw, meje prostora, odmik od predmeta, lebdenje, ročno prekinitev in pristanek.
+2. S preverjeno postavitvijo posneti en krog. Analizirati tudi delni zajem.
+   Izmeriti časovni zamik videa in odmik kamere za metrično poravnavo.
 3. Ločeno primerjati JPEG z video sličicami na podobni poti in osnovni krog z
    izboljšano potjo pri istem načinu zajema. Pred ponovitvijo foto leta preveriti
    dopolnjeno beleženje pristanka po foto napaki.

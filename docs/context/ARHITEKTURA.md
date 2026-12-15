@@ -1,6 +1,6 @@
 # Arhitektura in tehnične omejitve
 
-Posodobljeno 14. decembra 2026. Za uporabo in ukaze glej [navodila](../UPORABA.md),
+Posodobljeno 15. decembra 2026. Za uporabo in ukaze glej [navodila](../UPORABA.md),
 za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 
 ## Razdelitev kode
@@ -60,7 +60,9 @@ ostaja ločen API.
 `TelloDriver.rc_feedback(sample, on_dispatch=...)` znotraj `flight()` kliče
 `sample()` po istem absolutnem urniku kot `rc_sequence`. Vrnjeni `RC` preveri
 in pošlje, `None` zaključi zanko. Rok 25 ms preveri pred izračunom in pred
-pošiljanjem. Po največ 200 ukazih brez zaključka sproži napako. Ob izhodu
+pošiljanjem. Privzeto po 200 ukazih brez zaključka sproži napako.
+Z izrecnim `flight_deadline` število vzorcev omeji preostali čas do
+absolutnega monotonega roka. Preverjanje pred pošiljanjem velja tudi zanj. Ob izhodu
 med aktivnim letom poskusi RC=0, izjema iz zanke sproži pristanek pri
 izhodu iz `flight()`. Po ročnem EMERGENCY sta oba samodejna koraka blokirana.
 `on_dispatch(command, status)` beleži izid klica. Oba povratna klica sta
@@ -106,7 +108,7 @@ ali ponastavitev izvora spremeni generacijo seje. Odmik med lokalno in izvorno
 uro primerja z najmanjšim odmikom v tej seji. Porast nad `stale_after_seconds`
 označi kot `source_timestamp_delayed`. To zazna kopičenje zakasnitve, stalne
 zakasnitve in drsenja ur pa ne razloči. Starost v CSV ostane čas od prejema.
-Neveljavna poza sproži nevtralen RC v simulaciji, po treh novih skladnih pozah
+Neveljavna poza sproži nevtralen RC v regulatorju obleta, po treh novih skladnih pozah
 se odvod ponastavi. Po 200 ms je izpad dokončen. Kratek preizkus SDK ob
 izgubi sledenja takoj izstopi iz leta brez poskusa obnove.
 
@@ -186,6 +188,51 @@ metrika. Starost poze in razlog zavrnitve ostaneta v izvozu zajemov.
 [Oblika vhodnih datotek in izvoz](../UPORABA.md#primerjava-obletov)
 
 
+## Nadzorovani fizični oblet
+
+[`scripts.physical_orbit`](../UPORABA.md#nadzorovani-fizični-oblet) poveže
+`video_flight`, `TimedTrajectory` in `_PoseHold`. SDK ostaja v lasti glavne
+niti. Nov `prepare_video` teče pred baterijskim preverjanjem in potrditvijo
+zadnje poze. `require_landing_confirmation` zadrži povezavo tudi po ACK.
+Operator potrdi pristanek znotraj kontekstov gonilnika in Wi-Fi.
+
+| Pogoj | Namen in uporaba |
+|---|---|
+| 200 vzorcev, 20 cm, −3 cm po X in 15° | Kratek preizkus. Za en krog veljajo čas od zahteve za vzlet, dovoljeni kvader in odmik od valja objekta. |
+| 75 mm od reference | Motnja v simulaciji. Pri fizičnem letu se regulacijska napaka beleži in popravlja. |
+| 20 mm, 3°, okno ±200 ms | Merila sintetičnega izbora. Fizični zajem beleži vse opažene sličice neodvisno od napake. |
+| Upočasnitev do mirovanja pri 22 mm | Izbirni adaptivni model v simulaciji. Fizična časovna referenca se ustavi ob obnovi sledenja. |
+| Polna vrsta | V primerjalni simulaciji prekine poskus. Pri fizičnem zajemu štejemo izpuščene zapise in ohranimo druge tokove. |
+| Vsi pogledi in vse poze | Merilo popolnosti simulacije. Redka rekonstrukcija potrebuje vsaj tri slike in lahko uporabi tudi slike brez poze. |
+
+Prvi del je radialni prihod, drugi 120 tetiv z usklajenim zasukom navznoter.
+Hitrost je omejena tudi z zasukom. Vodoravno hitrost preverimo z rešitvijo
+izmerjene matrike za tangento vzdolž osi Z telesa pri RC ±10. Omejitev ne
+napoveduje dejanskega odziva pri zavijanju. UD in yaw ostajata oceni modela.
+Območje, izguba obvladljivosti in ročni posegi so opisani v
+[varnostnem pregledu](VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).
+
+`OrbitRecording` v ločenih nitih prazni NatNet medpomnilnik, vrsto za
+12 sličic in vrsto za 4096 vrstic dnevnika. Zapisuje posamične JPEG iz
+dekodiranega videa s kakovostjo 95. Končno ime dobi šele zapisana slika.
+Sličice imajo zaporedje opazovanja in lokalni monotoni čas. Števci zajamejo
+izgube od opazovanja dalje. Izgub pred dekoderjem iz njih ni mogoče izpeljati.
+`rc.csv` meri začetke in konce klicev povratne zanke, brez zaključnih
+nevtralnih ukazov in brez potrditve dostave. `flight.csv` zapisuje referenco,
+izmerjeno pozo, napake, telemetrijo in stanje ob vsakem koraku. Surov zapis
+`poses.csv` ohrani tudi neveljavne meritve. Na disk se čaka po pristanku.
+
+`scripts.analyze_physical_orbit` izračuna odviti azimut telesa med kroženjem.
+`orbit_completed` pomeni najmanj 360° neto izmerjenega zasuka položaja okoli
+objekta v načrtovani smeri. `reference_completed` meri samo konec reference.
+Pri enakih časih prejema ohrani zadnjo pozo ali neveljavno oviro za interpolacijo.
+Izloči poškodovane datoteke in identične kopije. V vsakem sektorju po 5°
+izbere največjo pozitivno varianco Laplaceovega odziva. Slike brez ujemanja
+tekmujejo ločeno v do 36 skupinah po vrstnem redu. Pokritost je 360° minus
+največja vrzel med izbranimi azimuti. Ostrina in število slik ne zagotavljata
+uspešne registracije. COLMAP posebej vrne registrirane slike, točke in napako
+reprojekcije. Brez kalibracije ne izvažamo domnevno metričnih poz kamere.
+
 ## Offline integracija obleta in zajema
 
 Glavna [vstopna točka](../UPORABA.md#celoten-oblet-brez-strojne-opreme)
@@ -217,9 +264,9 @@ razporejanje niti. Za meritve s pravo uro ostaja `scripts.benchmark_video`.
 Izhod iz konteksta watchdoga zahteva LAND pred zapiranjem kamere in
 zapisovalnika, tudi ob izjemi. Po zaprtju `compare_orbits` prebere
 `flight.csv` in `capture_metadata.csv`, `write_trajectory` pripravi 3D graf,
-`reconstruct sync` pa preveri shranjene slike. Dodatne faze tečejo šele
-po zaključeni poti, umiritvi, simuliranem pristanku in ujemanju vseh
-načrtovanih slik. `acquired` loči uspeh zajema od izida dodatnih faz.
+`reconstruct sync` pa preveri shranjene slike. Pri vsaj treh slikah se
+zahtevane dodatne faze lahko začnejo tudi po nedokončani poti.
+`acquired` ostane strogo merilo popolnosti simuliranega zajema.
 
 ### Ločen geometrijski preizkus
 
@@ -244,16 +291,16 @@ To je offline integracija, ne fizični izvajalnik leta ali kalibracija
 RGB reader, hrani eno kopirano sličico ter lokalni monotoni čas opazovanja.
 Pred zaprtjem readerja ustavi in združi worker. Identiteta objekta je
 indikator nove dekodirane sličice, ne dokaz sveže ekspozicije. Branje
-`latest()` ne čaka na dekodiranje ali disk, kodiranje in zapis pa še nista
-integrirana v fizično regulacijsko zanko.
+`latest()` ne čaka na dekodiranje ali disk. Izbirni `on_frame` v niti
+samplerja odda kopijo opazovanja v vrsto za zapis.
 
 `TelloDriver.video_flight(before_takeoff=...)` pripravi SDK video in vrne
 pasivni sampler znotraj obstoječega varovanega leta. Lastnik kliče
 `rc_feedback` in vse ukaze SDK. Gnezdenje `camera()` in `flight()` ostaja
 blokirano. Izhod najprej izvede postopek pristanka. Ob nepotrjenem pristanku
 se ustavljanje samplerja zahteva brez čakanja. Čakanje na nit in streamoff
-se odložita do `confirm_sdk_landed()`. Obnovitev in avtonomni oblet sta
-še vedno samo simulirana. Zataknjen bralnik lahko po pristanku zadrži zapiranje.
+se odložita do `confirm_sdk_landed()`. Samodejno ponovno povezovanje ostaja
+simulirano. Zataknjen bralnik lahko po pristanku zadrži zapiranje.
 
 `scripts.video_session` sprejme do štiri čakajoče korake s surovimi pozami
 in po eno novo sličico. Polna vrsta ali napaka zapisovalnika prekine poskus.

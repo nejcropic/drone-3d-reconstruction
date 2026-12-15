@@ -1,0 +1,466 @@
+"""Plan offline, check on the ground or fly one supervised SDK orbit."""
+
+import argparse
+import csv
+import json
+import logging
+import math
+import shutil
+import sys
+from pathlib import Path
+from time import monotonic, sleep
+
+from drone_capture._optitrack_hold import _continuous, _PoseHold, _read_pose
+from drone_capture.capture.video_sync import VideoFrameSampler
+from drone_capture.config import _required_section, load_drone_config, load_optitrack_config, load_wifi_config
+from drone_capture.hardware.optitrack import OptiTrackDriver
+from drone_capture.hardware.tello import TelloDriver
+from drone_capture.hardware.wifi import drone_wifi
+from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory, _angle_delta
+from drone_capture.ui.sdk_recovery import handle_sdk_landing
+from examples.drone._optitrack_mapping import load_mapping
+from scripts.orbit_recording import OrbitRecording
+
+ROOT = Path(__file__).resolve().parents[1]
+RC_LIMIT = 10
+SEGMENTS = 120
+
+
+def settings(config):
+    options = _required_section(config, "physical_orbit")
+    for key in ("center_xz_m", "x_bounds_m", "y_bounds_m", "z_bounds_m"):
+        pair = options.get(key)
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not all(type(v) in (int, float) and math.isfinite(v) for v in pair)
+            or ("bounds" in key and pair[0] >= pair[1])
+        ):
+            raise ValueError(f"Invalid physical_orbit.{key}")
+    for key in (
+        "radius_m",
+        "height_y_m",
+        "object_radius_m",
+        "clearance_m",
+        "ground_y_m",
+        "takeoff_rise_m",
+        "speed_m_s",
+        "yaw_rate_deg_s",
+        "max_flight_seconds",
+        "battery_percent_per_minute",
+    ):
+        v = options.get(key)
+        if type(v) not in (int, float) or not math.isfinite(v) or (v <= 0 and key not in ("ground_y_m", "height_y_m")):
+            raise ValueError(f"Invalid physical_orbit.{key}")
+    cx, cz = options["center_xz_m"]
+    radius, height = options["radius_m"], options["height_y_m"]
+    if radius * math.cos(math.pi / SEGMENTS) <= options["object_radius_m"] + options["clearance_m"]:
+        raise ValueError("Orbit cuts into object clearance.")
+    for sign in (-1, 1):
+        check_volume(options, (cx + sign * radius, height, cz + sign * radius))
+    floor, ceiling = options["y_bounds_m"]
+    if not options["ground_y_m"] < floor < options["ground_y_m"] + options["takeoff_rise_m"] < ceiling:
+        raise ValueError("Invalid launch or expected hover height.")
+    if options["yaw_rate_deg_s"] > 0.380 * RC_LIMIT:
+        raise ValueError("Yaw rate exceeds the controller model at the RC limit.")
+    return options
+
+
+def check_volume(o, position, *, ground=False):
+    x, y, z = position
+    cx, cz = o["center_xz_m"]
+    if math.hypot(x - cx, z - cz) <= o["object_radius_m"] + o["clearance_m"]:
+        raise RuntimeError("object_clearance")
+    for axis, value in zip("xyz", position):
+        low, high = o[f"{axis}_bounds_m"]
+        if ground and axis == "y":
+            if abs(y - o["ground_y_m"]) > 0.05:
+                raise RuntimeError("launch_height")
+        elif not low < value < high:
+            raise RuntimeError("outside_flight_volume")
+
+
+def routes(o, start, yaw):
+    """Approach radially from the observed hover, never across the object."""
+    check_volume(o, start)
+    cx, cz = o["center_xz_m"]
+    angle = math.atan2(start[2] - cz, start[0] - cx)
+    points = []
+    for i in range(SEGMENTS + 1):
+        a = angle + math.tau * (i % SEGMENTS) / SEGMENTS
+        x, z = math.cos(a), math.sin(a)
+        points.append(CaptureWaypoint(cx + o["radius_m"] * x, o["height_y_m"], cz + o["radius_m"] * z, -x, -z, False))
+    limits = {"speed_m_s": o["speed_m_s"], "yaw_rate_deg_s": o["yaw_rate_deg_s"], "ramp_seconds": 1.0}
+    orbit = TimedTrajectory(points, **limits)
+    approach = None
+    if math.dist(start, orbit.at(0).position) > 1e-6 or abs(_angle_delta(points[0].yaw_deg, yaw)) > 1e-6:
+        heading = math.radians(yaw)
+        initial = CaptureWaypoint(*start, math.cos(heading), -math.sin(heading), False)
+        approach = TimedTrajectory([initial, points[0]], **limits)
+    return approach, orbit
+
+
+def plan(config, *, physical=False):
+    o = settings(config)
+    drone = load_drone_config(config)
+    tracker = load_optitrack_config(config)
+    load_wifi_config(config)
+    cx, cz = o["center_xz_m"]
+    _, orbit = routes(o, (cx + o["radius_m"], o["height_y_m"], cz), 180)
+    seconds = o["max_flight_seconds"]
+    required = drone["min_battery"] + math.ceil(seconds * o["battery_percent_per_minute"] / 60)
+    if orbit.duration + 10 >= seconds or required > 100:
+        raise ValueError("Insufficient time or battery budget for orbit and takeoff.")
+    result = {
+        "settings": o,
+        "body": tracker["rigid_body_id"],
+        "min_battery": drone["min_battery"],
+        "required_battery": required,
+        "orbit_seconds": orbit.duration,
+        "rc_limit": RC_LIMIT,
+        "pose_basis": "rigid body, Y up, +X nose",
+        "camera_calibrated": False,
+    }
+    try:
+        if o.get("lab_verified") is not True:
+            raise ValueError("Verify the physical lab settings and coordinate conventions before flight.")
+        (lx, lz), (fx, fz) = response = load_mapping(config)
+        if fx <= 0 or lz <= 0 or lx * fz >= fx * lz:
+            raise ValueError("Measured FB/LR directions disagree with +X nose and +Z right.")
+        # Inward-facing circular motion is along body -Z. Solve the same LR/FB system as _PoseHold.
+        lateral = RC_LIMIT * abs(lx * fz - fx * lz) / max(abs(lx), abs(fx))
+        if o["speed_m_s"] > lateral:
+            raise ValueError("Orbit speed exceeds the measured lateral RC response.")
+        result.update(horizontal_response=response, lateral_limit_m_s=lateral)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        if physical:
+            raise
+        result["flight_blocked"] = str(exc)
+    return result
+
+
+def _operator_key():
+    import msvcrt
+
+    while msvcrt.kbhit():
+        key = msvcrt.getwch()
+        if key in ("\x00", "\xe0"):
+            msvcrt.getwch()
+        elif key.lower() == "e":
+            return "emergency"
+        elif key in (" ", "\x1b"):
+            return "abort"
+
+
+def check_operator(drone):
+    key = _operator_key()
+    if key == "emergency":
+        drone.emergency_stop()
+        raise RuntimeError("manual_emergency")
+    if key == "abort":
+        raise RuntimeError("operator_abort")
+
+
+def _pose(tracker, body, previous=None):
+    pose = _read_pose(tracker.latest_status, monotonic())
+    if (
+        pose is None
+        or pose.body != body
+        or previous
+        and (
+            pose.stream != previous.stream
+            or pose.frame <= previous.frame
+            or pose.received <= previous.received
+            or not _continuous(previous, pose)
+        )
+    ):
+        raise RuntimeError("No new continuous OptiTrack pose for the configured body.")
+    return pose
+
+
+def _battery(status, minimum):
+    if not status.fresh:
+        raise RuntimeError("stale_sdk_telemetry")
+    if status.battery_percent < minimum:
+        raise RuntimeError("low_battery")
+
+
+def _launch(o, pose, result):
+    check_volume(o, pose.position, ground=True)
+    x, y, z = pose.position
+    approach, orbit = routes(o, (x, y + o["takeoff_rise_m"], z), pose.yaw)
+    duration = approach.duration if approach else 0
+    if duration + orbit.duration + 10 >= o["max_flight_seconds"]:
+        raise ValueError("Move launch pad nearer the ring and aim nose at center. Insufficient flight budget.")
+    result.update(launch_xyz_m=pose.position, launch_yaw_deg=pose.yaw, estimated_approach_seconds=duration)
+
+
+def _ground(drone, tracker, sampler, record, result):
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        status = drone.telemetry_status()
+        if (
+            status.fresh
+            and record.pose_count
+            and record.last_saved is not None
+            and monotonic() - record.last_saved < 0.5
+            and sampler.latest() is not None
+        ):
+            break
+        if record.errors:
+            raise RuntimeError(str(record.errors))
+        sleep(0.05)
+    else:
+        raise TimeoutError("Video, telemetry or raw pose recording not ready.")
+    _battery(status, result["required_battery"])
+    first = _pose(tracker, result["body"])
+    sleep(0.1)
+    pose = _pose(tracker, result["body"], first)
+    _launch(result["settings"], pose, result)
+    result["battery_before"] = status.battery_percent
+    record.event("ready", status.battery_percent)
+    return pose
+
+
+def _control(drone, tracker, record, result, ground):
+    o = result["settings"]
+    start = result["takeoff_requested_at"]
+    deadline = start + o["max_flight_seconds"]
+    # A blocking SDK takeoff can make the first cached telemetry age indeterminate.
+    ready_by = min(deadline, monotonic() + 0.35)
+    previous = None
+    while monotonic() < ready_by:
+        check_operator(drone)
+        status = drone.telemetry_status()
+        snapshot = tracker.latest_status
+        pose = _read_pose(snapshot, monotonic())
+        if (
+            not pose
+            or pose.body != ground.body
+            or pose.stream != ground.stream
+            or pose.frame <= ground.frame
+            or pose.received <= ground.received
+        ):
+            raise RuntimeError("invalid_hover_pose")
+        check_volume(o, pose.position)
+        if previous is not None:
+            if not _continuous(previous, pose):
+                raise RuntimeError("discontinuous_hover")
+            if status.fresh and pose.frame > previous.frame and pose.received > previous.received:
+                _battery(status, result["min_battery"])
+                break
+        previous = pose
+        sleep(0.05)
+    else:
+        raise TimeoutError("No fresh flight state after takeoff.")
+
+    approach, orbit = routes(o, pose.position, pose.yaw)
+    entry = approach.duration if approach else 0.0
+    result.update(approach_seconds=entry, hover_xyz_m=pose.position)
+    if monotonic() + entry + orbit.duration >= deadline:
+        raise TimeoutError("Insufficient flight time after takeoff.")
+    controller = _PoseHold(snapshot, rc_limit=RC_LIMIT, horizontal_response=result["horizontal_response"])
+    phase = 0.0
+    last = monotonic()
+    record.event("hover_valid")
+
+    def sample():
+        nonlocal phase, last
+        check_operator(drone)
+        status = drone.telemetry_status()
+        snapshot = tracker.latest_status
+        now = monotonic()
+        current = _read_pose(snapshot, now)
+        try:
+            _battery(status, result["min_battery"])
+        except RuntimeError:
+            record.event("telemetry_stop", status)
+            raise
+        if current:
+            if current.body != ground.body or current.stream != ground.stream:
+                raise RuntimeError("tracking_identity_changed")
+            check_volume(o, current.position)
+        holding = controller.recovering
+        dt, last = now - last, now
+        target = min(entry + orbit.duration, phase + (dt if current and not holding else 0))
+        ref = approach.at(target) if target < entry else orbit.at(target - entry)
+        command = controller.step(snapshot, now=now, reference=ref)
+        if controller.recovering != holding:
+            record.event("tracking_hold" if controller.recovering else "tracking_recovered")
+        if not controller.recovering:
+            phase = target
+        measured = (*current.position, current.yaw) if current else (None,) * 4
+        errors = (
+            (math.dist(current.position, ref.position), abs(_angle_delta(ref.yaw_deg, current.yaw)))
+            if current
+            else (None, None)
+        )
+        record.log(
+            "flight",
+            now,
+            now - start,
+            "approach" if phase < entry else "orbit",
+            phase,
+            bool(current),
+            snapshot.age_seconds,
+            *measured,
+            *ref.position,
+            ref.yaw_deg,
+            *errors,
+            status.battery_percent,
+            status.fresh,
+            status.age_upper_bound_seconds,
+            snapshot.state,
+            "hold" if controller.recovering else "run",
+        )
+        if phase >= entry + orbit.duration:
+            result["reference_completed"] = True
+            return None
+        return command
+
+    drone.rc_feedback(sample, on_dispatch_timed=record.dispatched, flight_deadline=deadline)
+
+
+def _save(path, value):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(value, indent=2, allow_nan=False), encoding="utf-8")
+    temp.replace(path)
+
+
+def _session(drone, tracker, record, result, fly):
+    queried = drone.status()["battery_percent"]
+    if queried < result["required_battery"]:
+        raise RuntimeError("Insufficient battery for planned flight and reserve.")
+    if not fly:
+        with drone.camera() as reader, VideoFrameSampler(reader, on_frame=record.observe) as sampler:
+            _ground(drone, tracker, sampler, record, result)
+        result["termination"] = "ground_check"
+        return
+
+    def prepare(sampler):
+        nonlocal ground, video
+        video = sampler
+        ground = _ground(drone, tracker, sampler, record, result)
+        _save(record.output / "preflight.json", result)
+        print(json.dumps(result, indent=2))
+        answer = input(
+            "Confirm protected volume, observer, independent recovery, ground and stopped motors. "
+            "Space/Esc = LAND, E = immediate motor cutoff (fall!). Type VZLET to take off: "
+        )
+        if answer.strip() != "VZLET":
+            raise RuntimeError("authorization_declined")
+        drone.telemetry_status()
+
+    def authorize():
+        nonlocal ground
+        status = drone.telemetry_status()
+        _battery(status, result["required_battery"])
+        result["battery_before"] = status.battery_percent
+        ground = _pose(tracker, result["body"], ground)
+        _launch(result["settings"], ground, result)
+        if video.latest() is None or monotonic() - record.last_saved > 0.5 or record.errors or record.log_drops:
+            raise RuntimeError("Recording not ready at takeoff.")
+        result["takeoff_requested_at"] = monotonic()
+        record.event("takeoff_requested")
+
+    ground = video = None
+    # DJITelloPy normally prints each RC packet synchronously.
+    logger = logging.getLogger("djitellopy")
+    level = logger.level
+    logger.setLevel(logging.WARNING)
+    try:
+        with drone.video_flight(
+            prepare_video=prepare, before_takeoff=authorize, on_frame=record.observe, require_landing_confirmation=True
+        ):
+            result["control_start"] = monotonic()
+            try:
+                _control(drone, tracker, record, result, ground)
+                result["termination"] = "reference_completed"
+            except BaseException as exc:
+                result["termination"] = "operator_interrupt" if isinstance(exc, KeyboardInterrupt) else str(exc)
+                raise
+            finally:
+                result["control_end"] = monotonic()
+                record.event("control_end", result.get("termination"))
+    finally:
+        if drone.sdk_landing_pending:
+            primary = sys.exception()
+            try:
+                record.event("awaiting_physical_confirmation")
+            finally:
+                handle_sdk_landing(drone, on_command=lambda command: record.event("operator", command))
+            if primary is not None:
+                primary.preserve_drone_wifi = False
+            result["landing_confirmed"] = True
+            record.event("physically_confirmed")
+            try:
+                video.latest()
+            except RuntimeError as error:
+                record.errors["sampler"] = str(error)
+        logger.setLevel(level)
+
+
+def acquire(output, *, config, fly):
+    result = plan(config, physical=fly)
+    output = Path(output).resolve()
+    if any(output.is_relative_to(ROOT / name) for name in ("_old", "data", ".venv", ".uv-cache", ".git")):
+        raise ValueError("Choose a new directory outside protected folders.")
+    if fly and (sys.platform != "win32" or not sys.stdin.isatty()):
+        raise RuntimeError("Flight requires an interactive Windows console.")
+    output.mkdir(parents=True, exist_ok=False)
+    # Reserve an estimate of 30 JPEGs/s at 300 KiB each plus log space.
+    if shutil.disk_usage(output).free < (100 * 2**20 + result["settings"]["max_flight_seconds"] * 30 * 300 * 1024):
+        raise OSError("Insufficient free space for recording.")
+    result.update(
+        synthetic=False, mode="flight" if fly else "ground", landing_confirmed=False, reference_completed=False
+    )
+    _save(output / "plan.json", result)
+    record = None
+    drone_options = load_drone_config(config)
+    drone_options["min_battery"] = result["required_battery"]
+    try:
+        with (
+            drone_wifi(config),
+            OptiTrackDriver(**load_optitrack_config(config)) as tracker,
+            TelloDriver(**drone_options, rc_limit=RC_LIMIT) as drone,
+        ):
+            record = OrbitRecording(output, tracker)
+            with record:
+                _session(drone, tracker, record, result, fly)
+    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - preserve partial data for any SDK failure
+        result.setdefault("termination", "interrupted" if isinstance(exc, KeyboardInterrupt) else str(exc))
+        result.update(error=repr(exc), cleanup_errors=getattr(exc, "__notes__", []))
+    if record:
+        result.update(record.summary())
+    _save(output / "result.json", result)
+    if result["landing_confirmed"]:
+        from scripts.analyze_physical_orbit import analyze
+
+        try:
+            result.update(analyze(output, output / "analysis"))
+        except (OSError, ValueError, RuntimeError, ImportError, csv.Error) as exc:
+            result["analysis_error"] = repr(exc)
+        _save(output / "result.json", result)
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("mode", choices=("plan", "preflight", "fly"), nargs="?", default="plan")
+    parser.add_argument("output", type=Path, nargs="?")
+    parser.add_argument("--config", type=Path, default=ROOT / "config.yaml")
+    parser.add_argument("--physical", action="store_true", help="Allow real hardware access.")
+    args = parser.parse_args(argv)
+    if args.mode == "plan":
+        print(json.dumps(plan(args.config), indent=2))
+        return
+    if not args.physical or not args.output:
+        parser.error("Both a new output directory and --physical are required.")
+    result = acquire(args.output, config=args.config, fly=args.mode == "fly")
+    print(json.dumps(result, indent=2))
+    if "error" in result or "analysis_error" in result:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

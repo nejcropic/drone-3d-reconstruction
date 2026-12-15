@@ -149,7 +149,8 @@ class TelloDriver:
             yield reader
 
     @contextmanager
-    def video_flight(self, *, before_takeoff=None):
+    def video_flight(self, *, before_takeoff=None, prepare_video=None, on_frame=None,
+                     require_landing_confirmation=False):
         """Yield a passive sampler. The calling thread retains all SDK commands."""
         from ..capture.video_sync import VideoFrameSampler
 
@@ -157,10 +158,13 @@ class TelloDriver:
             video = ExitStack()
             with _cleanup_after(video.close):
                 reader = video.enter_context(adapter.camera())
-                sampler = VideoFrameSampler(reader).start()
+                sampler = VideoFrameSampler(reader, on_frame=on_frame).start()
                 video.callback(sampler.wait)
                 try:
-                    with adapter.flight(before_takeoff=before_takeoff):
+                    if prepare_video is not None:
+                        prepare_video(sampler)
+                    with adapter.flight(before_takeoff=before_takeoff,
+                                        require_landing_confirmation=require_landing_confirmation):
                         self._active_operation = "flight"
                         yield sampler
                 finally:
@@ -243,8 +247,11 @@ class TelloDriver:
         self._require_sdk_flight()
         self._sdk.rc_sequence(commands)
 
-    def rc_feedback(self, sample, *, on_dispatch=None, on_dispatch_timed=None) -> None:
-        """Sample fresh RC at 20 Hz inside flight(), until None or 200 ticks.
+    def rc_feedback(self, sample, *, on_dispatch=None, on_dispatch_timed=None, flight_deadline=None) -> None:
+        """Sample fresh RC at 20 Hz until None or 200 ticks by default.
+
+        An explicit absolute monotonic flight_deadline replaces the short test
+        count, preserving per-tick deadlines and the driver's command bounds.
 
         Both sample() and optional on_dispatch(command, status) run synchronously.
         Optional on_dispatch_timed(command, status, started, completed) records
@@ -253,7 +260,10 @@ class TelloDriver:
         only while flight control is still active and permitted.
         """
         self._require_sdk_flight()
-        if on_dispatch_timed is None:
+        if flight_deadline is not None:
+            self._sdk.rc_feedback(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed,
+                                  flight_deadline=flight_deadline)
+        elif on_dispatch_timed is None:
             self._sdk.rc_feedback(sample, on_dispatch=on_dispatch)
         else:
             self._sdk.rc_feedback(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed)
