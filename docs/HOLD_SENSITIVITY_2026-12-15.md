@@ -93,3 +93,58 @@ The 13 focused tests passed locally in 5.95 s and the study CLI completed.
 No live controller, hardware configuration or safety checks were modified.
 The full locked suite was not run. Follow the December 15 incident handoff
 before any hardware trial; these results do not authorize a flight.
+
+## Causal velocity estimation at handoff
+
+The user prioritizes containing drift over fast recovery. PoseHistory in
+scripts/handoff_velocity.py is an offline candidate for a rolling causal
+least-squares XYZ velocity estimate, with a default 250 ms window and
+120 ms minimum observed span. It handles duplicate receive timestamps and
+invalid tracking, body/stream changes, reordered frames, gaps and stale data.
+The caller must serialize access and feed the same configured body/session;
+this is not yet a live tracker integration. The estimate is a slope over
+the recent window, not an instantaneous, delay-compensated velocity.
+Its absence is explicit, never replaced with an assumed zero.
+
+Reproduce with a new output file:
+
+```powershell
+uv run --locked python -m scripts.benchmark_handoff_velocity handoff_velocity.json
+uv run --locked pytest -q tests/test_handoff_velocity.py tests/test_compare_hold_controllers.py tests/test_compare_takeoff_recovery.py tests/test_analyze_hold_trials.py
+```
+
+1200 synthetic estimates (3 windows, 8 initial states, 5 sensor scenarios,
+10 seeds); 288 horizontal recovery simulations. Noise 2 mm, delay 20–60 ms,
+sample age 10–20 ms, receive jitter and acceleration +/-0.3 m/s² are assumed.
+The simulated sensor errors affect only the initial velocity estimate; the
+subsequent plant feedback is ideal, not a sensor-in-loop validation.
+Tracking-loss scenarios returned no estimate (0/80 available at each window).
+
+| Window | Median XZ error with noisy constant speed (cm/s) | Median with positive acceleration (cm/s) |
+|---|---:|---:|
+| 150 ms | 1.10 | 4.76 |
+| 250 ms | 0.64 | 6.18 |
+| 400 ms | 0.27 | 8.58 |
+
+A 250 ms window is a candidate compromise, not a calibrated optimum.
+For each configuration 48 recovery scenarios, initial offset 25 cm:
+
+| Method | Crossings of 0.5 m | Launch returns | Median peak offset (cm) |
+|---|---:|---:|---:|
+| Neutral | 15 | 0 | 39.67 |
+| PD zero initial velocity | 6 | 16 | 31.12 |
+| PD ideal initial velocity | 6 | 16 | 31.14 |
+| PD noisy estimated initial velocity | 6 | 16 | 31.14 |
+| PD accelerating estimated initial velocity | 6 | 16 | 31.15 |
+| PD decelerating estimated initial velocity | 6 | 16 | 31.13 |
+
+The 60% reduction in crossing count versus neutral is specific to the
+hypothetical scenario matrix, not a real-world probability. The six residual
+crossings and lack of takeoff/landing dynamics remain blockers for physical
+validation. Initializing velocity did not materially reduce crossings here.
+The estimator is available for further integration and comparison; no live
+controller, flight limit, or authorization changed.
+
+Local isolated Python verification: 22 focused tests passed in 6.60 s and
+the benchmark completed. Full locked repository tests and raw-data replay
+remain outstanding. Follow the December 15 incident handoff.

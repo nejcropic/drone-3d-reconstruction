@@ -90,7 +90,7 @@ def command(error, velocity, integral, controller, cap=4):
     return np.array([round(float(x / scale)) for x in raw]), integral
 
 
-def simulate(plant, initial, controller, *, target_xz=None, duration_s=HORIZON):
+def simulate(plant, initial, controller, *, target_xz=None, duration_s=HORIZON, initial_velocity_estimate=None):
     """Fixed-reference counterfactual over 4 s; does not model LAND or takeoff.
 
     The boundary crossing is measured, not enforced in this offline study.
@@ -104,6 +104,10 @@ def simulate(plant, initial, controller, *, target_xz=None, duration_s=HORIZON):
         raise ValueError("Invalid simulation target or duration.")
     v = np.array(initial.velocity, dtype=float)
     estimated = v.copy() if controller.warm else np.zeros(2)
+    if initial_velocity_estimate is not None:
+        estimated = np.asarray(initial_velocity_estimate, dtype=float).copy()
+        if estimated.shape != (2,) or not np.isfinite(estimated).all():
+            raise ValueError("Invalid initial velocity estimate.")
     integral = np.zeros(2)
     previous = p.copy()
     drift = np.array(plant.drift)
