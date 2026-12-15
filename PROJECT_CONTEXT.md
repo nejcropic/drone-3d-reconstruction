@@ -15,7 +15,9 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 
 Prednost ima prvi uporaben posnetek v zavarovanem laboratoriju.
 [Nadzorovani oblet SDK](docs/UPORABA.md#nadzorovani-fizični-oblet) je
-implementiran in preverjen s simuliranimi vmesniki. Fizični let še ni potrjen.
+v [fizičnem poskusu](docs/context/MERITVE.md#fizični-poskus-15-decembra-2026)
+shranil 493 sličic. Pred začetkom kroga je zamudil termin RC. Operater je
+potrdil pristanek. Natančnejši časovnik je preverjen samo s simuliranim SDK.
 Preveri prostor in smeri. Brez lokalne preslikave oblet uporabi Janov
 model kot oceno. Pri manjši zalogi baterije se čas poskusa skrajša.
 Shrani tudi prekinjene poskuse. Napake sledenja in kakovost slik oceni po letu.

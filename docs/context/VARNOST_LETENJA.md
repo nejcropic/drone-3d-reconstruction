@@ -130,11 +130,14 @@ potrditev in pristanek ob napaki.
 ### Nadzor enega kroga SDK
 
 [Postopek in ukazi](../UPORABA.md#nadzorovani-fizični-oblet) veljajo izključno za
-en vodoravni krog z operaterjem. Strojna potrditev še manjka. Primer v YAML
-ni meritev laboratorija. Pred vnosom VZLET preveri naslednje.
+en vodoravni krog z operaterjem. [Prvi fizični poskus](MERITVE.md#fizični-poskus-15-decembra-2026)
+je pokazal neskladje smeri nosu in izračunanega zasuka. Pred ponovitvijo
+razjasni preslikavo osi na tleh. Pred vnosom VZLET preveri naslednje.
 
-- Motive podaja metre, +Y navzgor, os +X telesa kaže v smer nosu in kamere,
-  +Z desno. Potrdi identiteto, orientacijo pri dveh zasukih, predznak yaw, UD
+- Motive podaja metre in +Y navzgor. Za oblet `physical_orbit.nose_axis`
+  določa lokalno smer nosu. Oceno −Z za TELLO_RB preveri na tleh pri
+  dveh zasukih po [navodilih](../UPORABA.md#nadzorovani-fizični-oblet).
+  Potrdi identiteto, predznak yaw, UD
   ter odziv in zaviranje. Lokalna LR/FB preslikava je izbirna in mora ustrezati
   SSID, strežniku in telesu. Brez nje je odziv ocenjen z Janovim modelom.
   Pri napačnih oseh lahko regulator poveča odmik. Preveri obvladljivo lebdenje, ročni izhod in pristanek.

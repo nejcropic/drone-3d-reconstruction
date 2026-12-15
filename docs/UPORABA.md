@@ -55,6 +55,12 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
    dronu in telesu. Vir je v `response_source`. Pred VZLET preveri osi,
    prikazano lokacijo in prostor. Za preverjanje na tleh nastavitve kroga
    in preslikava niso potrebne.
+   Pri TELLO_RB je `nose_axis: "-Z"` ocena iz prvega leta. Z mirujočimi
+   motorji usmeri nos v središče in izberi 2. `heading_error_deg` naj bo
+   blizu nič. Nato na istem mestu ročno obrni nos za četrt obrata v desno
+   in ponovi preverjanje. `ground_yaw_deg` se mora zmanjšati za približno
+   90° ob upoštevanju prehoda čez ±180°. Vrni nos proti središču.
+   Če smeri ne ustrezajo, ne vzleti. Stare nastavitve brez ključa uporabljajo +X.
 3. Vzorčni krog s polmerom 0,60 m pri 0,015 m/s in omejitvi zasuka 3°/s
    traja približno 252,3 s. Od 300 s ostane približno 47,7 s za vzlet,
    prihod in prekinitve. Pri načrtovanju se za vzlet odšteje 10 s.
@@ -401,7 +407,7 @@ Brez obeh eksplicitnih parametrov `--translation-body-m X Y Z` in
 `--quaternion-body-from-camera-xyzw X Y Z W` je rezultat poza rigid bodyja,
 ne kamere. Z obema je rezultat camera-to-world. `pose_matched=True`
 pomeni uspešno interpolacijo, ne potrjenega časa ekspozicije.
-Kontekst SDK `video_flight()` je preizkušen le s simuliranim vmesnikom.
+Kontekst SDK `video_flight()` je pri prvem fizičnem poskusu zabeležil tudi prekinjeni prihod.
 Za nadzorovan fizični poskus uporabi [ločeni postopek](#nadzorovani-fizični-oblet).
 
 ### Kratek preizkus na dronu

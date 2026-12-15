@@ -170,6 +170,9 @@ class _SdkDriver:
         self._wait_for_state = wait_for_state
         self._factory = backend_factory
         self._clock, self._sleep = clock, sleep
+        # Windows Python 3.11 monotonic() can advance in 15.625 ms steps.
+        # Use a precise interval clock without changing the shared log time base.
+        self._rc_clock = time.perf_counter if clock is time.monotonic else clock
         self._backend: Backend | None = None
         self._owner = None
         self._may_be_flying = False
@@ -388,21 +391,26 @@ class _SdkDriver:
                      flight_deadline=None) -> None:
         count = sequence_length or _RC_SEQUENCE_MAX_SAMPLES
         with self._rc_session() as backend:
-            start = self._clock()
+            start = self._rc_clock()
             if flight_deadline is not None:
                 if type(flight_deadline) not in (int, float) or not math.isfinite(flight_deadline):
                     raise ValueError("Invalid RC deadline.")
-                count = max(0, math.ceil((flight_deadline - start) / _RC_PERIOD))
+                count = max(0, math.ceil((flight_deadline - self._clock()) / _RC_PERIOD))
+
+            def check_slot(stage):
+                if flight_deadline is not None and self._clock() >= flight_deadline:
+                    raise TimeoutError("RC flight deadline reached.")
+                now = self._rc_clock()
+                if now >= scheduled + _RC_PERIOD / 2:
+                    raise TimeoutError(f"Zamujen termin RC po {index}/{count} vzorcih "
+                                       f"({stage}, {(now - scheduled) * 1000:.2f} ms).")
+
             for index in range(count):
                 scheduled = start + index * _RC_PERIOD
-                remaining = scheduled - self._clock()
+                remaining = scheduled - self._rc_clock()
                 if remaining > 0:
                     self._sleep(remaining)
-                deadline = scheduled + _RC_PERIOD / 2
-                if flight_deadline is not None:
-                    deadline = min(deadline, flight_deadline)
-                if self._clock() >= deadline:
-                    raise TimeoutError(f"Zamujen termin RC po {index}/{count} vzorcih.")
+                check_slot("before sample")
                 command = sample()
                 if command is None:
                     return
@@ -413,8 +421,7 @@ class _SdkDriver:
                     self.check_rc(command)
                     if not self._may_be_flying or self._backend is not backend:
                         raise RuntimeError("Let ni več aktiven.")
-                    if self._clock() >= deadline:
-                        raise TimeoutError(f"Zamujen termin RC po {index}/{count} vzorcih.")
+                    check_slot("before send")
                     if on_dispatch_timed is not None:
                         started_at = self._clock()
                     backend.send_rc_control(*command.channels)
@@ -431,7 +438,7 @@ class _SdkDriver:
                     on_dispatch(command, "completed")
             if flight_deadline is not None:
                 raise TimeoutError("RC flight deadline reached.")
-            remaining = start + count * _RC_PERIOD - self._clock()
+            remaining = start + count * _RC_PERIOD - self._rc_clock()
             if remaining > 0:
                 self._sleep(remaining)
             if sequence_length is None:

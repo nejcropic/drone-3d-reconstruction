@@ -65,6 +65,37 @@ def test_timed_calls_report_actual_boundaries_and_keep_old_callback():
     assert backend.events[-4:] == [RC().channels, RC().channels, "land", "end"]
 
 
+def test_precise_slots_are_independent_of_coarse_host_clock():
+    sdk, backend = driver()
+    clock = backend.clock
+    sdk._clock = lambda: 100 + int(clock.now * 64) / 64
+    samples, calls = [], []
+
+    def sample():
+        samples.append(clock.now)
+        return RC(1) if len(samples) <= 60 else None
+
+    with sdk, sdk.flight():
+        sdk.rc_feedback(sample, flight_deadline=104, on_dispatch_timed=lambda *row: calls.append(row))
+    assert samples == pytest.approx([i / 20 for i in range(61)])
+    assert calls[0][2] == 100
+    assert calls[-1][2] == 100 + int(2.95 * 64) / 64
+
+
+def test_absolute_flight_deadline_still_checked_after_sample():
+    sdk, backend = driver()
+    sdk._clock = lambda: 100 + backend.clock.now
+
+    def sample():
+        backend.clock.sleep(0.012)
+        return RC(1)
+
+    with pytest.raises(TimeoutError, match="flight deadline"), sdk, sdk.flight():
+        sdk.rc_feedback(sample, flight_deadline=100.010)
+    assert RC(1).channels not in backend.events
+    assert "land" in backend.events
+
+
 def test_rejected_command_not_logged_as_actual_call():
     sdk, backend = driver()
     rows, old = [], []

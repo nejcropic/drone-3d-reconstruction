@@ -62,7 +62,11 @@ ostaja ločen API.
 in pošlje, `None` zaključi zanko. Rok 25 ms preveri pred izračunom in pred
 pošiljanjem. Privzeto po 200 ukazih brez zaključka sproži napako.
 Z izrecnim `flight_deadline` število vzorcev omeji preostali čas do
-absolutnega monotonega roka. Preverjanje pred pošiljanjem velja tudi zanj. Ob izhodu
+absolutnega monotonega roka. Preverjanje pred pošiljanjem velja tudi zanj.
+Urnik 20 Hz in zamudo znotraj termina meri `perf_counter()`. Rok celotnega
+leta in časovni žigi klicev ostanejo na `monotonic()`, tako kot NatNet in video.
+Izvorov obeh ur ne odštevamo med seboj. Napaka termina navede zamudo v ms
+in ali je bila zaznana pred izračunom ali pred pošiljanjem. Ob izhodu
 med aktivnim letom poskusi RC=0, izjema iz zanke sproži pristanek pri
 izhodu iz `flight()`. Po ročnem EMERGENCY sta oba samodejna koraka blokirana.
 `on_dispatch(command, status)` beleži izid klica. Oba povratna klica sta
@@ -95,7 +99,10 @@ Integralnega člena ni zaradi pogoste nasičenosti in neznane kalibracije.
 
 Pri konvenciji nosu +X je smer projekcija prvega stolpca rotacijske matrike
 normaliziranega kvaterniona xyzw na XZ. Zasuk je `atan2(−R31, R11)`.
-Za zasuk θ okoli +Y uporabimo inverzno vodoravno rotacijo
+Pri `physical_orbit.nose_axis: "-Z"` regulator in prikaz smeri uporabita
+negativni tretji stolpec iste matrike. Surove poze ostanejo nespremenjene.
+Lokalni stolpec LR ali FB v okviru markerjev se preslika iz (x, z) v (−z, x).
+Janov nadomestni model je že v okviru nosu. Za zasuk θ okoli +Y uporabimo inverzno vodoravno rotacijo
 `(cos θ vx − sin θ vz, sin θ vx + cos θ vz)` in nato rešimo sistem z
 [empiričnima stolpcema LR in FB](../PREGLED_IZHODISCA.md). Skupno skaliranje
 LR/FB pred zaokroževanjem pri nasičenju ohrani smer. Višino in zasuk omejimo

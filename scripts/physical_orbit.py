@@ -29,6 +29,8 @@ SEGMENTS = 120
 
 def settings(config):
     options = _required_section(config, "physical_orbit")
+    if options.get("nose_axis", "+X") not in ("+X", "-Z"):
+        raise ValueError("Expected physical_orbit.nose_axis +X or -Z.")
     if options.get("height_reference", "absolute") not in ("launch", "absolute"):
         raise ValueError("Expected height_reference launch or absolute.")
     for key in ("center_xz_m", "x_bounds_m", "y_bounds_m", "z_bounds_m"):
@@ -132,19 +134,22 @@ def plan(config, *, physical=False):
         "required_battery": required,
         "orbit_seconds": orbit.duration,
         "rc_limit": RC_LIMIT,
-        "pose_basis": "rigid body, Y up, +X nose",
+        "pose_basis": f"rigid body, Y up, {o.get('nose_axis', '+X')} nose",
         "camera_calibrated": False,
     }
     try:
         if (config.parent / "data/optitrack_calibration/mapping.json").is_file():
             response = load_mapping(config)
+            if o.get("nose_axis") == "-Z":
+                # Local calibration files store vectors in the raw marker frame.
+                response = tuple((-z, x) for x, z in response)
             result["response_source"] = "local_mapping"
         else:
             response = _DEFAULT_HORIZONTAL_RESPONSE
             result["response_source"] = "Jan baseline, unverified on this drone"
         (lx, lz), (fx, fz) = response
         if fx <= 0 or lz <= 0 or lx * fz >= fx * lz:
-            raise ValueError("Measured FB/LR directions disagree with +X nose and +Z right.")
+            raise ValueError("Measured FB/LR directions disagree with the configured nose axis.")
         # Inward-facing circular motion is along body -Z. Solve the same LR/FB system as _PoseHold.
         lateral = RC_LIMIT * abs(lx * fz - fx * lz) / max(abs(lx), abs(fx))
         if o["speed_m_s"] > lateral:
@@ -179,8 +184,9 @@ def check_operator(drone):
         raise RuntimeError("operator_abort")
 
 
-def _pose(tracker, body, previous=None):
-    pose = _read_pose(tracker.latest_status, monotonic())
+def _pose(tracker, result, previous=None):
+    body = result["body"]
+    pose = _read_pose(tracker.latest_status, monotonic(), nose_axis=result.get("settings", {}).get("nose_axis", "+X"))
     if (
         pose is None
         or pose.body != body
@@ -216,6 +222,11 @@ def _launch_geometry(o, pose, result):
     result["launch_xyz_m"] = pose.position
     result["launch_yaw_deg"] = pose.yaw
     check_volume(o, pose.position, ground=True, phase="launch")
+    x, _, z = pose.position
+    cx, cz = o["center_xz_m"]
+    bearing = math.degrees(math.atan2(z - cz, cx - x))
+    result["center_bearing_deg"] = bearing
+    result["heading_error_deg"] = _angle_delta(bearing, pose.yaw)
 
 
 def _launch(o, pose, result):
@@ -247,9 +258,9 @@ def _ground(drone, tracker, sampler, record, result):
     else:
         raise TimeoutError("Video, telemetry or raw pose recording not ready.")
     _battery(status, result["required_battery"])
-    first = _pose(tracker, result["body"])
+    first = _pose(tracker, result)
     sleep(0.1)
-    pose = _pose(tracker, result["body"], first)
+    pose = _pose(tracker, result, first)
     result["battery_before"] = status.battery_percent
     if result["mode"] == "flight":
         _launch(result["settings"], pose, result)
@@ -267,6 +278,7 @@ def _ground(drone, tracker, sampler, record, result):
 
 def _control(drone, tracker, record, result, ground):
     o = result["flight_settings"]
+    nose_axis = o.get("nose_axis", "+X")
     start = result["takeoff_requested_at"]
     deadline = start + result["flight_budget_s"]
     # A blocking SDK takeoff can make the first cached telemetry age indeterminate.
@@ -276,7 +288,7 @@ def _control(drone, tracker, record, result, ground):
         check_operator(drone)
         status = drone.telemetry_status()
         snapshot = tracker.latest_status
-        pose = _read_pose(snapshot, monotonic())
+        pose = _read_pose(snapshot, monotonic(), nose_axis=nose_axis)
         if (
             not pose
             or pose.body != ground.body
@@ -304,7 +316,8 @@ def _control(drone, tracker, record, result, ground):
     result.update(approach_seconds=entry, hover_xyz_m=pose.position)
     if monotonic() + entry >= deadline:
         raise TimeoutError("Insufficient time to reach the circle.")
-    controller = _PoseHold(snapshot, rc_limit=RC_LIMIT, horizontal_response=result["horizontal_response"])
+    controller = _PoseHold(snapshot, rc_limit=RC_LIMIT, horizontal_response=result["horizontal_response"],
+                           nose_axis=nose_axis)
     phase = 0.0
     last = monotonic()
     record.event("hover_valid")
@@ -315,7 +328,7 @@ def _control(drone, tracker, record, result, ground):
         status = drone.telemetry_status()
         snapshot = tracker.latest_status
         now = monotonic()
-        current = _read_pose(snapshot, now)
+        current = _read_pose(snapshot, now, nose_axis=nose_axis)
         if now + 0.1 >= deadline:
             result["termination"] = "flight_budget_reached"
             return None
@@ -396,7 +409,8 @@ def _session(drone, tracker, record, result, fly):
         print(f"Motive Y (m): launch {ground.position[1]:.3f}, orbit {flight['height_y_m']:.3f}, "
               f"allowed {low:.3f} to {high:.3f}")
         answer = input(
-            "Confirm Y up, body +X nose and +Z right, protected volume, observer, independent recovery, "
+            f"Confirm Y up, body {flight.get('nose_axis', '+X')} nose, heading to center "
+            f"(error {result['heading_error_deg']:.1f} deg), protected volume, observer, independent recovery, "
             "ground and stopped motors. "
             "Space/Esc = LAND, E = immediate motor cutoff (fall!). Type VZLET to take off: "
         )
@@ -409,7 +423,7 @@ def _session(drone, tracker, record, result, fly):
         status = drone.telemetry_status()
         _battery(status, result["required_battery"])
         result["battery_before"] = status.battery_percent
-        ground = _pose(tracker, result["body"], ground)
+        ground = _pose(tracker, result, ground)
         _launch(result["settings"], ground, result)
         if video.latest() is None or monotonic() - record.last_saved > 0.5 or record.errors or record.log_drops:
             raise RuntimeError("Recording not ready at takeoff.")

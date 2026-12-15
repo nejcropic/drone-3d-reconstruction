@@ -1,7 +1,38 @@
 # Potrjene meritve zajema
 
-Posodobljeno 14. decembra 2026. Tu so zbrani odločilni rezultati.
+Posodobljeno 15. decembra 2026. Tu so zbrani odločilni rezultati.
 Izvorni CSV/JSON/slike ostajajo v data/. Uporaba skript je v [navodilih](../UPORABA.md).
+
+## Fizični poskus 15. decembra 2026
+
+Ločena seja na tleh `orbit-preflight-20261215-180306-809311` je shranila
+287 poz in 7 sličic. Povzetek leta `orbit-fly-20261215-180319-890957`
+v `sess.txt` kaže vzlet in operatersko potrditev PRISTAL. Med prihodom
+je po 49 ukazih potekel termin RC. Vodenje je trajalo 2,641 s od predaje
+nadzora po vzletu, načrtovani prihod 32,251 s. Kroženje se še ni začelo.
+Shranjenih je 493 opaženih sličic, od tega 67 med vodenjem. Vseh 67 ima
+ocenjeno ujemanje s pozo, izbor je dal en pogled. Položajni RMSE 44,2 mm
+in RMSE zasuka 0,70° veljata za sledenje referenci med prihodom.
+Pri vzletu je smer od telesa do središča po izbrani konvenciji −89,32°,
+izračunani yaw telesa −175,21°. Operater je nos usmeril proti predmetu.
+V arhivu leta ima vzorec 699523 ob zahtevi za vzlet pri projekciji
+lokalne osi −Z smer −85,19°. Odstopanje od smeri proti predmetu se tako
+zmanjša s 85,89° na 4,13°. To je ocena iz ene postavitve. Pri predvajanju
+poze 700134 bi načrtovani prihod trajal približno 6,96 s z osjo −Z.
+Dejanski odziv po spremembi še ni preverjen.
+
+V `flight.csv` je 50 korakov, v `rc.csv` 49 končanih klicev. Zadnji
+korak je ob 452466,578 s, približno 35 ms za nominalnim terminom.
+Ukaz je bil zavrnjen pred oddajo. Med prejemoma poz je vrzel 47 ms,
+med opaženima slikama 379 in 380 pa 109 ms. Časi so kvantizirani.
+Zapisi ne ločijo zamude razporejevalnika, niti in same obdelave.
+Odzivi LR od −1 do 2 in FB od −3 do 1 so bili sočasni z drugimi kanali.
+Iz teh kratkih podatkov ne moremo zanesljivo določiti vodoravne preslikave.
+
+Ločeni lokalni preizkus na Windows s simuliranim SDK in 61 klici vzorčenja
+pri 20 Hz je pokazal največji absolutni odmik od urnika 16,18 ms z uro
+`monotonic()` in 0,56 ms s `perf_counter()`. Po ena meritev brez
+videotoka in NatNeta. To ni potrditev časovnega obnašanja med letom.
 
 ## Celoten simuliran oblet
 

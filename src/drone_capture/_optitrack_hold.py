@@ -40,7 +40,7 @@ class _Pose:
     frame: int
 
 
-def _read_pose(snapshot: OptiTrackSnapshot, now: float) -> _Pose | None:
+def _read_pose(snapshot: OptiTrackSnapshot, now: float, *, nose_axis="+X") -> _Pose | None:
     measurement = snapshot.measurement
     if snapshot.state != OptiTrackSampleState.VALID or measurement is None:
         return None
@@ -56,8 +56,13 @@ def _read_pose(snapshot: OptiTrackSnapshot, now: float) -> _Pose | None:
     if not 1e-9 <= norm < math.inf:
         return None
     x, y, z, w = (value / norm for value in quaternion)
-    # Project the rotated +X nose (first column of R(q)) onto the XZ plane.
-    forward_x, forward_z = 1 - 2 * (y * y + z * z), 2 * (x * z - w * y)
+    # Project the tracked local nose direction onto world XZ, including tilt.
+    if nose_axis == "+X":
+        forward_x, forward_z = 1 - 2 * (y * y + z * z), 2 * (x * z - w * y)
+    elif nose_axis == "-Z":
+        forward_x, forward_z = -2 * (x * z + w * y), 2 * (x * x + y * y) - 1
+    else:
+        raise ValueError("Unsupported rigid-body nose axis.")
     if math.hypot(forward_x, forward_z) < 1e-6:
         return None
     yaw = math.degrees(math.atan2(-forward_z, forward_x))
@@ -76,11 +81,12 @@ class _PoseHold:
 
     def __init__(self, reference: OptiTrackSnapshot, *, rc_limit: int = 20,
                  target_position: tuple[float, float, float] | None = None,
-                 horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE):
+                 horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE, nose_axis="+X"):
         if type(rc_limit) is not int or not 1 <= rc_limit <= 100:
             raise ValueError("Meja RC mora biti celo število od 1 do 100.")
         sample = reference.measurement
-        target = _read_pose(reference, sample.received_monotonic_seconds) if sample else None
+        self._nose_axis = nose_axis
+        target = _read_pose(reference, sample.received_monotonic_seconds, nose_axis=nose_axis) if sample else None
         if target is None:
             raise ValueError("Držanje točke zahteva veljavno svežo referenčno pozo.")
         self._last = target
@@ -112,7 +118,7 @@ class _PoseHold:
 
         if reference is not None:
             self._target = reference
-        pose = _read_pose(snapshot, now)
+        pose = _read_pose(snapshot, now, nose_axis=self._nose_axis)
         if pose is not None and self._recovery_deadline is None and _continuous(self._last, pose):
             if pose == self._last:
                 return self._command(pose)

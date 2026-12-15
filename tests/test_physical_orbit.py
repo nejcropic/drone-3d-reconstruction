@@ -32,7 +32,7 @@ def config(tmp_path):
     settings = yaml.safe_load((orbit.ROOT / "config.yaml").read_text(encoding="utf-8"))
     settings["physical_orbit"].update(
         center_xz_m=[0, 0], x_bounds_m=[-1.25, 1.25], z_bounds_m=[-1.25, 1.25],
-        speed_m_s=0.03, max_flight_seconds=160,
+        speed_m_s=0.03, max_flight_seconds=160, nose_axis="+X",
     )
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(settings))
@@ -78,6 +78,7 @@ class Tracker:
         self.frame = 0
         self.failure = None
         self.y_offset = 0
+        self.marker_yaw_offset = 0
         self.x_offset = self.z_offset = 0
         self.start = None
         _ = self.latest_status
@@ -98,7 +99,7 @@ class Tracker:
             radius = 0.2
         if elapsed >= 2 and self.failure == "volume":
             radius = 2
-        yaw = (math.pi - angle + (0.12 if elapsed >= 1 else 0)) / 2
+        yaw = (math.pi - angle + self.marker_yaw_offset + (0.12 if elapsed >= 1 else 0)) / 2
         measurement = OptiTrackMeasurement(
             15,
             self.frame,
@@ -197,9 +198,12 @@ def test_short_flight_without_calibration_uses_available_battery(rig, tmp_path):
     config.parent.mkdir()
     config.write_bytes((orbit.ROOT / "config.yaml").read_bytes())
     rig.tracker.x_offset, rig.tracker.z_offset = orbit.settings(config)["center_xz_m"]
+    rig.tracker.marker_yaw_offset = -math.pi / 2
     rig.backend.battery = 60
     result = orbit.acquire(rig.folder, config=config, fly=True)
     assert result["launch_origin_y_m"] == pytest.approx(1.25)
+    assert result["heading_error_deg"] == pytest.approx(0)
+    assert result["approach_seconds"] < 10
     assert result["flight_settings"]["height_y_m"] == pytest.approx(2.1)
     assert result["flight_settings"]["y_bounds_m"] == pytest.approx([1.6, 2.75])
     assert "unverified" in result["response_source"]
@@ -207,6 +211,20 @@ def test_short_flight_without_calibration_uses_available_battery(rig, tmp_path):
     assert result["termination"] == "flight_budget_reached"
     assert result["landing_confirmed"] and result["recording_available"]
     assert not result["reference_completed"]
+
+
+def test_negative_z_nose_rotates_local_calibration_and_feedback(config, rig):
+    settings = yaml.safe_load(config.read_text())
+    settings["physical_orbit"]["nose_axis"] = "-Z"
+    config.write_text(yaml.safe_dump(settings))
+    folder, identity = mapping_location(config)
+    save_mapping(folder / "mapping.json", identity, ((0.005, 0), (0, -0.005)))
+    rig.tracker.marker_yaw_offset = -math.pi / 2
+    result = rig.acquire()
+    assert result["horizontal_response"] == ((0, 0.005), (0.005, 0))
+    assert result["reference_completed"] and result["landing_confirmed"]
+    assert result["yaw_rmse_deg"] < 10
+    assert result["heading_error_deg"] == pytest.approx(0)
 
 
 def test_absolute_height_keeps_ceiling_and_accepts_elevated_pad(config):

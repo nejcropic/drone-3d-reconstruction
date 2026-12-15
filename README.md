@@ -3,7 +3,7 @@
 Projekt združuje zajem slik z dronom Tello, zajem poz z OptiTrackom in
 analizo podatkov za 3D-rekonstrukcijo. Zajem na tleh in pasivni sprejem
 OptiTracka sta preizkušena. [Nadzorovani oblet SDK](docs/UPORABA.md#nadzorovani-fizični-oblet)
-je eksperimentalen in še ni preizkušen na dronu.
+je eksperimentalen. Prvi fizični poskus se je končal med prihodom na krog.
 [Stanje projekta](PROJECT_CONTEXT.md)
 
 Po končanem zajemu zaženi [offline rekonstrukcijo](docs/UPORABA.md#offline-rekonstrukcija)
