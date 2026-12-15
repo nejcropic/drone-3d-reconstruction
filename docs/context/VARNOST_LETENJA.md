@@ -294,8 +294,14 @@ Pred pošiljanjem ukaza z odgovorom izprazni staro vrsto, zahteva celoten
 `ok` pri krmilnih ukazih in obide celoštevilsko omejitev čakanja knjižnice.
 Pozen paket, ki prispe po praznjenju vrste, ostaja dvoumen. Ob nepotrjenem
 vzletu poskusi pristati in zahteva PRISTAL tudi po prejetem `ok`.
-Pri običajnem uspešnem LAND program še vedno zaključi na podlagi ACK.
-Operater mora fizično preveriti pristanek. Samodejni LAND iz `end()` ali
+Privzeti `flight()` po uspešnem LAND zaključi na podlagi ACK.
+[Horizontalni preizkus](../HORIZONTAL_HOLD_TEST.md) tako kot oblet zahteva
+PRISTAL tudi po ACK. Med čakanjem na odgovor za vzlet horizontalni preizkus
+redno bere predpomnilnik telemetrije in preverja poze ter tipke. Ob prekinitvi
+nepotrjenega vzleta najprej zapusti čakanje, nato poskusi LAND brez vmesnega
+RC. Po ročnem EMERGENCY ostane samo operaterska obnova. Blokiranega
+omrežnega klica ali čakanja na odgovor LAND ta nadzor ne prekine.
+Samodejni LAND iz `end()` ali
 destruktorja knjižnice je preprečen. Zapiranje je izrecna naloga lastnika
 seje. Ponoven vstop v SDK ne ustvari novih sprejemnih niti in ne more
 popraviti že ustavljene sprejemne niti knjižnice.

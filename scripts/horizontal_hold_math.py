@@ -72,8 +72,12 @@ class Velocity:
         return self.value
 
 
-def check_volume(position, ground):
+def check_volume(position, ground, *, ascending=False):
+    if not all(map(math.isfinite, (*position, *ground))):
+        raise RuntimeError("Nonfinite laboratory position")
     if math.hypot(position[0] - ground[0], position[2] - ground[2]) >= HARD_RADIUS:
         raise RuntimeError("Horizontal laboratory boundary reached")
-    if not Y_BOUNDS[0] < position[1] - ground[1] < Y_BOUNDS[1]:
+    # During ascent the aircraft starts on the floor, below the flight band.
+    lower = -0.02 if ascending else Y_BOUNDS[0]
+    if not lower < position[1] - ground[1] < Y_BOUNDS[1]:
         raise RuntimeError("Laboratory height boundary reached")

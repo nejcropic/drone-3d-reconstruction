@@ -75,3 +75,20 @@ def test_recent_history_may_precede_anchor():
     state, v = h.prepare(pose((1.252, 1.7, 2.), 232, 2.02), 2.03)
     assert state.velocity_xyz_m_s[0] == pytest.approx(0.1)
     assert v.stamp == pytest.approx(2.02)
+
+
+def test_queued_ground_history_does_not_seed_control():
+    h, p = setup_handoff()
+    h.begin_takeoff(2.01)
+    h.observe(snapshot(p))
+    with pytest.raises(RuntimeError, match="No valid persisted"):
+        h.prepare_control(lambda: 2.02, lambda *_: p)
+
+
+def test_excursion_between_takeoff_checks_latches_without_stopping_recorder():
+    h, p = setup_handoff()
+    h.begin_takeoff(2.)
+    h.observe(snapshot(pose((1.51, 1.7, 2.), 231, 2.01)))
+    h.observe(snapshot(pose(p.position, 232, 2.02)))
+    with pytest.raises(RuntimeError, match="boundary"):
+        h.check_path()

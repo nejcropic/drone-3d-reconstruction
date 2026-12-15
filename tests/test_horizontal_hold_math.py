@@ -17,6 +17,23 @@ def test_direction_and_cap(yaw):
 def test_damping():
     assert horizontal_rc((0,0),(0.5,0),0) == (0,-4)
 
+
+@pytest.mark.parametrize("heading", [-179, -90, -35, 0, 90, 165])
+def test_marker_frame_rotated_once_into_sdk_channels(heading):
+    from drone_capture._optitrack_hold import _read_pose
+    from drone_capture.models import OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot
+    from scripts.horizontal_hold_math import NOSE_AXIS
+
+    angle = math.radians(heading)
+    m = OptiTrackMeasurement(15, 1, 0., 1., 0., 0., math.sin(angle/2), 0., math.cos(angle/2),
+                             True, True, 1., 1., 1)
+    current = _read_pose(OptiTrackSnapshot(OptiTrackSampleState.VALID, m, 0., 1), 1., nose_axis=NOSE_AXIS)
+    # Rotate marker +X (right) and -Z (forward) into world XZ.
+    right = (.1 * math.cos(angle), -.1 * math.sin(angle))
+    forward = (-.1 * math.sin(angle), -.1 * math.cos(angle))
+    assert horizontal_rc(right, (0, 0), current.yaw) == (2, 0)
+    assert horizontal_rc(forward, (0, 0), current.yaw) == (0, 2)
+
 def test_velocity_repeated_timestamp():
     v = Velocity()
     assert v.update((0,0),1) == (0,0)

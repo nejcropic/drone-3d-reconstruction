@@ -1,0 +1,186 @@
+"""Exercise the CLI flight path with simulated SDK packets and a real recorder thread."""
+
+import json
+import sys
+from contextlib import contextmanager, nullcontext
+from threading import Event
+
+import pytest
+from djitellopy import tello
+from test_handoff_recorder_integration import Tracker
+from test_sdk_backend import peer  # noqa: F401
+
+from drone_capture import config, logging_config
+from drone_capture.hardware import optitrack, wifi
+from drone_capture.hardware import tello as driver
+from drone_capture.storage import calibration
+from scripts import physical_orbit, test_horizontal_hold as hold
+from scripts.analyze_hold_trials import analyze
+
+
+@pytest.mark.parametrize("options", [
+    ["--baseline-only"], ["--baseline-s", "1"], ["--handoff-shadow-height-m", "0.8"],
+    ["--kp", "0"], ["--kd", "0"], ["--fl"],
+])
+def test_launch_requires_explicit_immediate_feedback(options):
+    with pytest.raises(SystemExit):
+        hold.parse_args(["--launch-return", *options])
+
+
+def test_launch_plan_never_connects(monkeypatch):
+    monkeypatch.setattr(hold, "live", lambda *a, **k: pytest.fail("unexpected flight"))
+    monkeypatch.setattr(sys, "argv", ["hold", "--launch-return"])
+    hold.main()
+
+
+@pytest.fixture
+def trial(peer, tmp_path, monkeypatch):
+    drone, events, responses, clock = peer
+    drone._sdk._rc_clock = clock.monotonic
+    responses["takeoff"] = None
+    tracker = Tracker()
+    recorded = Event()
+    ground = (1., .9, 2.)
+    mode = {"fault": None}
+    frame = 0
+    elapsed = 0.
+    record = calibration.record_calibration
+
+    @contextmanager
+    def recording(source, output, *, on_pose, **kwargs):
+        def observe(snapshot):
+            if on_pose:
+                on_pose(snapshot)
+            tracker.latest_status = snapshot
+            recorded.set()
+
+        with record(source, output, on_pose=observe, **kwargs) as recorder:
+            publish(ground)
+            yield recorder
+
+    def publish(xyz):
+        nonlocal frame
+        frame += 1
+        recorded.clear()
+        tracker.push(frame, clock.now, xyz)
+        assert recorded.wait(1)
+
+    original_sleep = clock.sleep
+
+    def advance(dt):
+        nonlocal elapsed
+        if dt > .051:
+            advance(dt / 2)
+            advance(dt / 2)
+            return
+        state = tello.drones[drone._sdk.host]
+        previous = state["state"]
+        original_sleep(dt)
+        if not frame:
+            return
+        if "takeoff" not in events:
+            publish(ground)
+            return
+        if "land" in events:
+            return
+        fault = mode["fault"]
+        if events[-1] == "takeoff":
+            elapsed += dt
+            if fault == "low":
+                state["state"]["bat"] = 20
+            if fault == "stale":
+                state["state"] = previous
+            if (fault == "short" and elapsed >= .09) or (elapsed >= 1 and fault != "timeout"):
+                state["responses"].append(b"ok")
+        # Identity xyzw means the -Z nose points along world -Z and right is +X.
+        height = min(.8, elapsed * 1.2)
+        offset = min(.10, elapsed * .10)
+        if fault == "boundary":
+            offset = elapsed
+        if fault == "short":
+            height = elapsed * 5
+        publish((1. + offset, .9 + height, 2.))
+
+    def answer(prompt):
+        if "VZLET" in prompt:
+            tracker.push(0, clock.now, ground)
+            tracker.latest_status = tracker.queue.get()
+            return "VZLET"
+        assert "PRISTAL" in prompt and drone.sdk_landing_pending
+        assert drone._sdk.host in tello.drones
+        events.append("confirmed")
+        return "PRISTAL"
+
+    monkeypatch.setattr(config, "load_drone_config", lambda _: {"min_battery": 50})
+    monkeypatch.setattr(config, "load_optitrack_config", lambda _: {"rigid_body_id": 15})
+    monkeypatch.setattr(hold, "__file__", str(tmp_path / "scripts" / "hold.py"))
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(hold, "monotonic", clock.monotonic)
+    monkeypatch.setattr(calibration, "monotonic", clock.monotonic)
+    monkeypatch.setattr(hold, "sleep", advance)
+    clock.sleep = drone._sdk._sleep = advance
+    monkeypatch.setattr(logging_config, "configure_logging", lambda: None)
+    monkeypatch.setattr(wifi, "drone_wifi", lambda _: nullcontext())
+    monkeypatch.setattr(optitrack, "OptiTrackDriver", lambda **kw: nullcontext(tracker))
+    monkeypatch.setattr(driver, "TelloDriver", lambda **kw: drone)
+    monkeypatch.setattr(physical_orbit, "_operator_key", lambda: None)
+    monkeypatch.setattr(calibration, "record_calibration", recording)
+    monkeypatch.setattr("builtins.input", answer)
+    return mode, events, tmp_path / "data" / "horizontal_hold"
+
+
+def test_launch_return_first_tick_and_landing(trial):
+    _, events, output = trial
+    hold.live(False, hold.HoldSettings(baseline_s=0), launch_return=True)
+    session, = output.iterdir()
+    report = analyze(session)
+    result = json.loads((session / "trial.json").read_text(encoding="utf-8"))
+    assert result["operator_confirmed_landed"]
+    assert result["reference_xyz_m"] == pytest.approx((1., 1.7, 2.))
+    assert result["handoff"]["velocity_xyz_m_s"] == pytest.approx((.1, 0., 0.))
+    assert report["airborne_height_m"] == pytest.approx(.8)
+    assert report["takeoff_wait_s"] == pytest.approx(1.)
+    assert report["return_to_first_rc_ms"] == pytest.approx(0.)
+    assert report["rc_calls"] == 80
+    assert events[events.index("takeoff") + 1] == "rc -3 0 0 0"
+    assert events[-2:] == ["land", "confirmed"]
+
+
+def test_shadow_does_not_change_airborne_hold(trial):
+    _, events, output = trial
+    hold.live(False, hold.HoldSettings(baseline_s=0), handoff_shadow_height_m=.85)
+    session, = output.iterdir()
+    result = json.loads((session / "trial.json").read_text(encoding="utf-8"))
+    assert result["reference_xyz_m"] == pytest.approx((1.1, 1.7, 2.))
+    assert result["handoff_shadow"]["first_lr_fb"] == [-3, 0]
+    assert events[events.index("takeoff") + 1] == "rc 0 0 0 0"
+    assert events[-2:] == ["land", "confirmed"]
+
+
+def test_failed_land_still_requires_physical_confirmation(trial, peer):
+    _, events, output = trial
+    peer[2]["land"] = b"error"
+    with pytest.raises(RuntimeError, match="NI potrjen"):
+        hold.live(False, hold.HoldSettings(baseline_s=0), launch_return=True)
+    assert events[-3:] == ["land", "land", "confirmed"]
+    session, = output.iterdir()
+    result = json.loads((session / "trial.json").read_text(encoding="utf-8"))
+    assert result["outcome"] == "failed" and result["operator_confirmed_landed"]
+
+
+@pytest.mark.parametrize("fault,reason", [
+    ("low", "Low battery"), ("stale", "telemetry stale"), ("timeout", "deadline"),
+    ("boundary", "boundary"), ("short", "coherent"),
+])
+def test_takeoff_fault_lands_and_keeps_partial_recording(trial, fault, reason):
+    mode, events, output = trial
+    mode["fault"] = fault
+    with pytest.raises((RuntimeError, TimeoutError), match=reason):
+        hold.live(False, hold.HoldSettings(baseline_s=0), launch_return=True)
+    session, = output.iterdir()
+    assert analyze(session)["rc_calls"] == 0
+    # Only the early ACK case reached normal post-ACK landing neutralization.
+    cleanup = ["rc 0 0 0 0"] if fault == "short" else []
+    assert events[events.index("takeoff"):] == ["takeoff", *cleanup, "land", "confirmed"]
+    result = json.loads((session / "trial.json").read_text(encoding="utf-8"))
+    assert result["outcome"] == "failed" and result["operator_confirmed_landed"]

@@ -174,10 +174,20 @@ class TelloDriver:
                         self._pending_video = video.pop_all()
 
     @contextmanager
-    def flight(self, *, before_takeoff=None):
-        """Optionally recheck time-sensitive guards after the SDK battery query."""
+    def flight(self, *, before_takeoff=None, during_takeoff=None, require_landing_confirmation=False):
+        """Check preflight after the battery query and supervise the SDK reply wait.
+
+        during_takeoff runs on the owner thread. Read cached telemetry only,
+        raise to abort into LAND, or request an explicit operator emergency.
+        With require_landing_confirmation, handle sdk_landing_pending even
+        after normal exit, inside the driver and Wi-Fi contexts.
+        """
         with self._operation(self._sdk, "flight") as adapter:
-            context = adapter.flight() if before_takeoff is None else adapter.flight(before_takeoff=before_takeoff)
+            if before_takeoff is None and during_takeoff is None and not require_landing_confirmation:
+                context = adapter.flight()
+            else:
+                context = adapter.flight(before_takeoff=before_takeoff, during_takeoff=during_takeoff,
+                                         require_landing_confirmation=require_landing_confirmation)
             with context:
                 yield self
 

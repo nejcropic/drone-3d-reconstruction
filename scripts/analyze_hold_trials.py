@@ -86,7 +86,14 @@ def analyze(session):
     if any(b <= a for a, b in zip(starts, starts[1:])):
         raise ValueError("Unordered command timestamps")
     intervals = [(b - a) * 1000 for a, b in zip(starts, starts[1:])]
+    authorized = trial.get("takeoff_authorized_at")
+    returned = trial.get("takeoff_returned_at")
     result = {"session": session.name, "outcome": trial.get("outcome"), "error": trial.get("error"),
+              "launch_return": trial.get("launch_return", False),
+              "takeoff_wait_s": returned - authorized if None not in (authorized, returned) else None,
+              "return_to_first_rc_ms": (starts[0] - returned) * 1000 if starts and returned is not None else None,
+              "airborne_offset_m": trial.get("airborne_offset_m"),
+              "airborne_height_m": trial.get("airborne_height_m"),
               "pose_rows": len(rows), "valid_pose_rows": len(points), "pose_segments": len(segments),
               "rc_calls": len(commands), "failed_calls": sum(r["rc_dispatch"] == "failed" for r in commands),
               "rc_interval_median_ms": median(intervals) if intervals else None,

@@ -102,6 +102,50 @@ def test_unanswered_takeoff_requires_operator_even_after_generic_ok(peer):
     assert events.count("land") == 1
 
 
+def test_takeoff_poll_owns_reply_and_keeps_telemetry_fresh(peer):
+    drone, events, responses, clock = peer
+    responses["takeoff"] = None
+    polls = []
+
+    def poll():
+        polls.append(drone.telemetry_status())
+        assert events[-1] == "takeoff"
+        if len(polls) == 1:
+            for command in (drone.status, drone.land, lambda: drone.pulse(RC(lr=1), 0.1)):
+                with pytest.raises(RuntimeError, match="during takeoff"):
+                    command()
+        if len(polls) == 60:
+            tello.drones[drone._sdk.host]["responses"].append(b"ok")
+
+    with drone:
+        with drone.flight(during_takeoff=poll, require_landing_confirmation=True):
+            assert len(polls) == 60 and polls[-1].fresh
+            assert drone.telemetry_status().fresh
+            assert clock.now < 101
+        assert drone.sdk_landing_pending
+        assert events.count("takeoff") == events.count("land") == 1
+        drone.confirm_sdk_landed()
+
+
+@pytest.mark.parametrize("emergency", [True, False])
+def test_abort_pending_takeoff_has_no_rc_or_second_takeoff(peer, emergency):
+    drone, events, responses, _ = peer
+    responses["takeoff"] = None
+
+    def poll():
+        if emergency:
+            drone.emergency_stop()
+        raise RuntimeError("operator abort")
+
+    with drone:
+        with pytest.raises(RuntimeError, match="operator abort"):
+            with drone.flight(during_takeoff=poll, require_landing_confirmation=True):
+                pytest.fail("No control before ACK")
+        assert events == ["command", "battery?", "takeoff", "emergency" if emergency else "land"]
+        assert drone.sdk_landing_pending
+        drone.confirm_sdk_landed()
+
+
 def test_recheck_after_battery_and_pacing_can_block_takeoff(peer):
     drone, events, _, clock = peer
     def stale():

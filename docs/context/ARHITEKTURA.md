@@ -40,6 +40,11 @@ upravlja čakanje na odgovor z monotono uro. Obnovitev in omejitve UDP
 so opisane v [varnostnem pregledu](VARNOST_LETENJA.md#sdk-reconnect-in-offline-priklop-regulatorja).
 Opcijski `flight(before_takeoff=...)` pokliče preverjanje po poizvedbi
 o bateriji in premoru SDK. Izjema prepreči pošiljanje vzletnega ukaza.
+Opcijski `during_takeoff` teče v isti niti med čakanjem na odgovor SDK.
+Omogoča pasivni nadzor in ročni EMERGENCY. Izjema prekine čakanje in
+sproži postopek pristanka. Pri `require_landing_confirmation=True` mora
+klicatelj tudi po rednem izhodu preveriti `sdk_landing_pending` ter
+izvesti `handle_sdk_landing` znotraj kontekstov gonilnika in Wi-Fi.
 
 Viri protokolov in knjižnic so [DJITelloPy](https://github.com/damiafuentes/DJITelloPy),
 [TelloPy](https://github.com/hanyazou/TelloPy),

@@ -56,7 +56,7 @@ class Backend(Protocol):
     def query_battery(self) -> int: ...
     def send_command_with_return(self, command: str, timeout: float) -> str: ...
     def get_current_state(self) -> dict: ...
-    def takeoff(self) -> None: ...
+    def takeoff(self, *, on_wait=None) -> None: ...
     def land(self) -> None: ...
     def emergency(self) -> None: ...
     def send_rc_control(self, lr: int, fb: int, ud: int, yaw: int) -> None: ...
@@ -82,6 +82,7 @@ def create_backend(host: str) -> Backend:
 
         _next_send = 0.0
         takeoff_uncertain = False
+        _takeoff_check = None
 
         def send_command_with_return(self, command, timeout=Tello.RESPONSE_TIMEOUT):
             # Upstream enforces integer timeouts, uses wall time, and accepts
@@ -97,6 +98,11 @@ def create_backend(host: str) -> Backend:
             self.send_command_without_return(command)
             self._next_send = time.monotonic() + self.TIME_BTW_COMMANDS
             while (remaining := deadline - time.monotonic()) > 0:
+                if self._takeoff_check is not None:
+                    self._takeoff_check()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
                 if responses:
                     self._next_send = time.monotonic() + self.TIME_BTW_COMMANDS
                     return responses.pop(0).decode("ascii").strip()
@@ -110,10 +116,14 @@ def create_backend(host: str) -> Backend:
                 self.raise_result_error(command, response)
             return True
 
-        def takeoff(self):
+        def takeoff(self, *, on_wait=None):
             # A late takeoff reply can be indistinguishable from a LAND ACK.
             self.takeoff_uncertain = True
-            super().takeoff()
+            try:
+                self._takeoff_check = on_wait
+                super().takeoff()
+            finally:
+                self._takeoff_check = None
             self.takeoff_uncertain = False
 
         def query_battery(self):
@@ -175,6 +185,7 @@ class _SdkDriver:
         self._rc_clock = time.perf_counter if clock is time.monotonic else clock
         self._backend: Backend | None = None
         self._owner = None
+        self._taking_off = False
         self._may_be_flying = False
         self._landing_pending = False
         self._flight_inhibited = False
@@ -197,11 +208,13 @@ class _SdkDriver:
     def __exit__(self, exc_type, exc, traceback):
         _run_cleanup(self.close, exc)
 
-    def _ready(self) -> Backend:
+    def _ready(self, *, during_takeoff=False) -> Backend:
         if self._backend is None:
             raise RuntimeError("Povezava ni odprta; uporabi 'with TelloDriver()'.")
         if self._owner is not current_thread():
             raise RuntimeError("SDK session requires its owner thread.")
+        if self._taking_off and not during_takeoff:
+            raise RuntimeError("SDK command blocked during takeoff.")
         return self._backend
 
     def status(self) -> dict:
@@ -217,7 +230,7 @@ class _SdkDriver:
     def telemetry_status(self, *, max_age_seconds=0.35):
         """Read the SDK cache without a command or a blocking network wait."""
         now = self._clock()
-        state = self._ready().get_current_state()
+        state = self._ready(during_takeoff=True).get_current_state()
         return self._telemetry.observe(state, now, max_age_seconds=max_age_seconds,
                                        completed_at=self._clock())
 
@@ -329,8 +342,11 @@ class _SdkDriver:
             yield reader
 
     @contextmanager
-    def flight(self, *, before_takeoff=None, require_landing_confirmation=False) -> Iterator["_SdkDriver"]:
+    def flight(self, *, before_takeoff=None, during_takeoff=None,
+               require_landing_confirmation=False) -> Iterator["_SdkDriver"]:
         backend = self._ready()
+        if during_takeoff is not None and not callable(during_takeoff):
+            raise TypeError("during_takeoff must be callable.")
         if self._may_be_flying or self._flight_inhibited:
             raise RuntimeError("Let je že aktiven ali varnostno blokiran.")
         battery = self.status()["battery_percent"]
@@ -350,10 +366,22 @@ class _SdkDriver:
                 if require_landing_confirmation:
                     self._retain_for_recovery()
 
+        def supervise():
+            during_takeoff()
+            if self._flight_inhibited:
+                raise self._recovery_error()
+
         # Set BEFORE takeoff: a lost ACK does not prove the drone stayed down.
         self._may_be_flying = True
         with _cleanup_after(finish):
-            backend.takeoff()
+            try:
+                self._taking_off = True
+                if during_takeoff is None:
+                    backend.takeoff()
+                else:
+                    backend.takeoff(on_wait=supervise)
+            finally:
+                self._taking_off = False
             yield self
 
     def pulse(self, command: RC, seconds: float) -> None:
@@ -473,7 +501,7 @@ class _SdkDriver:
 
     def emergency_stop(self) -> None:
         """Explicit operator command only; no acknowledgement or landing confirmation."""
-        backend = self._ready()
+        backend = self._ready(during_takeoff=True)
         if not self._may_be_flying:
             raise RuntimeError("Ni aktivnega leta ali nepotrjenega pristanka.")
         self._retain_for_recovery()
@@ -494,7 +522,8 @@ class _SdkDriver:
         # Even Ctrl+C during neutralization must reach the landing attempt.
         with _cleanup_after(lambda: self._request_land(backend)):
             try:
-                if not self._flight_inhibited:
+                # Abort an unanswered takeoff directly into LAND, never via RC.
+                if not self._flight_inhibited and getattr(backend, "takeoff_uncertain", False) is not True:
                     backend.send_rc_control(0, 0, 0, 0)
             except Exception:
                 logger.exception("Pošiljanje RC=0 ni uspelo; vseeno poskušam pristati.")

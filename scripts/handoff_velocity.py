@@ -1,8 +1,4 @@
-"""Candidate causal velocity initialization from recent OptiTrack observations.
-
-Offline only: consumes timestamps and positions supplied by the caller, owns no
-hardware, and never substitutes zero velocity for missing or stale tracking.
-"""
+"""Causal velocity initialization from host-stamped OptiTrack observations."""
 
 from collections import deque
 from dataclasses import dataclass
@@ -31,7 +27,7 @@ class PoseHistory:
             raise ValueError("Minimum span exceeds window")
         self.window_s, self.min_span_s = window_s, min_span_s
         self.max_gap_s, self.max_age_s = max_gap_s, max_age_s
-        self._samples = deque()
+        self._samples = deque(maxlen=256)  # Bound work even with a faulty sender.
         self._identity = None
         self._frame = None
 
@@ -74,4 +70,6 @@ class PoseHistory:
         velocity = centered @ (p - p.mean(axis=0)) / (centered @ centered)
         predicted = p.mean(axis=0) + centered[:, None] * velocity
         residual = float(np.sqrt(np.mean(np.sum((p - predicted) ** 2, axis=1))))
-        return Estimate(tuple(p[-1]), tuple(velocity), float(age), span, len(t), residual)
+        if not np.isfinite(velocity).all() or not math.isfinite(residual):
+            return None
+        return Estimate(tuple(p[-1].tolist()), tuple(velocity.tolist()), float(age), span, len(t), residual)

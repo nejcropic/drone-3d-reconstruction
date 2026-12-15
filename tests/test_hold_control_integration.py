@@ -39,7 +39,7 @@ class FakeFlight:
         h = LaunchHandoff(self.ground, height_m=.8, settings=self.settings)
         for i in range(31):
             t = .75 + i / 120
-            h.observe(snapshot(pose((1.25 + .1 * (t - 1), 1.65, 2.), t, 92+i)))
+            h.observe(snapshot(pose((self.anchor.position[0] + .1 * (t - 1), 1.65, 2.), t, 92+i)))
         return h.prepare(self.anchor, self.now)
 
     def read_pose(self, airborne):
@@ -124,3 +124,20 @@ def test_return_cannot_begin_with_neutral_wait():
     with pytest.raises(ValueError, match="immediate feedback"):
         f.run(launch)
     assert not f.commands
+
+
+def test_outward_motion_consuming_remaining_radius_stops_before_crossing():
+    f = FakeFlight()
+    f.anchor.position = f.position = (1.46, 1.65, 2.)
+    launch = f.launch()
+    with pytest.raises(RuntimeError, match="Projected drift"):
+        f.run(launch)
+    assert f.summary["projected_offset_m"] == pytest.approx(.515)
+    assert not f.commands
+
+
+def test_feedback_uses_updated_yaw_not_launch_yaw():
+    f = FakeFlight()
+    f.anchor.yaw = 10
+    f.run(f.launch())
+    assert f.commands[0].channels == (0, -4, 0, 0)

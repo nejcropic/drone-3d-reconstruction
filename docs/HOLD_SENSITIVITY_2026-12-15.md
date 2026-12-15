@@ -1,5 +1,9 @@
 # Offline horizontal hold sensitivity, 2026-12-15
 
+The following sections record successive offline studies at the time they
+were run. For the subsequent supervised SDK integration and current physical
+restrictions, see [horizontal hold](HORIZONTAL_HOLD_TEST.md).
+
 ## Scope
 
 This is a numerical sensitivity study, not a replay of actual flights, a new plant identification, or validation for hardware. The most recent incident report in [LAB_2026-12-15.md](context/LAB_2026-12-15.md) remains authoritative for physical testing. No flight code, limits, or settings changed.
@@ -261,8 +265,9 @@ repository files, and the original CLI dry-run completed without hardware.
 The full locked suite, real SDK timing, takeoff/landing and UD remain
 unverified.
 
-Next review: examine the recorder/anchor timing race and SDK owner context,
-verify the full test suite on the Windows checkout, review the takeoff and
-landing incident and the unresolved LR/reverse response. The launch candidate
-is not exposed for physical use. Do not equate the simulated feedback result
-with safe containment of the aircraft.
+The subsequent integration test uses the pinned SDK with a synthetic UDP
+peer, a real recorder thread and a simulated clock. With a one-second takeoff
+reply delay, 10 cm of world +X drift at 10 cm/s and the identity marker
+quaternion, the first dispatch is LR −3, FB 0 at the reply tick.
+There is no scheduled post-reply wait. Actual host latency and physical
+containment remain unmeasured.
