@@ -30,7 +30,7 @@ from scripts import physical_orbit as orbit
 @pytest.fixture
 def config(tmp_path):
     settings = yaml.safe_load((orbit.ROOT / "config.yaml").read_text(encoding="utf-8"))
-    settings["physical_orbit"].update(lab_verified=True, speed_m_s=0.03, max_flight_seconds=160)
+    settings["physical_orbit"].update(speed_m_s=0.03, max_flight_seconds=160)
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(settings))
     folder, identity = mapping_location(path)
@@ -44,15 +44,17 @@ def test_plan_and_hardware_gates(config, monkeypatch, tmp_path):
     orbit.main([])
     with pytest.raises(SystemExit):
         orbit.main(["fly", str(tmp_path / "out")])
-    with pytest.raises(ValueError, match="lab settings"):
-        orbit.plan(orbit.ROOT / "config.yaml", physical=True)
+    path = tmp_path / "no_mapping/config.yaml"
+    path.parent.mkdir()
+    path.write_bytes((orbit.ROOT / "config.yaml").read_bytes())
+    assert "unverified" in orbit.plan(path, physical=True)["response_source"]
     settings = yaml.safe_load(config.read_text())
     for key, value in (
         ("x_bounds_m", [-1, 0.5]),
         ("height_y_m", 2),
         ("clearance_m", 0.5),
-        ("max_flight_seconds", 100),
-        ("battery_percent_per_minute", 50),
+        ("max_flight_seconds", 10),
+        ("battery_percent_per_minute", 301),
         ("speed_m_s", 0.1),
         ("yaw_rate_deg_s", float("nan")),
     ):
@@ -182,6 +184,29 @@ def rig(tmp_path, clock, monkeypatch, config):
         folder=folder,
         acquire=lambda fly=True: orbit.acquire(folder, config=config, fly=fly),
     )
+
+
+def test_short_flight_without_calibration_uses_available_battery(rig, tmp_path):
+    config = tmp_path / "example/config.yaml"
+    config.parent.mkdir()
+    config.write_bytes((orbit.ROOT / "config.yaml").read_bytes())
+    rig.backend.battery = 60
+    result = orbit.acquire(rig.folder, config=config, fly=True)
+    assert "unverified" in result["response_source"]
+    assert result["flight_budget_s"] == 75
+    assert result["termination"] == "flight_budget_reached"
+    assert result["landing_confirmed"] and result["recording_available"]
+    assert not result["reference_completed"]
+
+
+def test_ground_check_without_orbit_settings(rig, config):
+    options = yaml.safe_load(config.read_text())
+    del options["physical_orbit"]
+    config.write_text(yaml.safe_dump(options))
+    rig.backend.battery = 55
+    result = rig.acquire(fly=False)
+    assert result["termination"] == "ground_check"
+    assert "takeoff" not in rig.backend.events
 
 
 def test_supervised_circle_with_tracking_errors_and_short_hold(rig):

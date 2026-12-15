@@ -131,12 +131,13 @@ potrditev in pristanek ob napaki.
 
 [Postopek in ukazi](../UPORABA.md#nadzorovani-fizični-oblet) veljajo izključno za
 en vodoravni krog z operaterjem. Strojna potrditev še manjka. Primer v YAML
-ni meritev laboratorija. Pred izbiro `lab_verified: true` preveri naslednje.
+ni meritev laboratorija. Pred vnosom VZLET preveri naslednje.
 
 - Motive podaja metre, +Y navzgor, os +X telesa kaže v smer nosu in kamere,
   +Z desno. Potrdi identiteto, orientacijo pri dveh zasukih, predznak yaw, UD
-  ter odziv in zaviranje. Uporabi preverjeno LR/FB preslikavo za isti SSID,
-  strežnik in telo. Ločeno preveri obvladljivo lebdenje, ročni izhod in pristanek.
+  ter odziv in zaviranje. Lokalna LR/FB preslikava je izbirna in mora ustrezati
+  SSID, strežniku in telesu. Brez nje je odziv ocenjen z Janovim modelom.
+  Pri napačnih oseh lahko regulator poveča odmik. Preveri obvladljivo lebdenje, ročni izhod in pristanek.
   Kalibracija zamika in odmika kamere je potrebna za metrično interpretacijo slik.
 - Izmeri dovoljeni kvader za središče telesa. Meje že zmanjšaj za velikost drona,
   zamik, drift in zavorno pot. Prepovedani navpični valj zajema objekt, podstavek
@@ -148,8 +149,10 @@ ni meritev laboratorija. Pred izbiro `lab_verified: true` preveri naslednje.
   Predvidi rezervo za spust. Rok do zahteve LAND teče od zahteve za vzlet.
   Niti izpad niti ročni postopek ne podaljšata časa za RC.
 
-Pred vzletom se preverijo celoten krog tudi med točkami, tla (±5 cm od
-`ground_y_m`), predvideni radialni prihod, proračun in svežina meritev.
+Pred vzletom se preverijo celoten krog tudi med točkami, začetna poza pod
+spodnjo mejo višine leta, razdalja do kroga, proračun in svežina meritev.
+Tla in mirujoče motorje potrdi operater. Za delni poskus se čas omeji z
+ocenjeno porabo do baterijske meje. Dejanska telemetrija ostane odločilna.
 Po vrnitvi vzletnega klica se preverita dejanska višina v dovoljenem območju
 in nova zvezna poza istega telesa in seje. Prihod se ponovno izračuna iz
 izmerjene poze. Skripta preverja meje med vodenjem pri 20 Hz. Med blokiranim

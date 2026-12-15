@@ -20,6 +20,10 @@ preberi [varnost letenja](context/VARNOST_LETENJA.md).
 
 ## Nadzorovani fizični oblet
 
+Odpri `run_physical_orbit.bat`. Izberi **1** za načrt brez povezave,
+**2** za preverjanje videa in poz na tleh ali **3** za oblet. Mapa pod
+`tmp/` nastane samodejno. Lastna kalibracija in zastavica v YAML nista potrebni.
+
 Eksperimentalni SDK postopek za Windows. Najprej preberi
 [varnostne pogoje](context/VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).
 Privzeta simulacija `scripts.acquire_orbit` ostaja ločena. Brez opreme
@@ -32,21 +36,20 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
 
 1. V `config.yaml` preveri SSID, naslov Tella, Motive in ID telesa. V
    `physical_orbit` vpiši izmerjeno središče XZ in polmer predmeta s stojalom,
-   odmik, dovoljene meje središča drona, talni Y markerjev, pričakovani dvig,
+   odmik, dovoljene meje središča drona,
    absolutni Y kroga in polmer poti. Preveri kader na tej višini. Vzletno mesto
    naj bo blizu kroga, nos obrnjen proti središču. Prihod do kroga je radialen.
-2. Za preslikavo uporabi **Meritve → Kalibriraj OptiTrack – odziv FB in LR**.
-   To so ločeni fizični leti z lastno potrditvijo. Obstoječa kalibracija shrani
-   `data/optitrack_calibration/mapping.json` ob konfiguraciji. Za oblet
-   ni nadomestne Janove matrike. Oceni porabo v odstotnih točkah na minuto
-   in dejanski stranski odziv. Šele po preverjanju pogojev nastavi
-   `lab_verified: true`. Polje `flight_blocked` v načrtu opozori na manjkajoč
-   pogoj za let. Preverjanje na tleh je mogoče tudi pred kalibracijo.
+2. Brez `data/optitrack_calibration/mapping.json` ob konfiguraciji program
+   uporabi Janov model kot oceno. Če datoteka obstaja, preveri pripadnost
+   dronu in telesu. Vir je v `response_source`. Pred VZLET preveri osi,
+   prikazano lokacijo in prostor. Za preverjanje na tleh nastavitve kroga
+   in preslikava niso potrebne.
 3. Vzorčni krog s polmerom 0,60 m pri 0,015 m/s in omejitvi zasuka 3°/s
    traja približno 252,3 s. Od 300 s ostane približno 47,7 s za vzlet,
    prihod in prekinitve. Pri načrtovanju se za vzlet odšteje 10 s.
-   Z vzorčno porabo 8 odstotnih točk/min in spodnjo mejo 50 % zahteva
-   vzlet vsaj 90 %. To so ocene. [Decembrski zapisi](context/MERITVE.md#sledenje-10-decembra-2026)
+   Z vzorčno porabo 8 odstotnih točk/min in spodnjo mejo 50 % pri
+   60 % baterije dobiš do 75 s za delni poskus. Pri 90 % je na voljo vseh
+   300 s. To so ocene. [Decembrski zapisi](context/MERITVE.md#sledenje-10-decembra-2026)
    ne določajo zanesljive hitrosti kroga ali porabe. Pri drugačni postavitvi
    prilagodi načrt izmerjenim odzivom in prostoru.
 
@@ -55,7 +58,7 @@ Za vsako sejo izberi novo mapo zunaj zaščitenih map. Za primer je potrebnih
 približno 2,9 GB prostega prostora, dejanska velikost je odvisna od prizora.
 
 ```powershell
-uv run --locked python -m scripts.physical_orbit preflight tmp/lab-ground-01 --physical
+uv run --locked python -m scripts.physical_orbit preflight --physical
 ```
 
 **Let** zahteva zavarovan laboratorij, opazovalca in neodvisno fizično
@@ -71,7 +74,7 @@ Po letu so na voljo LAND, RECONNECT in ročni EMERGENCY. Vnesi `PRISTAL`
 šele po fizični potrditvi tal in mirujočih motorjev. Do takrat ne zapri
 konzole. Dnevnik in slike ob prekinitvi ostanejo v isti mapi.
 `run_physical_orbit.bat` sprejme enake argumente za modul. Brez argumentov
-izpiše načrt. Zaganjalnik ne namesti izbirnega PyCOLMAP.
+odpre meni. Zaganjalnik ne namesti izbirnega PyCOLMAP.
 
 **Analiza** po potrditvi pristanka samodejno ustvari `analysis/`.
 Za ponovno obdelavo, tudi če prvotna analiza ni uspela, izberi novo mapo.

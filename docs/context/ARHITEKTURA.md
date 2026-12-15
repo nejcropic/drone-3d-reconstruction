@@ -207,7 +207,8 @@ Operator potrdi pristanek znotraj kontekstov gonilnika in Wi-Fi.
 
 Prvi del je radialni prihod, drugi 120 tetiv z usklajenim zasukom navznoter.
 Hitrost je omejena tudi z zasukom. Vodoravno hitrost preverimo z rešitvijo
-izmerjene matrike za tangento vzdolž osi Z telesa pri RC ±10. Omejitev ne
+lokalne matrike ali Janovega modela za tangento vzdolž osi Z telesa pri RC ±10.
+Vir zapišemo v `response_source`. Omejitev ne
 napoveduje dejanskega odziva pri zavijanju. UD in yaw ostajata oceni modela.
 Območje, izguba obvladljivosti in ročni posegi so opisani v
 [varnostnem pregledu](VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).

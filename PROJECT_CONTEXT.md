@@ -16,7 +16,8 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 Prednost ima prvi uporaben posnetek v zavarovanem laboratoriju.
 [Nadzorovani oblet SDK](docs/UPORABA.md#nadzorovani-fizični-oblet) je
 implementiran in preverjen s simuliranimi vmesniki. Fizični let še ni potrjen.
-Najprej izmeri prostor, smeri in odziv ter preveri baterijski proračun.
+Preveri prostor in smeri. Brez lokalne preslikave oblet uporabi Janov
+model kot oceno. Pri manjši zalogi baterije se čas poskusa skrajša.
 Shrani tudi prekinjene poskuse. Napake sledenja in kakovost slik oceni po letu.
 
 ## Kaj deluje in kaj ostaja odprto

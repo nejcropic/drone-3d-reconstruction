@@ -23,8 +23,9 @@ izberi novo mapo in zaženi `uv run --locked python -m scripts.acquire_orbit tmp
 Dodaj `--compare` za primerjavo fiksnega in prilagodljivega napredovanja.
 
 Za pregled enega laboratorijskega kroga brez povezave zaženi
-`uv run --locked python -m scripts.physical_orbit plan` ali
-[run_physical_orbit.bat](run_physical_orbit.bat) brez argumentov. Vzorčna
+`uv run --locked python -m scripts.physical_orbit plan`. Z dvoklikom na
+[run_physical_orbit.bat](run_physical_orbit.bat) izberi 1 za načrt, 2 za preverjanje
+na tleh ali 3 za nadzorovan oblet. Lastna kalibracija je izbirna. Vzorčna
 geometrija in ocena porabe v `physical_orbit` zahtevata meritve pred vzletom.
 
 Na Windows dvoklikni ustrezno datoteko ali iz korena zaženi program z uv.
