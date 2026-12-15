@@ -49,3 +49,47 @@ The worst simulated offset is approximately 0.57 m even without external control
 ## Verification
 
 The exact new Python files and previously added diagnostic files were tested in an isolated Python environment with NumPy 2.3.5 and pytest 9.0.2: 9 passed (2.24 s), then the study CLI completed. This was not the full locked repository suite. Raw measurement files could not be materialized from Library; the numerical inputs are the documented summary, not refitted raw data.
+
+## Launch-relative handoff study
+
+The new offline study compares holding the first airborne position against
+returning above the original launch point. The target uses absolute OptiTrack
+coordinates (x_ground, y_ground + height, z_ground); the reported height is
+relative to the table. Height 0.8 m is an illustrative target, not a measured
+post-takeoff value. The example 0.30 m airborne height is below the existing
+0.35 m airborne bound. No guard is changed. UD dynamics are not identified,
+so the study calculates vertical error but does not simulate altitude control.
+
+```powershell
+uv run --locked python -m scripts.compare_takeoff_recovery takeoff_recovery.json
+uv run --locked pytest -q tests/test_analyze_hold_trials.py tests/test_compare_hold_controllers.py tests/test_compare_takeoff_recovery.py
+```
+
+192 counterfactuals: six plant assumptions, eight initial conditions (25 cm
+offset along either axis, four initial speeds), two PD initializations, two
+targets, 12 s each. A launch-region return requires error <= 5 cm and speed
+<= 3 cm/s for the last second without crossing the existing 0.5 m radius.
+This is a numerical performance criterion, not a safety guarantee.
+
+| Target / initialization | Stable at end / 48 | Launch-region returns / 48 | Boundary crossings / 48 | Median final target error |
+|---|---:|---:|---:|---:|
+| Airborne / zero | 18 | 0 | 6 | 12.03 cm |
+| Airborne / warm | 18 | 0 | 6 | 12.09 cm |
+| Launch / zero | 16 | 16 | 6 | 12.89 cm |
+| Launch / warm | 16 | 16 | 6 | 12.89 cm |
+
+Nominal isotropic model, FB initial offset 25 cm, ideal warm initialization:
+
+| Initial outward speed | First settled interval completed | Final error | Peak launch offset |
+|---|---:|---:|---:|
+| 0 cm/s | 7.50 s | 0.75 cm | 25.00 cm |
+| 10 cm/s | 9.95 s | 1.17 cm | 31.70 cm |
+| 21 cm/s | not within 12 s | 4.45 cm | 42.53 cm |
+
+Warm initialization assumes the exact velocity; it does not demonstrate a
+real-time estimator. The fixed-yaw plant begins after takeoff, and neither
+actual takeoff, landing, vertical dynamics nor safe stopping is modeled.
+The 13 focused tests passed locally in 5.95 s and the study CLI completed.
+No live controller, hardware configuration or safety checks were modified.
+The full locked suite was not run. Follow the December 15 incident handoff
+before any hardware trial; these results do not authorize a flight.

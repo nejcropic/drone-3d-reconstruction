@@ -90,7 +90,7 @@ def command(error, velocity, integral, controller, cap=4):
     return np.array([round(float(x / scale)) for x in raw]), integral
 
 
-def simulate(plant, initial, controller):
+def simulate(plant, initial, controller, *, target_xz=None, duration_s=HORIZON):
     """Fixed-reference counterfactual over 4 s; does not model LAND or takeoff.
 
     The boundary crossing is measured, not enforced in this offline study.
@@ -98,7 +98,10 @@ def simulate(plant, initial, controller):
     """
     dt = DT / SUBSTEPS
     p = np.array(initial.offset, dtype=float)
-    reference = p.copy()
+    reference = p.copy() if target_xz is None else np.asarray(target_xz, dtype=float)
+    steps = round(duration_s / DT)
+    if steps < 1 or not np.isclose(steps * DT, duration_s) or reference.shape != (2,) or not np.isfinite(reference).all():
+        raise ValueError("Invalid simulation target or duration.")
     v = np.array(initial.velocity, dtype=float)
     estimated = v.copy() if controller.warm else np.zeros(2)
     integral = np.zeros(2)
@@ -112,7 +115,7 @@ def simulate(plant, initial, controller):
     positions, velocities, commands = [p.copy()], [v.copy()], []
     crossing = 0.0 if np.linalg.norm(p) >= BOUNDARY else None
     a = np.exp(-dt / plant.tau)
-    for i in range(round(HORIZON / DT)):
+    for i in range(steps):
         if i:
             # Same backward difference / low-pass formula as the live Velocity class.
             estimated += (p - previous - DT * estimated) / (0.2 + DT)
@@ -134,7 +137,19 @@ def simulate(plant, initial, controller):
     positions = np.array(positions)
     errors = np.linalg.norm(positions[1:] - reference, axis=1)
     radius = np.linalg.norm(positions, axis=1)
+    speed = np.linalg.norm(velocities[1:], axis=1)
+    # Diagnostic criterion only: continuous 1 s within 5 cm and 3 cm/s.
+    stable = (errors <= 0.05) & (speed <= 0.03)
+    run = 0
+    settled = None
+    for i, good in enumerate(stable):
+        run = run + 1 if good else 0
+        if run >= round(1 / DT):
+            settled = (i + 1) * DT
+            break
     return dict(plant=plant.name, initial=initial.name, controller=controller.name,
+                initial_error_m=float(np.linalg.norm(positions[0] - reference)),
+                settled_at_s=settled, stable_at_end=bool(run >= round(1 / DT) and stable[-round(1 / DT):].all()),
                 rmse_m=float(np.sqrt(np.mean(errors**2))), peak_error_m=float(max(errors)),
                 final_error_m=float(errors[-1]), max_offset_m=float(max(radius)),
                 final_speed_m_s=float(np.linalg.norm(velocities[-1])),
