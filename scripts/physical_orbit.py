@@ -29,6 +29,8 @@ SEGMENTS = 120
 
 def settings(config):
     options = _required_section(config, "physical_orbit")
+    if options.get("height_reference", "absolute") not in ("launch", "absolute"):
+        raise ValueError("Expected height_reference launch or absolute.")
     for key in ("center_xz_m", "x_bounds_m", "y_bounds_m", "z_bounds_m"):
         pair = options.get(key)
         if (
@@ -53,6 +55,8 @@ def settings(config):
             raise ValueError(f"Invalid physical_orbit.{key}")
     cx, cz = options["center_xz_m"]
     radius, height = options["radius_m"], options["height_y_m"]
+    if options.get("height_reference") == "launch" and options["y_bounds_m"][0] <= 0:
+        raise ValueError("Relative flight heights must be above the launch pad.")
     if radius * math.cos(math.pi / SEGMENTS) <= options["object_radius_m"] + options["clearance_m"]:
         raise ValueError("Orbit cuts into object clearance.")
     for sign in (-1, 1):
@@ -70,8 +74,11 @@ def check_volume(o, position, *, ground=False):
     for axis, value in zip("xyz", position):
         low, high = o[f"{axis}_bounds_m"]
         if ground and axis == "y":
-            if y >= low:
-                raise RuntimeError("launch_height")
+            if y >= o["height_y_m"]:
+                raise RuntimeError(
+                    f"Launch Y {y:.3f} m must be below orbit Y {o['height_y_m']:.3f} m. "
+                    "Check height_reference and the Motive origin."
+                )
         elif not low < value < high:
             raise RuntimeError("outside_flight_volume")
 
@@ -186,6 +193,15 @@ def _battery(status, minimum):
 
 
 def _launch(o, pose, result):
+    if o.get("height_reference") == "launch":
+        # Resolve once before operator approval. Never move the envelope during flight.
+        origin = result.setdefault("launch_origin_y_m", pose.position[1])
+        o = o | {
+            "height_y_m": origin + o["height_y_m"],
+            "y_bounds_m": [origin + bound for bound in o["y_bounds_m"]],
+            "height_reference": "absolute",
+        }
+    result["flight_settings"] = o
     check_volume(o, pose.position, ground=True)
     available = result["battery_before"] - result["min_battery"]
     result["flight_budget_s"] = min(o["max_flight_seconds"], 60 * available / o["battery_percent_per_minute"])
@@ -229,7 +245,7 @@ def _ground(drone, tracker, sampler, record, result):
 
 
 def _control(drone, tracker, record, result, ground):
-    o = result["settings"]
+    o = result["flight_settings"]
     start = result["takeoff_requested_at"]
     deadline = start + result["flight_budget_s"]
     # A blocking SDK takeoff can make the first cached telemetry age indeterminate.
@@ -248,6 +264,8 @@ def _control(drone, tracker, record, result, ground):
             or pose.received <= ground.received
         ):
             raise RuntimeError("invalid_hover_pose")
+        if pose.position[1] <= ground.position[1]:
+            raise RuntimeError("No measured rise after takeoff.")
         check_volume(o, pose.position)
         if previous is not None:
             if not _continuous(previous, pose):
@@ -352,6 +370,10 @@ def _session(drone, tracker, record, result, fly):
         ground = _ground(drone, tracker, sampler, record, result)
         _save(record.output / "preflight.json", result)
         print(json.dumps(result, indent=2))
+        flight = result["flight_settings"]
+        low, high = flight["y_bounds_m"]
+        print(f"Motive Y (m): launch {ground.position[1]:.3f}, orbit {flight['height_y_m']:.3f}, "
+              f"allowed {low:.3f} to {high:.3f}")
         answer = input(
             "Confirm Y up, body +X nose and +Z right, protected volume, observer, independent recovery, "
             "ground and stopped motors. "

@@ -37,7 +37,13 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
 1. V `config.yaml` preveri SSID, naslov Tella, Motive in ID telesa. V
    `physical_orbit` vpiši izmerjeno središče XZ in polmer predmeta s stojalom,
    odmik, dovoljene meje središča drona,
-   absolutni Y kroga in polmer poti. Preveri kader na tej višini. Vzletno mesto
+   višino kroga in polmer poti. Pri `height_reference: launch` se višina
+   in obe meji Y merijo od položaja markerjev na vzletišču. Pri začetnem
+   Y = 1,25 m je cilj 2,10 m in dovoljeni interval 1,60–2,75 m v Motive.
+   Pred VZLET preveri izpisane absolutne višine, posebej prostor do stropa.
+   Če imaš izmerjene absolutne meje Motive, uporabi `height_reference: absolute`
+   in vnesi tudi absolutni cilj. To velja tudi za stare datoteke brez tega ključa.
+   X in Z ostajata absolutna. Preveri kader na tej višini. Vzletno mesto
    naj bo blizu kroga, nos obrnjen proti središču. Prihod do kroga je radialen.
 2. Brez `data/optitrack_calibration/mapping.json` ob konfiguraciji program
    uporabi Janov model kot oceno. Če datoteka obstaja, preveri pripadnost

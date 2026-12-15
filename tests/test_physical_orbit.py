@@ -74,6 +74,7 @@ class Tracker:
         self.samples = Queue()
         self.frame = 0
         self.failure = None
+        self.y_offset = 0
         self.start = None
         _ = self.latest_status
 
@@ -98,7 +99,7 @@ class Tracker:
             15,
             self.frame,
             radius * math.cos(angle),
-            0.85 if airborne else 0.05,
+            self.y_offset + (0.85 if airborne else 0.05),
             radius * math.sin(angle),
             0,
             math.sin(yaw),
@@ -187,16 +188,33 @@ def rig(tmp_path, clock, monkeypatch, config):
 
 
 def test_short_flight_without_calibration_uses_available_battery(rig, tmp_path):
+    rig.tracker.y_offset = 1.2
     config = tmp_path / "example/config.yaml"
     config.parent.mkdir()
     config.write_bytes((orbit.ROOT / "config.yaml").read_bytes())
     rig.backend.battery = 60
     result = orbit.acquire(rig.folder, config=config, fly=True)
+    assert result["launch_origin_y_m"] == pytest.approx(1.25)
+    assert result["flight_settings"]["height_y_m"] == pytest.approx(2.1)
+    assert result["flight_settings"]["y_bounds_m"] == pytest.approx([1.6, 2.75])
     assert "unverified" in result["response_source"]
     assert result["flight_budget_s"] == 75
     assert result["termination"] == "flight_budget_reached"
     assert result["landing_confirmed"] and result["recording_available"]
     assert not result["reference_completed"]
+
+
+def test_absolute_height_keeps_ceiling_and_accepts_elevated_pad(config):
+    options = orbit.settings(config)
+    options.pop("height_reference")
+    pose = SimpleNamespace(position=(0.6, 0.45, 0), yaw=180)
+    result = {"battery_before": 95, "min_battery": 50}
+    orbit._launch(options, pose, result)
+    assert result["flight_settings"]["height_y_m"] == 0.85
+    with pytest.raises(RuntimeError, match="outside_flight_volume"):
+        orbit.check_volume(result["flight_settings"], (0.6, 1.51, 0))
+    with pytest.raises(RuntimeError, match="Launch Y"):
+        orbit._launch(options, SimpleNamespace(position=(0.6, 0.9, 0)), result)
 
 
 def test_ground_check_without_orbit_settings(rig, config):

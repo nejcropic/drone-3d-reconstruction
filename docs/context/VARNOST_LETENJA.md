@@ -150,7 +150,12 @@ ni meritev laboratorija. Pred vnosom VZLET preveri naslednje.
   Niti izpad niti ročni postopek ne podaljšata časa za RC.
 
 Pred vzletom se preverijo celoten krog tudi med točkami, začetna poza pod
-spodnjo mejo višine leta, razdalja do kroga, proračun in svežina meritev.
+ciljno višino, razdalja do kroga, proračun in svežina meritev.
+Pri `height_reference: launch` se cilj in obe meji Y pred potrditvijo enkrat
+prištejejo izmerjenemu Y telesa na vzletišču. Preveri izpisani absolutni
+interval glede na tla in strop, posebej pri vzletu z dvignjene podlage.
+Pri `absolute` ali manjkajočem ključu ostanejo vrednosti v sistemu Motive.
+Spodnja meja leta velja po vzletu, ko je zahtevan tudi izmerjen dvig.
 Tla in mirujoče motorje potrdi operater. Za delni poskus se čas omeji z
 ocenjeno porabo do baterijske meje. Dejanska telemetrija ostane odločilna.
 Po vrnitvi vzletnega klica se preverita dejanska višina v dovoljenem območju

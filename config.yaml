@@ -54,6 +54,7 @@ offline_orbit:
 physical_orbit:
   center_xz_m: [0.0, 0.0]
   radius_m: 0.60
+  height_reference: launch # height_y_m and y_bounds_m relative to the tracked body on the pad
   height_y_m: 0.85
   object_radius_m: 0.15
   clearance_m: 0.22 # includes aircraft extent, latency and braking margin
