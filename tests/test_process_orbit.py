@@ -31,7 +31,12 @@ def fake_stages(monkeypatch):
 
     def dataset(source, model, out):
         calls.append("dataset")
-        write(out / "transforms.json", {"test_filenames": ["images/07.jpg"]})
+        (out / "images").mkdir()
+        for name in ("00.jpg", "02.jpg", "07.jpg"):
+            (out / "images" / name).write_bytes((source / name).read_bytes())
+        write(out / "transforms.json", {"frames": [{"file_path": f"images/{name}"}
+              for name in ("00.jpg", "02.jpg", "07.jpg")], "train_filenames": ["images/00.jpg"],
+              "val_filenames": ["images/02.jpg"], "test_filenames": ["images/07.jpg"]})
         return {"centers": {}, "model_path": str(model)}
 
     def execute(command, *, check):
@@ -210,3 +215,64 @@ def test_evaluation_no_test_split(tmp_path):
     write(dataset / "transforms.json", {"test_filenames": []})
     with pytest.raises(ValueError, match="No held-out"):
         reconstruct.run("evaluate", None, {}, tmp_path / "evaluate")
+
+
+def test_training_iterations_recorded_and_reused(tmp_path, monkeypatch):
+    source = images(tmp_path / "photos")
+    work = tmp_path / "work"
+    calls = fake_stages(monkeypatch)
+    original = reconstruct.subprocess.run
+    commands = []
+
+    def execute(command, *, check):
+        commands.append(command)
+        original(command, check=check)
+
+    monkeypatch.setattr(reconstruct.subprocess, "run", execute)
+    report = process_orbit.process(source, work, images_only=True, profile="visual", train_iterations=1000)
+    assert commands[0][-2:] == ["--max-num-iterations", "1000"]
+    assert report["train"]["requested_iterations"] == 1000
+    assert report["train"]["split_counts"] == {"train": 1, "val": 1, "test": 1}
+    process_orbit.process(source, work, images_only=True, profile="visual")
+    assert calls.count("ns-train") == 1
+    with pytest.raises(ValueError, match="Training iterations changed"):
+        process_orbit.process(source, work, images_only=True, profile="visual", train_iterations=2000)
+
+
+@pytest.mark.parametrize("problem", ["missing", "overlap", "duplicate", "unknown", "unassigned", "outside"])
+def test_visual_split_preflight(tmp_path, problem):
+    folder = tmp_path / "dataset"
+    folder.mkdir()
+    names = ["train.jpg", "val.jpg", "test.jpg"]
+    for name in names:
+        (folder / name).touch()
+    data = {"frames": [{"file_path": n} for n in names],
+            **{f"{split}_filenames": [f"{split}.jpg"] for split in ("train", "val", "test")}}
+    if problem == "missing":
+        (folder / "test.jpg").unlink()
+    elif problem == "overlap":
+        data["test_filenames"] = ["train.jpg"]
+    elif problem == "duplicate":
+        data["test_filenames"] *= 2
+    elif problem == "unknown":
+        data["test_filenames"] = ["unknown.jpg"]
+    elif problem == "unassigned":
+        data["frames"].append({"file_path": "unused.jpg"})
+    else:
+        (tmp_path / "outside.jpg").touch()
+        data["test_filenames"] = ["../outside.jpg"]
+        data["frames"][-1]["file_path"] = "../outside.jpg"
+    write(folder / "transforms.json", data)
+    with pytest.raises(ValueError):
+        reconstruct.validate_visual_dataset(folder)
+
+
+def test_explicit_nerfstudio_directory(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(reconstruct.shutil, "which", lambda p: seen.append(p) or p + ".exe")
+    assert reconstruct.nerfstudio_command("ns-train") == "ns-train"
+    assert reconstruct.nerfstudio_command("ns-train", tmp_path) == str(tmp_path / "ns-train.exe")
+    assert seen == [str(tmp_path / "ns-train")]
+    monkeypatch.setattr(reconstruct.shutil, "which", lambda _: None)
+    with pytest.raises(FileNotFoundError, match="ns-eval"):
+        reconstruct.nerfstudio_command("ns-eval", tmp_path)

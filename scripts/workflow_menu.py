@@ -80,6 +80,18 @@ def reconstruction_command(root):
     if images_only:
         args.append("--images-only")
     packages = ["pycolmap==4.2.1"]
+    if profile in ("visual", "full"):
+        previous = manifest.get("visual", {}).get("train_iterations")
+        iterations = text("Iteracije učenja (npr. 1000 za preizkus; prazno = privzeto)",
+                          previous if previous is not None else "", optional=True)
+        if iterations:
+            count = int(iterations)
+            if count <= 0:
+                raise ValueError("Število iteracij mora biti pozitivno.")
+            args += ["--train-iterations", str(count)]
+        ns_bin = text("Mapa ukazov Nerfstudio (Scripts/bin; prazno = PATH)", optional=True)
+        if ns_bin:
+            args += ["--nerfstudio-bin", str(path_from(root, ns_bin))]
     if profile in ("metric", "full"):
         metric = manifest.get("metric", {})
         # A previous calibration must be supplied again; the manifest verifies its values.

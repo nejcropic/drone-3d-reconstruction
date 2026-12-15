@@ -102,7 +102,8 @@ def prepare(source, work, *, images_only, delay, stride):
 
 
 def process(source, work, *, profile="basic", images_only=False, selection_delay=0., stride=1,
-            calibration=None, camera_csv=None, mesh=None, bounds=None, size_m=None, colmap="colmap"):
+            calibration=None, camera_csv=None, mesh=None, bounds=None, size_m=None, colmap="colmap",
+            train_iterations=None, nerfstudio_bin=None):
     from scripts import reconstruct
 
     source, work = Path(source).resolve(), Path(work).resolve()
@@ -110,6 +111,9 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
         raise ValueError("Invalid source, selection delay or stride.")
     if work.is_relative_to(source) or any(work.is_relative_to(Path(p).resolve()) for p in ("data", "_old", ".git", ".venv", ".uv-cache")):
         raise ValueError("Choose a separate unprotected work directory.")
+    if train_iterations is not None and (type(train_iterations) is not int or train_iterations <= 0):
+        raise ValueError("Training iterations must be a positive integer.")
+    visual = profile in ("visual", "full")
     metric = profile in ("metric", "full")
     if calibration and camera_csv:
         raise ValueError("Choose calibration or an existing camera CSV, not both.")
@@ -155,6 +159,17 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
     if not quality.exists() and prepared.get("reused_sparse"):
         reconstruction.mkdir(exist_ok=False)
         save(quality, {"sparse": prepared["reused_sparse"]})
+    if visual:
+        previous = manifest.get("visual", {})
+        if train_iterations is None:
+            train_iterations = previous.get("train_iterations")
+        if previous and previous.get("train_iterations") != train_iterations:
+            raise ValueError("Training iterations changed; use a new work directory.")
+        completed = load(quality).get("train") if quality.exists() else None
+        if completed is not None and completed.get("requested_iterations") != train_iterations:
+            raise ValueError("Completed training uses different iterations; use a new work directory.")
+        manifest["visual"] = {"train_iterations": train_iterations}
+        save(manifest_path, manifest)
     if metric:
         options = {"calibration_args": cal_args, "camera_csv": str(Path(camera_csv).resolve()) if camera_csv else None,
                    "mesh": str(Path(mesh).resolve()) if mesh else None, "bounds": list(bounds), "size_m": list(size_m),
@@ -173,6 +188,10 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
             print(f"Reuse completed stage: {stage}")
             continue
         args = [str(reconstruction), stage, "--images", str(images), "--stride", str(stride)]
+        if stage in ("train", "gaussian", "evaluate") and nerfstudio_bin is not None:
+            args += ["--nerfstudio-bin", str(Path(nerfstudio_bin).resolve())]
+        if stage == "train" and train_iterations is not None:
+            args += ["--train-iterations", str(train_iterations)]
         if stage == "sync":
             args += ["--pose-csv", str(source / "poses.csv"), "--frame-csv", str(work / "selected_frames.csv"),
                      "--coalesce-receive-times", *cal_args]
@@ -198,6 +217,8 @@ def main(argv=None):
     parser.add_argument("--images-only", action="store_true")
     parser.add_argument("--selection-delay", type=float, default=0.)
     parser.add_argument("--stride", type=int, default=1)
+    parser.add_argument("--train-iterations", type=int)
+    parser.add_argument("--nerfstudio-bin", type=Path)
     for name in ("calibration", "camera-csv", "mesh"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--bounds", type=float, nargs=6)

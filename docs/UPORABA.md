@@ -823,6 +823,36 @@ nadomeščajo COLMAP, Nerfstudio in MuJoCo s kontroliranimi rezultati.
 V okolju pregleda brez GPU, PyCOLMAP, COLMAP in MuJoCo niso bili
 izvedeni dejansko učenje, rekonstrukcija ali fizikalna validacija.
 
+
+#### Kratek preizkus vizualnega modela
+
+V meniju **3D-rekonstrukcija – nov ali obstoječ workflow** lahko za visual
+ali full nastaviš število iteracij in mapo izvršljivih ukazov Nerfstudio
+(Scripts na Windows, bin na Linux). Primer kratkega preizkusa na Janovih
+slikah, če je lokalni arhiv na navedeni poti:
+
+```powershell
+uv run --locked --with pycolmap==4.2.1 python -m scripts.process_orbit _old/DATASET/capture_20260826_172530 tmp/jan-visual-smoke --images-only --stride 5 --profile visual --train-iterations 1000
+```
+
+Po potrebi dodaj `--nerfstudio-bin POT`, ki izbere ns-train, ns-export
+in ns-eval iz iste namestitve. To ne aktivira okolja Conda ali zagotovi
+CUDA oziroma DLL odvisnosti; pravilno namestitev in okolje pripravi posebej.
+Če argumenta ne podaš, se uporabijo ukazi na PATH. Nastavljeno število
+iteracij se zapiše v workflow.json in quality.json. Ponovni zagon brez
+argumenta ohrani prej izbrano število. Drugačno število iteracij zahteva
+nov workflow, da se ne uporabi model z napačno konfiguracijo. Privzete
+nastavitve Splatfacto se sicer ne spreminjajo. 1000 je preizkusni proračun,
+ne priporočilo za kakovosten končni model.
+
+Pred učenjem se preverijo neprazni, ločeni train/val/test nabori,
+pokritost vseh deklariranih slik in obstoj datotek. Kratek poskus lahko
+še vedno odpove zaradi GPU, nezdružljivih knjižnic ali premalo dobrih
+pogledov. 33 lokalnih namenskih testov je uspešnih, vključno z 9 novimi
+testi. Nerfstudio ni bil izveden: GPU, PyCOLMAP, MuJoCo in izvorni
+arhiv fotografij v okolju pregleda niso bili dostopni. Celotni
+zaklenjeni paket testov ni bil izveden.
+
 #### Primerjava celotnih workflowov
 
 ```powershell

@@ -31,7 +31,7 @@ def test_resume_preserves_selection(tmp_path, monkeypatch):
     work.mkdir()
     (work / "workflow.json").write_text(json.dumps({"input": {"source": str(source), "images_only": False,
         "stride": 3, "selection_delay_seconds": .04}}))
-    prompts(monkeypatch, texts=["work"], selections=["Vizualni – Gaussian splatting"])
+    prompts(monkeypatch, texts=["work", "", ""], selections=["Vizualni – Gaussian splatting"])
     command = menu.reconstruction_command(tmp_path)
     assert command[-6:] == ["--profile", "visual", "--stride", "3", "--selection-delay", "0.04"]
     assert str(source) in command and "--images-only" not in command
@@ -81,3 +81,11 @@ def test_compare_menu_dispatch(tmp_path, monkeypatch, hold):
 def test_bad_numeric_input():
     with pytest.raises(ValueError):
         menu.numbers("1 nan 3", 3)
+
+
+def test_visual_menu_configures_quick_training_and_environment(tmp_path, monkeypatch):
+    (tmp_path / "photos").mkdir()
+    prompts(monkeypatch, texts=["work", "photos", "1", "1000", 'Nerfstudio env/Scripts'],
+            selections=["Mapa fotografij", "Vizualni – Gaussian splatting"])
+    command = menu.reconstruction_command(tmp_path)
+    assert command[-4:] == ["--train-iterations", "1000", "--nerfstudio-bin", str(tmp_path / "Nerfstudio env/Scripts")]

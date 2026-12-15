@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import subprocess
+import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -16,6 +17,38 @@ def require(**values):
     for name, value in values.items():
         if value is None:
             raise ValueError(f"Missing --{name.replace('_', '-')}")
+
+
+def nerfstudio_command(name, directory=None):
+    """Use a separate Nerfstudio installation, without changing PATH globally."""
+    if directory is None:
+        return name
+    candidate = shutil.which(str(Path(directory).resolve() / name))
+    if candidate is None:
+        raise FileNotFoundError(f"Missing executable {name} in {directory}")
+    return candidate
+
+
+def validate_visual_dataset(dataset):
+    """Reject absent, overlapping or missing explicit splits before training."""
+    transforms = json.loads((dataset / "transforms.json").read_text(encoding="utf-8"))
+    root = dataset.resolve()
+    known = {frame["file_path"] for frame in transforms["frames"]}
+    seen = set()
+    counts = {}
+    for split in ("train", "val", "test"):
+        names = transforms.get(f"{split}_filenames", [])
+        if not names or len(set(names)) != len(names) or seen.intersection(names):
+            raise ValueError(f"Missing or overlapping {split} split.")
+        for name in names:
+            path = (root / name).resolve()
+            if name not in known or not path.is_relative_to(root) or not path.is_file():
+                raise ValueError(f"Invalid {split} image: {name}")
+        seen.update(names)
+        counts[split] = len(names)
+    if seen != known:
+        raise ValueError("Explicit splits do not cover the dataset.")
+    return counts
 
 
 def run(stage, args, report, out):
@@ -46,24 +79,18 @@ def run(stage, args, report, out):
         return offline_colmap.dataset(source, model, out)
     if stage == "train":
         require(dataset=report.get("dataset"))
-        subprocess.run(
-            [
-                "ns-train",
-                "splatfacto",
-                "--data",
-                work / "dataset",
-                "--output-dir",
-                out,
-                "--vis",
-                "tensorboard",
-            ],
-            check=True,
-        )
+        counts = validate_visual_dataset(work / "dataset")
+        command = [nerfstudio_command("ns-train", args.nerfstudio_bin), "splatfacto",
+                   "--data", work / "dataset", "--output-dir", out, "--vis", "tensorboard"]
+        if args.train_iterations is not None:
+            command += ["--max-num-iterations", str(args.train_iterations)]
+        subprocess.run(command, check=True)
         (config,) = out.rglob("config.yml")
-        return {"config": str(config.relative_to(work))}
+        return {"config": str(config.relative_to(work)), "requested_iterations": args.train_iterations,
+                "split_counts": counts}
     if stage == "gaussian":
         subprocess.run(
-            ["ns-export", "gaussian-splat", "--load-config", work / report["train"]["config"], "--output-dir", out],
+            [nerfstudio_command("ns-export", args.nerfstudio_bin), "gaussian-splat", "--load-config", work / report["train"]["config"], "--output-dir", out],
             check=True,
         )
         (ply,) = out.glob("*.ply")
@@ -73,7 +100,7 @@ def run(stage, args, report, out):
         if not transforms.get("test_filenames"):
             raise ValueError("No held-out test images in dataset.")
         path = out / "metrics.json"
-        subprocess.run(["ns-eval", "--load-config", work / report["train"]["config"],
+        subprocess.run([nerfstudio_command("ns-eval", args.nerfstudio_bin), "--load-config", work / report["train"]["config"],
                         "--output-path", path], check=True)
         metrics = json.loads(path.read_text(encoding="utf-8"))["results"]
         if not all(isinstance(metrics.get(k), (int, float)) and math.isfinite(metrics[k])
@@ -107,6 +134,8 @@ def main(argv=None):
     for option in ("images", "camera-csv", "pose-csv", "frame-csv", "mesh"):
         parser.add_argument("--" + option, type=Path)
     parser.add_argument("--stride", type=int, default=1)
+    parser.add_argument("--train-iterations", type=int)
+    parser.add_argument("--nerfstudio-bin", type=Path)
     parser.add_argument("--session", type=Path, help="Use recorded images, frame times, poses and calibration.")
     parser.add_argument("--colmap", default="colmap")
     parser.add_argument("--relative-delay-seconds", type=float)
@@ -118,6 +147,8 @@ def main(argv=None):
     parser.add_argument("--size-m", type=float, nargs=3)
     parser.add_argument("--tolerance-m", type=float, default=0.005)
     args = parser.parse_args(argv)
+    if args.train_iterations is not None and args.train_iterations <= 0:
+        parser.error("--train-iterations must be positive.")
     if args.session:
         calibration = json.loads((args.session / "calibration.json").read_text(encoding="utf-8"))
         args.images = args.images or args.session / "images"
