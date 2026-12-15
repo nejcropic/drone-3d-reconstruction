@@ -81,7 +81,8 @@ class _PoseHold:
 
     def __init__(self, reference: OptiTrackSnapshot, *, rc_limit: int = 20,
                  target_position: tuple[float, float, float] | None = None,
-                 horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE, nose_axis="+X"):
+                 horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE, nose_axis="+X",
+                 initial_velocity_xyz_m_s=(0.0, 0.0, 0.0)):
         if type(rc_limit) is not int or not 1 <= rc_limit <= 100:
             raise ValueError("Meja RC mora biti celo število od 1 do 100.")
         sample = reference.measurement
@@ -95,7 +96,9 @@ class _PoseHold:
         self._rc_limit = rc_limit
         self._horizontal_response = horizontal_response
         self._horizontal_determinant = _validate_horizontal_response(horizontal_response)
-        self._velocity = (0.0, 0.0, 0.0, 0.0)
+        if len(initial_velocity_xyz_m_s) != 3 or not all(map(math.isfinite, initial_velocity_xyz_m_s)):
+            raise ValueError("Invalid initial XYZ velocity.")
+        self._velocity = (*map(float, initial_velocity_xyz_m_s), 0.0)
         self._recovery_deadline: float | None = None
         self._candidate: _Pose | None = None
         self._candidate_count = 0

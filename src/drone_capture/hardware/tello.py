@@ -150,8 +150,12 @@ class TelloDriver:
 
     @contextmanager
     def video_flight(self, *, before_takeoff=None, prepare_video=None, on_frame=None,
-                     require_landing_confirmation=False):
-        """Yield a passive sampler. The calling thread retains all SDK commands."""
+                     during_takeoff=None, require_landing_confirmation=False):
+        """Yield a passive sampler. The calling thread retains all SDK commands.
+
+        Optional during_takeoff follows flight() semantics on the owner thread.
+        It may supervise the reply wait but must not dispatch motion commands.
+        """
         from ..capture.video_sync import VideoFrameSampler
 
         with self._operation(self._sdk, "video") as adapter:
@@ -163,8 +167,11 @@ class TelloDriver:
                 try:
                     if prepare_video is not None:
                         prepare_video(sampler)
-                    with adapter.flight(before_takeoff=before_takeoff,
-                                        require_landing_confirmation=require_landing_confirmation):
+                    options = dict(before_takeoff=before_takeoff,
+                                   require_landing_confirmation=require_landing_confirmation)
+                    if during_takeoff is not None:
+                        options["during_takeoff"] = during_takeoff
+                    with adapter.flight(**options):
                         self._active_operation = "flight"
                         yield sampler
                 finally:
