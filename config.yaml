@@ -18,7 +18,7 @@ capture:
 
 wifi:
   enabled: true
-  ssid: "TELLO-999BDB"
+  ssid: "TELLO-999B4A"
   timeout_seconds: 20
 
 optitrack:
