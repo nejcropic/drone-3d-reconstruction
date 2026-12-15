@@ -311,12 +311,29 @@ Fizični avtonomni oblet ostaja izključen.
 ### Kratek preizkus na dronu
 
 Pred ponovitvijo preveri [kalibracijo in pristajanje](context/VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom).
+
+V meniju **Meritve in zajem** (`run_measurement.bat`) izberi **Kalibriraj
+OptiTrack – odziv FB in LR (SDK LET)**. Pred prvim zagonom preveri predpogoje
+iz varnostnega postopka. Meni pokaže zahtevani kanal, predznak in začetni
+zasuk. Vsak zagon izvede en impulz in pristanek. Fizično preveri tla in
+mirujoče motorje ter vpiši `PRISTAL`. Za naslednji impulz ponovno izberi
+kalibracijo. Za drugi sklop obrni nos za približno 90° in znotraj vsakega
+sklopa uporabljaj enak zasuk. Za kalibracijo je potrebnih 24 sprejetih
+meritev. Seja, ki jo analiza označi za pregled, se v zbirko ne šteje.
+
+Zapisi, diagnostični rezultati in končna `mapping.json` so v
+`data/optitrack_calibration/`. Za novo kalibracijo arhiviraj celotno mapo.
+Poskrbi, da so oznake in definicija telesa v Motive med kalibracijo in
+preizkusom enake. Ob neskladnih odzivih preglej zapise; matrika se objavi
+šele po uspešnem preverjanju celotne zbirke.
+
 V meniju **Meritve in zajem** (`run_measurement.bat`) je **Preizkus
 OptiTrack – premik 10 cm in pristanek (SDK LET)**. Uporabi ga v zavarovanem
 laboratoriju z možnostjo neodvisnega fizičnega obvladovanja drona. Po
 native seji pred prehodom na SDK dron ponovno vklopi. OptiTrack mora
 ostati dosegljiv tudi po povezavi na Wi-Fi Tella. Pred vzletom skripta
-zahteva ročni vnos `VZLET` in svežo veljavno pozo.
+zahteva ročni vnos `VZLET` in svežo veljavno pozo. Pred povezavo prebere
+preslikavo za isti SSID, strežnik in ID telesa. Brez nje se zagon ustavi.
 
 Po vzletu ima do dve sekundi za umirjanje. Izhodišče določi šele po
 vsaj 0,5 s sledenja z odmikom največ 2 cm in razliko zasuka največ 3°

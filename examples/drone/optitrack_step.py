@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from time import monotonic, sleep
 
-from drone_capture._optitrack_hold import _continuous, _PoseHold, _read_pose
+from drone_capture._optitrack_hold import _DEFAULT_HORIZONTAL_RESPONSE, _continuous, _PoseHold, _read_pose
 from drone_capture.config import load_drone_config, load_optitrack_config
 from drone_capture.hardware.optitrack import OptiTrackDriver
 from drone_capture.hardware.tello import TelloDriver
@@ -19,6 +19,7 @@ from drone_capture.storage.optitrack import (
 )
 from drone_capture.trajectory import _angle_delta
 from drone_capture.ui.sdk_recovery import handle_sdk_landing
+from examples.drone._optitrack_mapping import load_mapping
 
 
 CONFIG = Path(__file__).resolve().parents[2] / "config.yaml"
@@ -69,7 +70,8 @@ def check_preflight_pose(tracker, previous):
         raise TimeoutError("Pred vzletom ni nove zvezne poze istega telesa in seje.")
 
 
-def fly_step(drone, tracker, record, *, emergency_requested=None):
+def fly_step(drone, tracker, record, *, emergency_requested=None,
+             horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE):
     preflight = _read_pose(tracker.latest_status, monotonic())
     if preflight is None:
         raise TimeoutError("Pred vzletom ni sveže veljavne poze OptiTrack.")
@@ -89,7 +91,8 @@ def fly_step(drone, tracker, record, *, emergency_requested=None):
             tracker, record_settling, flight_start + 2, preflight)
         x, y, z = start.position
         target = (x + 0.10, y, z)
-        hold = _PoseHold(snapshot, rc_limit=10, target_position=target)
+        hold = _PoseHold(snapshot, rc_limit=10, target_position=target,
+                         horizontal_response=horizontal_response)
         deadline = flight_start + 8
         phase = "outbound"
         outbound_reached = False
@@ -148,6 +151,10 @@ def _emergency_key_pressed():
 
 def main():
     configure_logging()
+    try:
+        horizontal_response = load_mapping(CONFIG)
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise SystemExit(f"Preslikava OptiTrack ni pripravljena. {error}") from error
     with drone_wifi(CONFIG), OptiTrackDriver(**load_optitrack_config(CONFIG)) as tracker:
         with TelloDriver(**load_drone_config(CONFIG)) as drone:
             print(f"Baterija: {drone.status()['battery_percent']} %", flush=True)
@@ -184,7 +191,8 @@ def main():
                         stop_requested = _emergency_key_pressed if sys.platform == "win32" else None
                         if stop_requested is not None:
                             print("E = ročni EMERGENCY med umirjanjem in RC vodenjem (dron pade!)", flush=True)
-                        reached = fly_step(drone, tracker, record, emergency_requested=stop_requested)
+                        reached = fly_step(drone, tracker, record, emergency_requested=stop_requested,
+                                           horizontal_response=horizontal_response)
                     except BaseException as error:
                         operator_confirmed = False
                         if drone.sdk_landing_pending:

@@ -130,8 +130,8 @@ potrditev in pristanek ob napaki. Daljše poti ostajajo simulacije.
 
 ### Eksperimentalno jedro kalibracijskega preizkusa
 
-`examples/drone/optitrack_calibration.py` je jedro brez žive vstopne
-točke. Uporablja obstoječe `wait_for_stable_hover` in
+`examples/drone/optitrack_calibration.py` je nadzorovan laboratorijski
+preizkus z enim impulzom na vzlet. Uporablja obstoječe `wait_for_stable_hover` in
 `within_step_limits`, zahteva eksplicitno potrditev in en izoliran
 kanal znotraj obstoječe RC meje. Zapisovalnik je odprt pred vzletom in
 med zaključevanjem leta. Napaka sledenja, snemalnika, prekoračitev
@@ -139,8 +139,11 @@ mej ali napaka ukaza prekine preizkus. Jedro ne uvaja novega watchdog-a.
 Izoliran impulz in nevtralni interval po njem ne pomenita regulirane
 vrnitve na začetno točko. Obstoječa asimetrična meja -X ostane; zato
 lahko zavrne tudi namerni negativni odziv. Ne sproščaj je brez pregleda.
-SDK cleanup ob nepotrjenem pristanku zdaj zadrži backend. Jedro še
-ni vključeno v meni ali zagonski skript, ker strojna validacija ostaja odprta.
+SDK cleanup ob nepotrjenem pristanku zadrži backend. Po uspešnem ACK
+kalibracijska seja ostane odprta do vnosa `PRISTAL` po fizični potrditvi.
+Meni zahteva ločeno potrditev pred vsakim vzletom. Pri napaki se seja
+zaključi po postopku za pristanek in ne prispeva v preslikavo. Živa
+vstopna točka še ni preverjena na dronu.
 Pred vzletom mora ukaz prestati tudi nastavljeno mejo gonilnika. Snemalnik
 mora v 100 ms zapisati novo meritev. Če zapis zaostaja več kot 100 ms,
 se preizkus ob naslednji kontroli prekine. Pri kalibraciji in kratkem premiku
@@ -149,6 +152,11 @@ nova zvezna poza istega telesa in seje, stara največ 80 ms. Preverjanje je
 sinhrono. Med blokiranim vzletom, pristankom ali operacijo diska ni zagotovila
 o odzivnem času. Celoten preizkus na fizičnem sistemu ostaja odprt.
 
+
+Preslikava za premik +10 cm zahteva po tri sprejete meritve na kanal, smer in
+začetni zasuk. Dve skupini morata biti oddaljeni približno 90°. Analiza
+zavrne šibek ali slabo določen odziv, neskladne ponovitve in skoraj vzporedna
+stolpca. Regulacijski preizkus prebere preslikavo pred odpiranjem povezave.
 
 ### Ročni SDK EMERGENCY in kritična meja
 

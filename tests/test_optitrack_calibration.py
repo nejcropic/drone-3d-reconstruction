@@ -1,4 +1,5 @@
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -116,3 +117,60 @@ def test_runner_wraps_flight_in_recording_context(monkeypatch, tmp_path):
     drone = SimpleNamespace(check_rc=lambda rc: events.append(rc))
     calibration.run_trial(drone, None, output, command=RC(2), ground_confirmed=True)
     assert events == [RC(2), "record_start", "started", "ready", "execute", "sdk_landing_ack", "record_end"]
+
+
+@pytest.mark.parametrize("final_trial", [False, True])
+def test_menu_calibration_records_one_pulse_and_resumes(monkeypatch, tmp_path, final_trial):
+    config = tmp_path / "config.yaml"
+    config.write_text("wifi: {enabled: true, ssid: TELLO-test}\n"
+                      "drone: {host: 192.168.10.1, min_baterry: 50}\n"
+                      "optitrack: {rigid_body_id: 15}\n", encoding="utf-8")
+    commands = []
+    drone = SimpleNamespace(status=lambda: {"battery_percent": 90})
+    tracker = SimpleNamespace(latest_status=None)
+    folder, identity = calibration.mapping_location(config)
+    if final_trial:
+        scheduled = [key for key in calibration.TRIAL_KEYS
+                     for _ in range(calibration.REPETITIONS)]
+        for index, (group, axis, sign) in enumerate(scheduled[:-1]):
+            prior = folder / f"session_{index:02}"
+            prior.mkdir(parents=True)
+            (prior / "fit.json").write_text(json.dumps({
+                "status": "candidate_only", "channel": axis, "amplitude_rc": sign * 10,
+                "heading_deg": 0 if group == 1 else 90, "heading_group": group,
+                "identity": identity, "gain": [0.002, 0, 0] if axis == "lr" else [0, 0, -0.003],
+            }), encoding="utf-8")
+
+    def run(drone, tracker, session, *, command, confirm_landing, **kwargs):
+        commands.append(command)
+        assert kwargs["ground_confirmed"]
+        session.mkdir(parents=True)
+        confirm_landing()
+
+    monkeypatch.setattr(calibration, "CONFIG", config)
+    monkeypatch.setattr(calibration, "drone_wifi", lambda config: nullcontext())
+    monkeypatch.setattr(calibration, "OptiTrackDriver", lambda **kwargs: nullcontext(tracker))
+    monkeypatch.setattr(calibration, "TelloDriver", lambda **kwargs: nullcontext(drone))
+    heading = 90 if final_trial else 0
+    axis, sign, gain = ("lr", -1, [0.002, 0, 0]) if final_trial else ("fb", 1, [0, 0, -0.003])
+    monkeypatch.setattr(calibration, "_read_pose", lambda *args: SimpleNamespace(yaw=heading))
+    monkeypatch.setattr(calibration, "run_trial", run)
+    monkeypatch.setattr(calibration, "identify", lambda *args, **kwargs: {
+        "status": "candidate_only", "channel": axis, "amplitude_rc": sign * 10,
+        "heading_deg": heading, "gain": gain,
+    })
+    for _ in range(2):
+        answers = iter(("PRIPRAVLJENO", "VZLET", "PRISTAL"))
+        monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+        calibration.main()
+
+    saved = [json.loads(path.read_text(encoding="utf-8")) for path in folder.glob("session_*/fit.json")]
+    if final_trial:
+        assert commands == [RC(lr=-10)]
+        assert len(saved) == 24
+        assert optitrack_step.load_mapping(config) == ((0.002, 0), (0, -0.003))
+    else:
+        assert commands == [RC(fb=10), RC(fb=10)]
+        assert len(saved) == 2
+        assert all(fit["heading_group"] == 1 for fit in saved)
+        assert not (folder / "mapping.json").exists()

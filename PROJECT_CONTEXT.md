@@ -53,10 +53,11 @@ rekonstrukcija objekta iz tega obleta ostajata odprta.
 - Offline `scripts.identify_dynamics` oceni odziv na izoliran RC impulz
   iz ločenih časovno usklajenih dnevnikov. Sintetični preizkus je uspešen;
   decembrski zapisi ne zadoščajo. Pasivni snemalnik in časovni callback SDK
-  sta pripravljena ter povezana z identifikacijo v sintetičnem testu. Jedro
-  namenskega kalibracijskega preizkusa je pripravljeno brez žive vstopne točke;
-  SDK ročni EMERGENCY in zadržanje povezave ob nepotrjenem pristanku sta
-  preizkušena v simulaciji. Fizična kalibracija in validacija ostajata odprti.
+  sta povezana z identifikacijo. Laboratorijski meni zbira ločene impulze
+  LR/FB s fizično potrditvijo pristanka in po preverjanju ponovitev shrani
+  preslikavo za preizkus +10 cm. SDK ročni EMERGENCY in zadržanje povezave
+  ob nepotrjenem pristanku sta preizkušena v simulaciji. Fizična validacija
+  nove vstopne točke in kalibracija ostajata odprti.
 - Offline nadzor povezav `scripts.recovery_watchdog` pri 20 Hz poveže
   regulator in avtomat obnove s simuliranim UDP. Med izpadom zamrzne
   pot in zajem. Veljajo največ 5 s, trije poskusi SDK in prvotni rok leta.

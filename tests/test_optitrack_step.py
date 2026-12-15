@@ -85,7 +85,8 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
         with pytest.raises(OSError, match="Simulated RC failure"):
             optitrack_step.fly_step(drone, tracker, record)
     else:
-        optitrack_step.fly_step(drone, tracker, record)
+        optitrack_step.fly_step(drone, tracker, record,
+                               horizontal_response=((0.002, 0), (0, -0.002)))
     assert [event[0] if isinstance(event, tuple) else event for event in events] == [
         "takeoff", "rc", *([] if failure else ["rc"]), "land",
     ]
@@ -96,6 +97,7 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
     if failure:
         assert records[-1] == ("outbound", (0.1, 0, 0))
     else:
+        assert events[1][1] == (RC(lr=10),)
         assert records[-2:] == [("return", (0, 0, 0)), ("returned", (0, 0, 0))]
 
 

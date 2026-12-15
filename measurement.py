@@ -47,6 +47,8 @@ def main(root: Path = ROOT) -> None:
         "Načrt poti v CSV – brez povezave": partial(save_trajectory, root),
         "Preveri OptiTrack – pasivni sprejem": partial(run_measurement, "examples.optitrack.check_optitrack"),
         "Snemaj poze OptiTrack – pasivni sprejem": partial(run_measurement, "examples.optitrack.record_optitrack"),
+        "Kalibriraj OptiTrack – odziv FB in LR (SDK LET)": partial(
+            run_measurement, "examples.drone.optitrack_calibration"),
         "Preizkus OptiTrack – premik 10 cm in pristanek (SDK LET)": partial(
             run_measurement, "examples.drone.optitrack_step"),
         "Preveri stanje Tella – na tleh": partial(run_measurement, "examples.capturing.check_drone_status"),

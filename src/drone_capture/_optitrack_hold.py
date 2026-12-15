@@ -17,7 +17,17 @@ _XZ_KD = 0.04
 # Jan's measured X/Z response per LR and FB command at calibration yaw zero.
 _LR_X, _LR_Z = -0.000733, 0.001878
 _FB_X, _FB_Z = 0.001707, 0.000238
-_DETERMINANT = _LR_X * _FB_Z - _FB_X * _LR_Z
+_DEFAULT_HORIZONTAL_RESPONSE = ((_LR_X, _LR_Z), (_FB_X, _FB_Z))
+
+
+def _validate_horizontal_response(response):
+    """Validate the LR and FB columns in the tracked rigid body's XZ frame."""
+    (lr_x, lr_z), (fb_x, fb_z) = response
+    determinant = lr_x * fb_z - fb_x * lr_z
+    scale = math.hypot(lr_x, lr_z) * math.hypot(fb_x, fb_z)
+    if not math.isfinite(scale) or scale == 0 or abs(determinant) < 0.5 * scale:
+        raise ValueError("Horizontal calibration requires two independent response directions.")
+    return determinant
 
 
 @dataclass(frozen=True)
@@ -65,7 +75,8 @@ class _PoseHold:
     """Consume latest snapshots at 20 Hz without owning sockets or sending RC."""
 
     def __init__(self, reference: OptiTrackSnapshot, *, rc_limit: int = 20,
-                 target_position: tuple[float, float, float] | None = None):
+                 target_position: tuple[float, float, float] | None = None,
+                 horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE):
         if type(rc_limit) is not int or not 1 <= rc_limit <= 100:
             raise ValueError("Meja RC mora biti celo število od 1 do 100.")
         sample = reference.measurement
@@ -76,6 +87,8 @@ class _PoseHold:
         self._target = MotionReference(target.position if target_position is None else target_position, target.yaw)
         self._last_tick = target.received
         self._rc_limit = rc_limit
+        self._horizontal_response = horizontal_response
+        self._horizontal_determinant = _validate_horizontal_response(horizontal_response)
         self._velocity = (0.0, 0.0, 0.0, 0.0)
         self._recovery_deadline: float | None = None
         self._candidate: _Pose | None = None
@@ -166,8 +179,9 @@ class _PoseHold:
         # Rotate the desired motion back to the calibration yaw before solving LR/FB.
         x = math.cos(yaw) * world_x - math.sin(yaw) * world_z
         z = math.sin(yaw) * world_x + math.cos(yaw) * world_z
-        lr = (x * _FB_Z - z * _FB_X) / _DETERMINANT
-        fb = (z * _LR_X - x * _LR_Z) / _DETERMINANT
+        (lr_x, lr_z), (fb_x, fb_z) = self._horizontal_response
+        lr = (x * fb_z - z * fb_x) / self._horizontal_determinant
+        fb = (z * lr_x - x * lr_z) / self._horizontal_determinant
         # Preserve horizontal direction even if one body channel saturates.
         scale = max(1.0, abs(lr) / self._rc_limit, abs(fb) / self._rc_limit)
         vertical = dy + 0.65 * ey + 0.36 * (dy - vy)
