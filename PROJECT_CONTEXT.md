@@ -83,6 +83,7 @@ Shrani tudi prekinjene poskuse. Napake sledenja in kakovost slik oceni po letu.
 - Offline predvajanje Janovih poz beleži odločitve o upočasnitvi in zajemu.
   Ob umetnih izpadih blokira zajem in nadaljuje po treh svežih pozah.
   [Predvajanje](docs/LABORATORIJSKI_NACRT_2026-12-03.md#offline-predvajanje-pravil-prilagodljivega-obleta)
+- [Enoten offline workflow](docs/UPORABA.md#enoten-offline-workflow-fizičnega-zajema) je dostopen tudi iz menija Analiza. Poveže fizični zapis z izborom slik, ponovno uporabo COLMAP in nadaljevanjem obdelave; primerjava workflowov izvozi skupen CSV/JSON. Učenje in gosta rekonstrukcija še nista izvedena na realnem objektu.
 - [Offline rekonstrukcija](docs/UPORABA.md#offline-rekonstrukcija) povezuje
   COLMAP, Nerfstudio, poravnavo Sim(3) in izvoz za MuJoCo. Na Janovih slikah
   sta preverjena redki model in priprava podatkov. Metrična poravnava in

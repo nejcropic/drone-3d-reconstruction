@@ -709,6 +709,30 @@ ne zadoščajo za metrično poravnavo kamere. Poravnava, izvoz in trki so
 preverjeni na sintetičnih podatkih s kvadrom 120 × 70 × 40 mm.
 Učenje, Gaussian PLY in gosta rekonstrukcija na arhivu še niso preverjeni.
 
+
+### Zagon iz obstoječih menijev
+
+`run_measurement.bat` odpre **Meritve in zajem**. Dodane so možnosti za
+načrt vrnitve nad vzletišče, načrt fizičnega obleta, preverjanje na tleh
+in simulirano primerjavo strategij. Preverjanje na tleh je izrecna izbira
+povezave s strojno opremo, ne vzlet. Fizičnih poskusov po incidentu meni
+ne odobri ali samodejno omogoči; veljajo ločeni pogoji iz varnostnih navodil.
+
+`run_analysis.bat` odpre **Analiza zajema**:
+- **3D-rekonstrukcija – nov ali obstoječ workflow**: vnesi novo mapo ali
+  obstoječo mapo z workflow.json; izberi profil basic, visual, metric ali
+  full. Pri nadaljevanju se ohranita izvor in parametra izbora. Za metrični
+  profil vnesi kalibracijo oziroma kamerne poze, izrez in izmerjene mere.
+  Zunanje Nerfstudio ukaze in CUDA COLMAP pripravi na PATH pred zagonom
+  menija. Izbirne Python odvisnosti se dodajo prek uv --with, ne v lockfile.
+- **Primerjava rekonstrukcijskih workflowov**: vnesi mape workflowov,
+  ločene s podpičjem, in novo izhodno mapo.
+- **Analiza kratkih preizkusov regulatorja**: vnesi mape poskusov z
+  trial.json, measurements.csv in commands.csv, ločene s podpičjem.
+
+Vnosi poti lahko vsebujejo presledke. Preklic vnosa ne zažene ukaza.
+Oba BAT zaganjalnika ostajata nespremenjena.
+
 ### Enoten offline workflow fizičnega zajema
 
 `scripts.process_orbit` poveže obstoječi fizični zapis (tudi delni oblet)

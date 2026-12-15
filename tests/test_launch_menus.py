@@ -91,3 +91,45 @@ def test_failed_tool_reports_exit_code_and_cancel_leaves_menu(monkeypatch, capsy
     runpy.run_path(str(ROOT / "analysis.py"), run_name="__main__")
 
     assert "izhodna koda 7" in capsys.readouterr().err
+
+@pytest.mark.parametrize(("label", "arguments"), [
+    ("Načrt vrnitve nad vzletišče – brez povezave", ["scripts.test_horizontal_hold", "--launch-return"]),
+    ("Načrt fizičnega obleta – brez povezave", ["scripts.physical_orbit", "plan"]),
+    ("Preveri oblet – na tleh", ["scripts.physical_orbit", "preflight", "--physical"]),
+])
+def test_new_measurement_menu_routes(monkeypatch, tmp_path, label, arguments):
+    choose(monkeypatch, label, "Izhod")
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: calls.append((command, kwargs)))
+    script = runpy.run_path(str(ROOT / "measurement.py"))
+    script["main"](tmp_path)
+    assert calls[0][0][1:] == ["-m", *arguments]
+    assert calls[0][1]["cwd"] == tmp_path
+    assert "--fly" not in calls[0][0] and "fly" not in calls[0][0]
+
+
+def test_simulation_menu_routes_to_new_directory(monkeypatch, tmp_path):
+    choose(monkeypatch, "Simulirani oblet – primerjava strategij", "Izhod")
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: calls.append(command))
+    runpy.run_path(str(ROOT / "measurement.py"))["main"](tmp_path)
+    command = calls[0]
+    assert command[1:3] == ["-m", "scripts.acquire_orbit"]
+    assert Path(command[3]).parent == tmp_path / "tmp"
+    assert command[4:] == ["--compare"]
+
+
+@pytest.mark.parametrize(("label", "expected"), [
+    ("3D-rekonstrukcija – nov ali obstoječ workflow", "reconstruct"),
+    ("Primerjava rekonstrukcijskih workflowov", "compare"),
+    ("Analiza kratkih preizkusov regulatorja", "hold"),
+])
+def test_new_analysis_menu_routes(monkeypatch, tmp_path, label, expected):
+    from scripts import workflow_menu
+    calls = []
+    monkeypatch.setattr(workflow_menu, "reconstruction_menu", lambda root: calls.append(("reconstruct", root)))
+    monkeypatch.setattr(workflow_menu, "comparison_menu",
+                        lambda root, hold=False: calls.append(("hold" if hold else "compare", root)))
+    choose(monkeypatch, label, "Izhod")
+    runpy.run_path(str(ROOT / "analysis.py"))["main"](tmp_path)
+    assert calls == [(expected, tmp_path)]

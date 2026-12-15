@@ -12,6 +12,7 @@ from rich.text import Text
 from drone_capture.analysis._trajectory_chart import write_trajectory
 from drone_capture.analysis.orbits import compare_orbits as export_orbit_comparison, discover_orbits
 from drone_capture.ui._launcher import run_menu, run_python
+from scripts.workflow_menu import comparison_menu, reconstruction_menu
 
 
 ROOT = Path(__file__).resolve().parent
@@ -80,6 +81,9 @@ def main(root: Path = ROOT) -> None:
         "Statistika zajema": "examples.capturing.capture_statistics",
         "Primerjava posnetkov": "examples.capturing.compare_captures",
         "Primerjava obletov": partial(compare_orbits, root),
+        "3D-rekonstrukcija – nov ali obstoječ workflow": partial(reconstruction_menu, root),
+        "Primerjava rekonstrukcijskih workflowov": partial(comparison_menu, root),
+        "Analiza kratkih preizkusov regulatorja": partial(comparison_menu, root, hold=True),
         "Predvajaj arhivski zapis obleta": partial(replay_archive, root),
     }, root)
 
