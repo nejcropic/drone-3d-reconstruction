@@ -3,6 +3,9 @@
 Posodobljeno 15. decembra 2026. Kratek vstopni dokument za nadaljevanje dela.
 Navodila uporabe so v [README](README.md), pravila dela v [AGENTS](AGENTS.md).
 
+
+**Najnovnejši laboratorijski zapis (15. 12. 2026):** [Vse meritve, incidenti in handoff za nadaljevanje](docs/context/LAB_2026-12-15.md). Odpravljen je programski prehod po vzletu; od štirih zadnjih PD poskusov je zaključen le eden (RMSE 3,41 cm). Zaradi trka, drifta med vzletom in neobvladane zavorne poti pred nadaljnjim fizičnim letom najprej offline analiza in pregled varnosti. Ta zapis je novejši od spodnjih povzetkov.
+
 ## Cilj in trenutna faza
 
 Tello + OptiTrack → zajem statičnega objekta → COLMAP/Gaussian splatting →
