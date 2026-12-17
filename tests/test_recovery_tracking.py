@@ -2,8 +2,8 @@ import math
 
 from drone_capture.models import OptiTrackMeasurement, OptiTrackSnapshot, OptiTrackSampleState, RC
 from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory
-from scripts.connection_recovery import Action
-from scripts.recovery_tracking import RecoveryTracking
+from scripts.simulation.connection_recovery import Action
+from scripts.simulation.recovery_tracking import RecoveryTracking
 
 
 def tracker(deadline=10):

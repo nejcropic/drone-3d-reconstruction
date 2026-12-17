@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from time import monotonic, sleep
 
-from drone_capture._optitrack_hold import _DEFAULT_HORIZONTAL_RESPONSE, _continuous, _PoseHold, _read_pose
+from drone_capture.flight.optitrack_hold import _DEFAULT_HORIZONTAL_RESPONSE, _continuous, _PoseHold, _read_pose
 from drone_capture.config import load_drone_config, load_optitrack_config
 from drone_capture.hardware.optitrack import OptiTrackDriver
 from drone_capture.hardware.tello import TelloDriver

@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from scripts.compare_hold_controllers import Controller, Initial, Plant, command, simulate, study
+from scripts.diagnostics.compare_hold_controllers import Controller, Initial, Plant, command, simulate, study
 
 
 def test_neutral_matches_analytic_decay():
@@ -58,7 +58,7 @@ def test_deadband_removes_small_commands_only():
 
 
 def test_authority_grid_cap4_cannot_contain_recorded_drift():
-    from scripts.compare_hold_controllers import authority
+    from scripts.diagnostics.compare_hold_controllers import authority
     rows = authority()
     assert len(rows) == 3 * 12
     cap4 = [r for r in rows if r['controller'].endswith('_cap4')]

@@ -3,11 +3,11 @@ from dataclasses import replace
 
 import pytest
 
-from drone_capture._optitrack_hold import _PoseHold, _read_pose
+from drone_capture.flight.optitrack_hold import _PoseHold, _read_pose
 from drone_capture.models import RC
 from drone_capture.trajectory import CaptureWaypoint, MotionReference, TimedTrajectory
 from examples.drone.simulate_trajectory_segment import advance, pose
-from scripts.evaluate_tracking import simulate
+from scripts.simulation.evaluate_tracking import simulate
 
 
 def waypoint(x, yaw=0, y=1):

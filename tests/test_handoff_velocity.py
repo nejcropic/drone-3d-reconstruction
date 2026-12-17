@@ -1,9 +1,8 @@
 import numpy as np
 import pytest
 
-from scripts.handoff_velocity import PoseHistory
-from scripts.compare_hold_controllers import Controller, Initial, Plant, simulate
-from scripts.benchmark_handoff_velocity import history, SENSORS
+from drone_capture.flight.handoff_velocity import PoseHistory
+from scripts.diagnostics.compare_hold_controllers import Controller, Initial, Plant, simulate
 
 
 def populate(h, *, start=0., body=15, session=1):
@@ -38,11 +37,6 @@ def test_stale_and_duplicate():
     assert h.estimate(0.25).samples == 26
     assert h.estimate(0.36) is None
     assert h.estimate(0.24) is None
-
-
-def test_loss_no_estimate():
-    i = Initial('fb_example', (0.25, 0.), (0.21, 0.))
-    assert history(i, SENSORS[-1], 0.25, 42) is None
 
 
 def test_measured_initialization_matches_ideal_given_exact_velocity():

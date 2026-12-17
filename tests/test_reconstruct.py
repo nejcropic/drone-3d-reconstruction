@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.offline_alignment import Z_UP, align, robust_similarity
-from scripts.reconstruct import main
+from scripts.reconstruction.offline_alignment import Z_UP, align, robust_similarity
+from scripts.reconstruction.reconstruct import main
 
 
 def orbit():
@@ -98,6 +98,15 @@ def test_external_stages(tmp_path, monkeypatch):
     work, _, _ = inputs(tmp_path)
     path = Path(work) / "quality.json"
     path.write_text(json.dumps({"dataset": {}, "sparse": {"source": str(tmp_path), "model": 2}}))
+    dataset = Path(work) / "dataset"
+    (dataset / "images").mkdir(parents=True)
+    names = [f"images/{split}.png" for split in ("train", "val", "test")]
+    for name in names:
+        (dataset / name).touch()
+    (dataset / "transforms.json").write_text(json.dumps({
+        "frames": [{"file_path": name} for name in names],
+        **{f"{split}_filenames": [name] for split, name in zip(("train", "val", "test"), names)},
+    }))
     calls = []
 
     def execute(command, *, check):
@@ -127,7 +136,7 @@ def test_external_stages(tmp_path, monkeypatch):
 def test_metric_export(tmp_path):
     trimesh = pytest.importorskip("trimesh")
     pytest.importorskip("mujoco")
-    from scripts.offline_mesh import validate
+    from scripts.reconstruction.offline_mesh import validate
 
     work, camera, _ = inputs(tmp_path)
     mesh = tmp_path / "box.ply"

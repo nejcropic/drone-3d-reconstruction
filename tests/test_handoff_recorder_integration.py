@@ -9,7 +9,7 @@ import pytest
 
 from drone_capture.models import OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot
 from drone_capture.storage.calibration import record_calibration
-from scripts.launch_handoff import LaunchHandoff
+from drone_capture.flight.launch_handoff import LaunchHandoff
 
 
 class Tracker:

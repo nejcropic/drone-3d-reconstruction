@@ -7,9 +7,9 @@ from PIL import Image
 
 from drone_capture.models import OptiTrackSampleState, OptiTrackSnapshot, RC
 from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory, plan_capture_trajectory
-from scripts.evaluate_tracking import Result, pose
-from scripts import simulate_orbit
-from scripts.simulate_orbit import run_orbit
+from scripts.simulation.evaluate_tracking import Result, pose
+from scripts.simulation import simulate_orbit
+from scripts.simulation.simulate_orbit import run_orbit
 
 
 def rows(path):

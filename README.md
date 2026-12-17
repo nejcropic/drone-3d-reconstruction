@@ -7,7 +7,7 @@ je eksperimentalen. Prvi fizični poskus se je končal med prihodom na krog.
 [Stanje projekta](PROJECT_CONTEXT.md)
 
 Po končanem zajemu zaženi [offline rekonstrukcijo](docs/UPORABA.md#offline-rekonstrukcija)
-z `python -m scripts.reconstruct`. Posamezne faze lahko izvedeš ločeno.
+z `python -m scripts.reconstruction.reconstruct`. Posamezne faze lahko izvedeš ločeno.
 
 ## Hiter zagon
 
@@ -19,11 +19,11 @@ uv sync --locked --python 3.11
 ```
 
 Za [celoten simuliran oblet](docs/UPORABA.md#celoten-oblet-brez-strojne-opreme)
-izberi novo mapo in zaženi `uv run --locked python -m scripts.acquire_orbit tmp/oblet`.
+izberi novo mapo in zaženi `uv run --locked python -m scripts.simulation.acquire_orbit tmp/oblet`.
 Dodaj `--compare` za primerjavo fiksnega in prilagodljivega napredovanja.
 
 Za pregled enega laboratorijskega kroga brez povezave zaženi
-`uv run --locked python -m scripts.physical_orbit plan`. Z dvoklikom na
+`uv run --locked python -m scripts.flight.physical_orbit plan`. Z dvoklikom na
 [run_physical_orbit.bat](run_physical_orbit.bat) izberi 1 za načrt, 2 za preverjanje
 na tleh ali 3 za nadzorovan oblet. Lastna kalibracija je izbirna. Vzorčna
 geometrija in ocena porabe v `physical_orbit` zahtevata meritve pred vzletom.

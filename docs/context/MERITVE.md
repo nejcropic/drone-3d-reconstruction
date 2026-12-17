@@ -123,7 +123,7 @@ zavrnil 115, 147 in 123 prevzetih sličic. Izgub paketov H.264 nismo merili.
 Vsi trije zagoni so uporabili po eno nit za ukaze, poslali simulirani LAND
 in zaključili delovne niti. Pri obnovi je bilo 29 korakov HOLD, en ponovni
 zagon NatNeta in tri potrditve pripravljenosti skupaj z začetno.
-`scripts.reconstruct sync` je povezal 8/8 slik. Trajni izpad je sprožil
+`scripts.reconstruction.reconstruct sync` je povezal 8/8 slik. Trajni izpad je sprožil
 `recovery_timeout`. Poslani LAND ne potrjuje prejema. Meritev ne preverja
 fizičnega leta, kalibracije, registracije COLMAP ali celotne poti iz YAML.
 
@@ -367,13 +367,13 @@ Nobena preizkušena hitrost ni uspešna v vseh scenarijih. Faktor 4,16
 je arhivska ocena občutljivosti, ne kalibracija. Preizkus kaže omejitev
 nominalnega modela in nevarnost nasičenja, ne varnega delovnega območja
 dejanskega drona. Ne zvišuj fizičnih omejitev na tej podlagi.
-Ponovitev: `uv run --locked python -m scripts.evaluate_orbit_speed`.
+Ponovitev: `uv run --locked python -m scripts.simulation.evaluate_orbit_speed`.
 Ponovitev je uporabila 72 zagonov `run_trial` iz zaklenjenega okolja projekta.
 
 
 ## Adaptivno napredovanje po trajektoriji
 
-Eksperimentalni offline časovni faktor v `scripts/adaptive_progress.py`
+Eksperimentalni offline časovni faktor v `scripts/simulation/adaptive_progress.py`
 upošteva položajno napako, kotno napako in filtrirano največjo absolutno
 vrednost RC kanalov glede na mejo. Pri napaki 10–22 mm, zasuku 1–3°
 ali izkoriščenosti RC 75–100 % se cilj faktorja linearno zmanjša.
@@ -411,7 +411,7 @@ po doseženem koncu poti.
 
 ## Offline identifikacija dinamike
 
-`scripts/identify_dynamics.py` prilega model hitrosti K exp(-Ls)/(1+Ts)
+`scripts/diagnostics/identify_dynamics.py` prilega model hitrosti K exp(-Ls)/(1+Ts)
 na integrirani odziv položaja oziroma zasuka na izoliran RC impulz.
 Uporabi mrežo L=0–0,5 s (25 ms) in T=0,05–1 s (50 ms) ter
 linearno najmanjše kvadrate za začetni položaj, drift in ojačenja.

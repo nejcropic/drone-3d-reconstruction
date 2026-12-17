@@ -8,8 +8,12 @@ import cv2
 import numpy as np
 import pytest
 
-from scripts import offline_colmap, offline_mesh, process_orbit
-from scripts.synchronize_video import synchronize
+from scripts.reconstruction import offline_colmap
+
+from scripts.reconstruction import offline_mesh
+
+from scripts.reconstruction import process_orbit
+from scripts.reconstruction.synchronize_video import synchronize
 
 
 def synthetic_session(folder):

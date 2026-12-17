@@ -15,7 +15,7 @@ The model uses the documented provisional positive FB pulse fit K=0.0129447 (m/s
 From the repository root, using an unused output path:
 
 ```powershell
-uv run --locked python -m scripts.compare_hold_controllers hold_sensitivity.json
+uv run --locked python -m scripts.diagnostics.compare_hold_controllers hold_sensitivity.json
 uv run --locked pytest -q tests/test_analyze_hold_trials.py tests/test_compare_hold_controllers.py
 ```
 
@@ -101,7 +101,7 @@ before any hardware trial; these results do not authorize a flight.
 ## Causal velocity estimation at handoff
 
 The user prioritizes containing drift over fast recovery. PoseHistory in
-scripts/handoff_velocity.py is an offline candidate for a rolling causal
+src/drone_capture/flight/handoff_velocity.py is an offline candidate for a rolling causal
 least-squares XYZ velocity estimate, with a default 250 ms window and
 120 ms minimum observed span. It handles duplicate receive timestamps and
 invalid tracking, body/stream changes, reordered frames, gaps and stale data.
@@ -155,12 +155,12 @@ remain outstanding. Follow the December 15 incident handoff.
 
 ## Shared horizontal launch handoff candidate
 
-`scripts/horizontal_hold_math.py` extracts the existing experimental horizontal
+`src/drone_capture/flight/horizontal_hold_math.py` extracts the existing experimental horizontal
 PD math, velocity filter, settings, and volume check without changing their
 implementation. The original horizontal hold script imports these names, so
 its live behavior and default parameters remain unchanged.
 
-`scripts/launch_handoff.py` combines the rolling pose history with the
+`src/drone_capture/flight/launch_handoff.py` combines the rolling pose history with the
 launch-relative XYZ reference. It accepts snapshots with the existing
 OptiTrack field names and seeds the same Velocity filter used by the live
 horizontal hold experiment. The first LR/FB command is calculated but never
@@ -208,7 +208,7 @@ velocity initialization. No live flight settings, gains, RC limits, safety gates
 or default command generation are changed. Example offline CLI check only:
 
 ```powershell
-uv run --locked python -m scripts.test_horizontal_hold --handoff-shadow-height-m 0.8
+uv run --locked python -m scripts.flight.horizontal_hold --handoff-shadow-height-m 0.8
 uv run --locked pytest -q tests/test_handoff_recorder_integration.py tests/test_launch_handoff.py tests/test_calibration_recorder.py
 ```
 
@@ -234,7 +234,7 @@ suite, actual live entry point, SDK or real NatNet validation.
 ## Shared feedback execution and launch-return review
 
 The actual horizontal hold RC callback is extracted as run_hold_control in
-scripts/test_horizontal_hold.py. The physical entry point uses it with the
+scripts/flight/horizontal_hold.py. The physical entry point uses it with the
 original airborne reference and zero velocity initialization. The function can
 also consume the launch handoff state and seeded velocity in a fake SDK
 context. This candidate corrects XZ towards the launch position from the first

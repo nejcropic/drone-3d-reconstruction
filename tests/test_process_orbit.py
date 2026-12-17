@@ -6,8 +6,12 @@ import sys
 
 import pytest
 
-from scripts import offline_colmap, process_orbit, reconstruct
-from scripts.pose_timestamps import coalesce
+from scripts.reconstruction import offline_colmap
+
+from scripts.reconstruction import process_orbit
+
+from scripts.reconstruction import reconstruct
+from scripts.reconstruction.pose_timestamps import coalesce
 from drone_capture.models import OptiTrackMeasurement
 
 
@@ -135,7 +139,7 @@ def test_selection_regenerated_without_sparse(tmp_path, monkeypatch):
         fixture.rename(out)
         write(out / "summary.json", {"assumed_delay_seconds": delay, "reconstruction": {"status": "not_requested"}})
 
-    monkeypatch.setitem(sys.modules, "scripts.analyze_physical_orbit", SimpleNamespace(analyze=analyze))
+    monkeypatch.setitem(sys.modules, "scripts.reconstruction.analyze_physical_orbit", SimpleNamespace(analyze=analyze))
     process_orbit.process(source, work, selection_delay=.1)
     assert calls == ["sparse", "dataset"]
 

@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.connection_recovery import Action, RecoveryPolicy
+from scripts.simulation.connection_recovery import Action, RecoveryPolicy
 
 
 def step(policy, now, frame=1, **overrides):

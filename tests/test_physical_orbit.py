@@ -22,9 +22,9 @@ from drone_capture.hardware.optitrack import OptiTrackTimeout
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.models import RC, OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot
 from examples.drone._optitrack_mapping import mapping_location, save_mapping
-from scripts import analyze_physical_orbit as analysis
-from scripts import orbit_recording
-from scripts import physical_orbit as orbit
+from scripts.reconstruction import analyze_physical_orbit as analysis
+from drone_capture.flight import orbit_recording
+from scripts.flight import physical_orbit as orbit
 
 
 @pytest.fixture

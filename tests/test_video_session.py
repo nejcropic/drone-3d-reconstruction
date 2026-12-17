@@ -14,12 +14,15 @@ from drone_capture.hardware.tello import TelloDriver
 from drone_capture.models import RC
 from drone_capture.trajectory import CaptureWaypoint
 from examples.drone.simulate_trajectory_segment import pose
-from scripts import reconstruct, video_session
-from scripts.benchmark_video import CALIBRATION
-from scripts.connection_recovery import Action, Decision
-from scripts.recovery_tracking import TrackingStep
-from scripts.video_session import VideoSession
+from scripts.reconstruction import reconstruct
+from scripts.simulation import video_session
+from scripts.simulation.connection_recovery import Action, Decision
+from scripts.simulation.recovery_tracking import TrackingStep
+from scripts.simulation.video_session import VideoSession
 from test_tello import FakeTello
+
+CALIBRATION = dict(synthetic=True, relative_delay_seconds=0.0, translation_body_m=[0, 0, 0],
+                   quaternion_body_from_camera_xyzw=[0, 0, 0, 1])
 
 
 @pytest.fixture

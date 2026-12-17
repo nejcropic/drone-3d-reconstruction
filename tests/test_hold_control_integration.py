@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.launch_handoff import LaunchHandoff
-from scripts.test_horizontal_hold import HoldSettings, PoseGuard, run_hold_control
-from scripts.horizontal_hold_math import Velocity, projected_touchdown_offset
+from drone_capture.flight.launch_handoff import LaunchHandoff
+from scripts.flight.horizontal_hold import HoldSettings, PoseGuard, run_hold_control
+from drone_capture.flight.horizontal_hold_math import Velocity, projected_touchdown_offset
 
 
 def pose(xyz, stamp, frame, yaw=0.):

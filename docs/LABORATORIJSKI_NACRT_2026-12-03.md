@@ -95,19 +95,19 @@ V izvirnem zapisu bi skripta predlagala upočasnitev pri 242 od 386 korakov (63 
 Pragovi napake so poskusni. Predvajanje ponovno uporabi nespremenjeno pot iz arhiva, zato iz njega ne moremo oceniti, kako bi upočasnitev spremenila naslednje poze, čas obleta ali kakovost rekonstrukcije. Preizkus pokriva odločitve in zapis pri kratkih izpadih. Za let veljajo obstoječa varovala.
 
 ```powershell
-uv run --locked python scripts/replay_orbit.py --output tmp/review/orbit-replay-ponovitev
+uv run --locked python scripts/simulation/replay_orbit.py --output tmp/review/orbit-replay-ponovitev
 ```
 
 Za ponovitev uporabi novo izhodno mapo. CSV za vsak korak zapiše čas, stanje in starost poze, tri napake, odločitev in razlog, števec okrevanja, razmerje hitrosti, dovoljenje zajema ter ime slike, če je bil takrat zajem v arhivu. JSON povzame pragove, odločitve in zavrnjene zajeme. [Poročilo](../tmp/review/orbit-replay-20261128/summary.json)
 
 ### Priprava podatkov za Splatfacto in preizkus MuJoCo
 
-V `tmp/review/downstream-20261128/splatfacto/` je 150 izvirnih JPEG-ov pri 960 × 720 z arhivskimi pozami, parametri kamere in oblakom 21.599 točk za začetno postavitev Gaussovih primitivov. Preslikava imen sledi zajemu po abecednem vrstnem redu, ki ga uporablja Nerfstudio 1.1.5. Preveril sem velikost in dekodiranje vseh 150 slik, nespremenjeno vsebino kopij in skladnost imen ter ID-jev v modelu COLMAP. [Skripta priprave](../scripts/prepare_jan_splatfacto.py) · [Preslikava slik](../tmp/review/downstream-20261128/splatfacto/image_mapping.csv)
+V `tmp/review/downstream-20261128/splatfacto/` je 150 izvirnih JPEG-ov pri 960 × 720 z arhivskimi pozami, parametri kamere in oblakom 21.599 točk za začetno postavitev Gaussovih primitivov. Preslikava imen sledi zajemu po abecednem vrstnem redu, ki ga uporablja Nerfstudio 1.1.5. Preveril sem velikost in dekodiranje vseh 150 slik, nespremenjeno vsebino kopij in skladnost imen ter ID-jev v modelu COLMAP. [Skripta priprave](../scripts/reconstruction/prepare_jan_splatfacto.py) · [Preslikava slik](../tmp/review/downstream-20261128/splatfacto/image_mapping.csv)
 
 V vsakem zaporednem bloku desetih slik je tretja slika namenjena validaciji, osma pa testu. Tako so učna, validacijska in testna množica ločene ter vsebujejo 120, 15 in 15 slik. Arhivska skupna rekonstrukcija COLMAP je uporabila vseh 150 slik. Ta paket je primeren za prvi zagon Splatfacta, za neodvisno primerjavo pa je treba oblak in učno rekonstrukcijo izračunati iz učnih slik ter poze testnih pogledov oceniti ločeno. Učenje na tem računalniku še ni bilo zagnano. [Oblika podatkov Nerfstudio](https://docs.nerf.studio/quickstart/data_conventions.html) · [Preimenovanje v Nerfstudio 1.1.5](https://github.com/nerfstudio-project/nerfstudio/blob/v1.1.5/nerfstudio/process_data/process_data_utils.py#L245-L263)
 
 ```powershell
-uv run --locked python scripts/prepare_jan_splatfacto.py --output tmp/review/splatfacto-ponovitev
+uv run --locked python scripts/reconstruction/prepare_jan_splatfacto.py --output tmp/review/splatfacto-ponovitev
 ns-train splatfacto --data tmp/review/splatfacto-ponovitev
 ```
 

@@ -1,6 +1,6 @@
 import math
 import pytest
-from scripts.test_horizontal_hold import Velocity, check_volume, horizontal_rc
+from scripts.flight.horizontal_hold import Velocity, check_volume, horizontal_rc
 
 @pytest.mark.parametrize('yaw,expected', [(0,(0,2)), (90,(2,0)), (-90,(-2,0)), (180,(0,-2))])
 def test_world_x_command(yaw, expected):
@@ -20,9 +20,9 @@ def test_damping():
 
 @pytest.mark.parametrize("heading", [-179, -90, -35, 0, 90, 165])
 def test_marker_frame_rotated_once_into_sdk_channels(heading):
-    from drone_capture._optitrack_hold import _read_pose
+    from drone_capture.flight.optitrack_hold import _read_pose
     from drone_capture.models import OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot
-    from scripts.horizontal_hold_math import NOSE_AXIS
+    from drone_capture.flight.horizontal_hold_math import NOSE_AXIS
 
     angle = math.radians(heading)
     m = OptiTrackMeasurement(15, 1, 0., 1., 0., 0., math.sin(angle/2), 0., math.cos(angle/2),
@@ -50,7 +50,7 @@ def test_volume():
 
 
 from types import SimpleNamespace
-from scripts.test_horizontal_hold import PoseGuard
+from scripts.flight.horizontal_hold import PoseGuard
 
 
 def pose(position, frame, *, body=15, stream=0, yaw=0):
@@ -95,7 +95,7 @@ def test_takeoff_does_not_bypass_other_guards(p, match):
         ground_guard().accept(p, True)
 
 
-from scripts.test_horizontal_hold import HoldSettings, parse_args
+from scripts.flight.horizontal_hold import HoldSettings, parse_args
 
 
 def test_early_activation_and_fixed_duration():
@@ -130,7 +130,7 @@ def test_reject_invalid_settings(argv):
 
 
 def test_land_travel_covers_recorded_landings_and_scales_with_height():
-    from scripts.horizontal_hold_math import land_travel_s
+    from drone_capture.flight.horizontal_hold_math import land_travel_s
     # 17 Dec: 2.49 s from 0.749 m and 2.52 s from 0.772 m (LAND request to touchdown).
     assert 2.49 < land_travel_s(.749) < 2.49 + .3
     assert 2.52 < land_travel_s(.772) < 2.52 + .3
@@ -140,7 +140,7 @@ def test_land_travel_covers_recorded_landings_and_scales_with_height():
 
 
 def test_projection_requests_land_before_constant_velocity_touchdown_reaches_radius():
-    from scripts.horizontal_hold_math import HARD_RADIUS, land_travel_s, projected_touchdown_offset
+    from drone_capture.flight.horizontal_hold_math import HARD_RADIUS, land_travel_s, projected_touchdown_offset
     # Regression: a 2.5 s constant-velocity projection of exactly 0.5 m (session_8 replay
     # trigger) put the expected touchdown on the radius; descent drift then exceeds it.
     offset, speed = .29, .084
@@ -154,12 +154,12 @@ def test_projection_requests_land_before_constant_velocity_touchdown_reaches_rad
 
 
 def test_liftoff_lurch_low_above_pad_does_not_project_past_radius():
-    from scripts.horizontal_hold_math import HARD_RADIUS, projected_touchdown_offset
+    from drone_capture.flight.horizontal_hold_math import HARD_RADIUS, projected_touchdown_offset
     # session_8 at 1.0 s: 3.6 cm offset, 12.7 cm/s, 0.11 m above the pad.
     assert projected_touchdown_offset((.036, 0.), (.127, 0.), .11) < HARD_RADIUS - .2
 
 
 def test_projection_rejects_nonfinite_input():
-    from scripts.horizontal_hold_math import projected_touchdown_offset
+    from drone_capture.flight.horizontal_hold_math import projected_touchdown_offset
     with pytest.raises(ValueError):
         projected_touchdown_offset((0., float("inf")), (0., 0.), .8)

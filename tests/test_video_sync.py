@@ -124,7 +124,7 @@ def test_source_clock_handles_quantized_receive_times():
 
 def test_csv_alignment(tmp_path):
     import csv
-    from scripts.synchronize_video import synchronize
+    from scripts.reconstruction.synchronize_video import synchronize
 
     poses = tmp_path / "poses.csv"
     fields = ("rigid_body_id", "frame_number", "session_generation", "x_m", "y_m", "z_m", "qx", "qy", "qz", "qw",

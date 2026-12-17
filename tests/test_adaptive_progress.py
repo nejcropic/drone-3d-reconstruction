@@ -5,9 +5,9 @@ import pytest
 
 from drone_capture.models import OptiTrackSampleState, OptiTrackSnapshot, RC
 from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory
-from scripts.adaptive_progress import AdaptiveProgress
-from scripts.evaluate_tracking import pose
-from scripts.simulate_orbit import run_orbit
+from scripts.simulation.adaptive_progress import AdaptiveProgress
+from scripts.simulation.evaluate_tracking import pose
+from scripts.simulation.simulate_orbit import run_orbit
 
 
 def points():

@@ -274,7 +274,7 @@ Konzolni preizkus tipke in strojna validacija ostajata odprta.
 
 ### Eksperimentalna obnova povezav (offline)
 
-`scripts/connection_recovery.py` je odločitveni avtomat brez strojnega I/O.
+`scripts/simulation/connection_recovery.py` je odločitveni avtomat brez strojnega I/O.
 Ob izgubi veljavne poze ustavi napredovanje reference in zajem; odločitev
 HOLD zahteva nevtralne RC le ob potrjeno razpoložljivi SDK komunikaciji.
 Nevtralni RC ni dokaz mirovanja ali držanja položaja. Če manjkajo markerji,
@@ -342,7 +342,7 @@ konservativno oceno starosti ob rednem branju; prvi prebrani paket
 ni dokaz svežine. Privzeta eksperimentalna meja je 0,35 s.
 To ni neodvisni watchdog ali dokaz zdravja poti ukazov.
 
-`scripts/recovery_tracking.py` v offline testih poveže avtomat z
+`scripts/simulation/recovery_tracking.py` v offline testih poveže avtomat z
 dejanskim `_PoseHold` in `TimedTrajectory`. Med HOLD/ABORT
 ne napreduje čas reference, zajem je blokiran. Ob vrnitvi treh svežih
 poz v istem telesu/seji, veljavnih zunanjih pogojih in varnem območju
@@ -351,7 +351,7 @@ Dovoljenje za zajem še ni geometrijska ali časovna potrditev slike.
 
 ### Neblokirajoči nadzor v simulaciji
 
-`scripts/recovery_watchdog.py` izvaja nadzor ob vsakem krmilnem koraku.
+`scripts/simulation/recovery_watchdog.py` izvaja nadzor ob vsakem krmilnem koraku.
 Začne z nepreverjeno zvezo. Zahteva razpoložljiv Wi-Fi, živi sprejemni
 niti SDK, točen odgovor na `command`, veljavno baterijo in zamenjavo
 telemetrijskega slovarja po obeh odgovorih. Za vsako fazo velja največ

@@ -10,8 +10,8 @@ import pytest
 from djitellopy import tello
 
 from drone_capture.models import OptiTrackSampleState, OptiTrackSnapshot, RC
-from scripts.connection_recovery import Action
-from scripts.recovery_watchdog import RecoveryWatchdog
+from scripts.simulation.connection_recovery import Action
+from scripts.simulation.recovery_watchdog import RecoveryWatchdog
 from test_recovery_tracking import pose, tracker
 
 

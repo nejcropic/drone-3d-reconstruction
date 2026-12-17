@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from scripts.compare_workflows import compare, summarize
+from scripts.reconstruction.compare_workflows import compare, summarize
 
 
 def fixture(folder, *, image=b"test image", evaluated=True):

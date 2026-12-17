@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import workflow_menu as menu
+from drone_capture.ui import workflow_menu as menu
 
 
 def prompts(monkeypatch, *, texts=(), selections=()):
@@ -19,7 +19,7 @@ def test_basic_image_menu_uses_locked_environment_and_safe_arguments(tmp_path, m
             selections=["Mapa fotografij", "Osnovni – COLMAP in dataset"])
     command = menu.reconstruction_command(tmp_path)
     assert command[:7] == ["uv", "run", "--locked", "--with", "pycolmap==4.2.1", "python", "-m"]
-    assert command[7:] == ["scripts.process_orbit", str(tmp_path / "my photos"), str(tmp_path / "tmp/model"),
+    assert command[7:] == ["scripts.reconstruction.process_orbit", str(tmp_path / "my photos"), str(tmp_path / "tmp/model"),
                             "--profile", "basic", "--stride", "5", "--selection-delay", "0.0", "--images-only"]
     assert not (tmp_path / "tmp/model").exists()
 
@@ -73,7 +73,7 @@ def test_compare_menu_dispatch(tmp_path, monkeypatch, hold):
     menu.comparison_menu(tmp_path, hold=hold)
     command, kwargs = calls[0]
     assert kwargs == {"cwd": tmp_path, "check": True}
-    assert command[1:5] == ["-m", "scripts.analyze_hold_trials" if hold else "scripts.compare_workflows",
+    assert command[1:5] == ["-m", "scripts.diagnostics.analyze_hold_trials" if hold else "scripts.reconstruction.compare_workflows",
                              str(tmp_path / "first"), str(tmp_path / "second session")]
     assert command[5:] == ([] if hold else ["--output", str(tmp_path / "report")])
 

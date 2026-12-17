@@ -26,12 +26,12 @@ Odpri `run_physical_orbit.bat`. Izberi **1** za načrt brez povezave,
 
 Eksperimentalni SDK postopek za Windows. Najprej preberi
 [varnostne pogoje](context/VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).
-Privzeta simulacija `scripts.acquire_orbit` ostaja ločena. Brez opreme
+Privzeta simulacija `scripts.simulation.acquire_orbit` ostaja ločena. Brez opreme
 lahko preveriš načrt in vnaprej pripraviš PyCOLMAP, dokler je dostopen internet.
 
 ```powershell
-uv run --locked python -m scripts.physical_orbit plan
-uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
+uv run --locked python -m scripts.flight.physical_orbit plan
+uv run --locked --with pycolmap==4.2.1 python -m scripts.flight.physical_orbit plan
 ```
 
 1. V `config.yaml` preveri SSID, naslov Tella, Motive in ID telesa. V
@@ -82,7 +82,7 @@ Za vsako sejo izberi novo mapo zunaj zaščitenih map. Za primer je potrebnih
 približno 2,9 GB prostega prostora, dejanska velikost je odvisna od prizora.
 
 ```powershell
-uv run --locked python -m scripts.physical_orbit preflight --physical
+uv run --locked python -m scripts.flight.physical_orbit preflight --physical
 ```
 
 **Let** zahteva zavarovan laboratorij, opazovalca in neodvisno fizično
@@ -90,7 +90,7 @@ obvladovanje. Zaženi v interaktivni konzoli. Preglej prikazane podatke in
 vnesi `VZLET` samo na tleh z mirujočimi motorji in prostim območjem.
 
 ```powershell
-uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit fly tmp/lab-orbit-01 --physical
+uv run --locked --with pycolmap==4.2.1 python -m scripts.flight.physical_orbit fly tmp/lab-orbit-01 --physical
 ```
 
 Preslednica ali Esc zahteva pristanek. **E takoj izklopi motorje in dron lahko pade.**
@@ -104,7 +104,7 @@ odpre meni. Zaganjalnik ne namesti izbirnega PyCOLMAP.
 Za ponovno obdelavo, tudi če prvotna analiza ni uspela, izberi novo mapo.
 
 ```powershell
-uv run --locked --with pycolmap==4.2.1 python -m scripts.analyze_physical_orbit tmp/lab-orbit-01 tmp/lab-analysis-02
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.analyze_physical_orbit tmp/lab-orbit-01 tmp/lab-analysis-02
 ```
 
 Ohrani `frames/`, `frames.csv`, `poses.csv`, `flight.csv`, `rc.csv`,
@@ -188,7 +188,7 @@ napaki največ 2 cm. Čas in napako izpiše za vsako doseženo točko.
 V korenu repozitorija zaženi
 
 ```powershell
-uv run --locked python -m scripts.evaluate_tracking
+uv run --locked python -m scripts.simulation.evaluate_tracking
 ```
 
 Program primerja sledenje s hitrostnim predkrmiljenjem in brez njega na
@@ -200,7 +200,7 @@ zajema slik in ne spreminja podatkov. [Merila in omejitve](context/MERITVE.md#sl
 ### Simulacija obleta z zajemom
 
 ```powershell
-uv run --locked python -m scripts.simulate_orbit
+uv run --locked python -m scripts.simulation.simulate_orbit
 ```
 
 Uporabi pot iz `config.yaml` in obstoječi model regulatorja pri 20 Hz.
@@ -223,7 +223,7 @@ omejitev. Fizična integracija ostaja odprta.
 ### Primerjava hitrosti obleta
 
 ```powershell
-uv run --locked python -m scripts.evaluate_orbit_speed
+uv run --locked python -m scripts.simulation.evaluate_orbit_speed
 ```
 
 Offline preizkus ponovi 6 referenčnih hitrosti v 4 scenarijih modela
@@ -264,8 +264,8 @@ varovala in kalibracija ostajajo nespremenjeni.
 ### Offline identifikacija dinamike drona
 
 ```powershell
-uv run --locked python -m scripts.identify_dynamics inspect-legacy data/lab/flight.csv data/lab/flight_2.csv data/lab/flight_new/flight.csv
-uv run --locked python -m scripts.identify_dynamics fit measurements.csv commands.csv fit.json --source-clock
+uv run --locked python -m scripts.diagnostics.identify_dynamics inspect-legacy data/lab/flight.csv data/lab/flight_2.csv data/lab/flight_new/flight.csv
+uv run --locked python -m scripts.diagnostics.identify_dynamics fit measurements.csv commands.csv fit.json --source-clock
 ```
 
 Drugi ukaz zahteva namenske meritve. Pasivna podpora za snemanje je
@@ -325,10 +325,10 @@ Noben ukaz za simulacijo ne odpre povezave z opremo. Prvi ukaz izvede
 en oblet, naslednja dva primerjata obe strategiji na celotni poti.
 
 ```powershell
-uv run --locked python -m scripts.acquire_orbit tmp/oblet
-uv run --locked python -m scripts.acquire_orbit tmp/orbit-pair --compare
-uv run --locked python -m scripts.acquire_orbit tmp/orbit-recovery --scenario recover --compare
-uv run --locked python -m scripts.acquire_orbit tmp/orbit-outage --scenario outage
+uv run --locked python -m scripts.simulation.acquire_orbit tmp/oblet
+uv run --locked python -m scripts.simulation.acquire_orbit tmp/orbit-pair --compare
+uv run --locked python -m scripts.simulation.acquire_orbit tmp/orbit-recovery --scenario recover --compare
+uv run --locked python -m scripts.simulation.acquire_orbit tmp/orbit-outage --scenario outage
 ```
 
 `--config` sprejme drugo pot do YAML. `trajectory` določi geometrijo in število
@@ -350,8 +350,8 @@ Za dodatne faze pri vsaj treh shranjenih slikah uporabi prvi ukaz spodaj. Za obs
 sejo iz primerjave uporabi drugega. Faze v isti mapi izvajaj samo enkrat.
 
 ```powershell
-uv run --locked --with pycolmap==4.2.1 python -m scripts.acquire_orbit tmp/model --reconstruct sparse dataset align
-uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruct tmp/orbit-pair/fixed/reconstruction sparse dataset align --session tmp/orbit-pair/fixed
+uv run --locked --with pycolmap==4.2.1 python -m scripts.simulation.acquire_orbit tmp/model --reconstruct sparse dataset align
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.reconstruct tmp/orbit-pair/fixed/reconstruction sparse dataset align --session tmp/orbit-pair/fixed
 ```
 
 Za druge faze veljajo [odvisnosti offline rekonstrukcije](#offline-rekonstrukcija).
@@ -364,7 +364,7 @@ Uporabi nove izhodne mape. Ukaza ne odpirata omrežnih povezav.
 
 ```powershell
 uv run --locked python -m scripts.benchmark_video tmp/arc-recover --scenario recover
-uv run --locked python -m scripts.reconstruct tmp/arc-work sync --session tmp/arc-recover
+uv run --locked python -m scripts.reconstruction.reconstruct tmp/arc-work sync --session tmp/arc-recover
 ```
 
 Privzeti `healthy` prevozi lok s 8 pogledi. `recover` prekine Wi-Fi in NatNet,
@@ -383,7 +383,7 @@ so relativna na `images/`, v `capture_metadata.csv` pa na mapo seje.
 
 ### Offline sinhronizacija video sličic
 
-`scripts.synchronize_video` prebere izvorni OptiTrack CSV in ločen CSV
+`scripts.reconstruction.synchronize_video` prebere izvorni OptiTrack CSV in ločen CSV
 z naslovoma `filename,observed_monotonic_seconds`. Čas opazovanja slike
 mora biti iz iste lokalne monotone ure kot OptiTrack sprejem. Video
 sličice iz že odprtega SDK readerja lahko pozneje beleži
@@ -394,7 +394,7 @@ slik. Nove slike kopira v svoji niti, `latest()` pa zavrne podvojene
 Primer zgolj za offline preizkus z domnevno zakasnitvijo 0,10 s:
 
 ```powershell
-uv run --locked python -m scripts.synchronize_video measurements.csv frames.csv matched.csv --relative-delay-seconds 0.10 --source-clock
+uv run --locked python -m scripts.reconstruction.synchronize_video measurements.csv frames.csv matched.csv --relative-delay-seconds 0.10 --source-clock
 ```
 
 Zakasnitev mora biti izmerjena, ne privzeta. Pri `--source-clock` je čas
@@ -638,7 +638,7 @@ delovno mapo zunaj slik, `data/` in `_old/`. Ukazi v PowerShellu uporabljajo
 ločeno okolje uv za obdelavo. Težkih paketov ne nameščaj v projektno okolje.
 
 ```powershell
-$offline = @('run','--no-project','--python','3.11','--with','pycolmap==4.2.1','--with','trimesh','--with','scipy','--with','mujoco==3.3.7','python','-m','scripts.reconstruct')
+$offline = @('run','--no-project','--python','3.11','--with','pycolmap==4.2.1','--with','trimesh','--with','scipy','--with','mujoco==3.3.7','python','-m','scripts.reconstruction.reconstruct')
 uv @offline tmp/poskus sparse dataset --images _old/DATASET/capture_20260826_172530 --stride 5
 ```
 
@@ -656,7 +656,7 @@ ohrani izvore na istem mestu in ne spreminjaj datotek.
   `image_mapping.csv`, `transforms.json` in `sparse_pc.ply`. Po vrstnem redu
   imen sta tretja in osma slika vsake deseterice validacijska oziroma testna.
   Osi kamere so OpenGL, svet ostane v sistemu COLMAP.
-- `train gaussian` zaženi z `python -m scripts.reconstruct tmp/poskus train gaussian`
+- `train gaussian` zaženi z `python -m scripts.reconstruction.reconstruct tmp/poskus train gaussian`
   v ločenem okolju Nerfstudio z dostopnima `ns-train` in `ns-export`.
   Izvoz Gaussian PLY ostane v učnem sistemu Nerfstudio. Ni trikotniška mreža.
 - `uv @offline tmp/poskus dense` zahteva zunanji COLMAP s CUDA na PATH
@@ -673,7 +673,7 @@ zakasnitev v sekundah, `$translation` na tri komponente odmika kamere v
 metrih v sistemu telesa in `$rotation` na kvaternion xyzw iz kamere v telo.
 
 ```powershell
-uv run --locked python -m scripts.reconstruct tmp/objekt sync align --pose-csv poses.csv --frame-csv frames.csv --relative-delay-seconds $delay --translation-body-m @translation --quaternion-body-from-camera-xyzw @rotation
+uv run --locked python -m scripts.reconstruction.reconstruct tmp/objekt sync align --pose-csv poses.csv --frame-csv frames.csv --relative-delay-seconds $delay --translation-body-m @translation --quaternion-body-from-camera-xyzw @rotation
 uv @offline tmp/objekt dense export validate --bounds -0.3 -0.3 0.01 0.3 0.3 0.6 --size-m 0.12 0.07 0.04
 ```
 
@@ -746,13 +746,13 @@ uv run --locked pytest -q tests/test_orbit_launch.py tests/test_orbit_control_st
 
 ### Enoten offline workflow fizičnega zajema
 
-`scripts.process_orbit` poveže obstoječi fizični zapis (tudi delni oblet)
+`scripts.reconstruction.process_orbit` poveže obstoječi fizični zapis (tudi delni oblet)
 z rekonstrukcijo. Brez povezave s strojno opremo. Izberi novo delovno mapo
 zunaj izvora in zaščitenih map. Primer za osnovni CPU postopek:
 
 ```powershell
-uv run --locked --with pycolmap==4.2.1 python -m scripts.process_orbit tmp/lab-orbit-01 tmp/model-01
-uv run --locked --with pycolmap==4.2.1 python -m scripts.process_orbit _old/DATASET/capture_20260826_172530 tmp/jan-model --images-only --stride 5
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_orbit tmp/lab-orbit-01 tmp/model-01
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_orbit _old/DATASET/capture_20260826_172530 tmp/jan-model --images-only --stride 5
 ```
 
 Profili: `basic` (sparse, dataset), `visual` (+train, gaussian, evaluate),
@@ -770,7 +770,7 @@ V istem delovnem imeniku lahko po osnovnem koraku zaženeš profil visual
 iz okolja Nerfstudio (ns-train, ns-export, ns-eval na PATH):
 
 ```powershell
-python -m scripts.process_orbit tmp/lab-orbit-01 tmp/model-01 --profile visual
+python -m scripts.reconstruction.process_orbit tmp/lab-orbit-01 tmp/model-01 --profile visual
 ```
 
 Uporabi iste argumente izbora, če so bili spremenjeni. Vizualni profil
@@ -788,7 +788,7 @@ izmišljenih mer. Spodnji PowerShell uporablja že nastavljene spremenljivke
 `$bounds` in `$size`, kalibracijo pa v camera-calibration.json:
 
 ```powershell
-uv run --locked --with pycolmap==4.2.1 --with trimesh --with scipy --with mujoco==3.3.7 python -m scripts.process_orbit tmp/lab-orbit-01 tmp/model-01 --profile metric --calibration camera-calibration.json --bounds @bounds --size-m @size
+uv run --locked --with pycolmap==4.2.1 --with trimesh --with scipy --with mujoco==3.3.7 python -m scripts.reconstruction.process_orbit tmp/lab-orbit-01 tmp/model-01 --profile metric --calibration camera-calibration.json --bounds @bounds --size-m @size
 ```
 
 Gosta rekonstrukcija potrebuje zunanji COLMAP s CUDA na PATH ali
@@ -821,7 +821,7 @@ ali full nastaviš število iteracij in mapo izvršljivih ukazov Nerfstudio
 slikah, če je lokalni arhiv na navedeni poti:
 
 ```powershell
-uv run --locked --with pycolmap==4.2.1 python -m scripts.process_orbit _old/DATASET/capture_20260826_172530 tmp/jan-visual-smoke --images-only --stride 5 --profile visual --train-iterations 1000
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_orbit _old/DATASET/capture_20260826_172530 tmp/jan-visual-smoke --images-only --stride 5 --profile visual --train-iterations 1000
 ```
 
 Po potrebi dodaj `--nerfstudio-bin POT`, ki izbere ns-train, ns-export
@@ -845,7 +845,7 @@ zaklenjeni paket testov ni bil izveden.
 #### Primerjava celotnih workflowov
 
 ```powershell
-uv run --locked python -m scripts.compare_workflows tmp/model-01 tmp/model-02 --output tmp/comparison-01
+uv run --locked python -m scripts.reconstruction.compare_workflows tmp/model-01 tmp/model-02 --output tmp/comparison-01
 ```
 
 `comparison.csv` in `comparison.json` združita izmerjene napake sledenja,

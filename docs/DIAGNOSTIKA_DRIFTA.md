@@ -37,7 +37,7 @@ osvetlitev OptiTracka, odziv LR in avtoriteta RC (pri obletu zdaj 20).
    Gravity). Baterija naj bo ves čas ista ali enako polna.
 3. **Orientacija telesa:** postavi dron na vzletišče s kamero naravnost proti
    predmetu in zaženi
-   `uv run --locked python -m scripts.physical_orbit preflight tmp/nose-check --physical`.
+   `uv run --locked python -m scripts.flight.physical_orbit preflight tmp/nose-check --physical`.
    Pričakovano: `heading_error_deg` po absolutni vrednosti pod 10°.
    Pri ~90° ali ~180° se je telo TELLO_RB v Motive spremenilo. Ustavi in
    mi sporoči.
@@ -47,7 +47,7 @@ osvetlitev OptiTracka, odziv LR in avtoriteta RC (pri obletu zdaj 20).
 Ukaz za en let (vzlet, 2 s lebdenja brez RC po potrditvi vzleta, LAND):
 
 ```powershell
-uv run --locked python -m scripts.test_horizontal_hold --fly --baseline-only
+uv run --locked python -m scripts.flight.horizontal_hold --fly --baseline-only
 ```
 
 Program prestreže let pri 0,5 m odmika (obstoječa meja). Tudi takšen let da
@@ -66,7 +66,7 @@ zamenjaš samo podlago ali zasuk. Če se M obnaša dobro, z M začni.
 Analiza (vsi leti naenkrat):
 
 ```powershell
-uv run --locked python -m scripts.analyze_hold_trials data/horizontal_hold/session_<datum> ...
+uv run --locked python -m scripts.diagnostics.analyze_hold_trials data/horizontal_hold/session_<datum> ...
 ```
 
 Za vsak let preberi `unsteered_drift`: `world_speed_m_s`, `vx_m_s/vz_m_s`

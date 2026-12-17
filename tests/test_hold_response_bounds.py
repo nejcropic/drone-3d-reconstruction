@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from scripts.hold_response_bounds import bounds, main, response
+from scripts.diagnostics.hold_response_bounds import bounds, main, response
 
 GAIN, TAU, DELAY = 0.0129447, 1.2966, 0.2869
 ACK, END = 4.0, 8.0

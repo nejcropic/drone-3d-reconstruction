@@ -10,11 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from drone_capture._optitrack_hold import _read_pose
+from drone_capture.flight.optitrack_hold import _read_pose
 from drone_capture.models import OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot
-from scripts import physical_orbit as orbit
-from scripts.compare_hold_controllers import FIT_DELAY, FIT_GAIN, FIT_TAU
-from scripts.orbit_launch import OrbitTakeoffHistory
+from scripts.flight import physical_orbit as orbit
+from drone_capture.flight.horizontal_hold_math import FIT_DELAY, FIT_GAIN, FIT_TAU
+from drone_capture.flight.orbit_launch import OrbitTakeoffHistory
 
 DRIFT = 0.085  # m/s, 17 Dec takeoff hover
 SUBSTEPS = 10

@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import median
 from tempfile import NamedTemporaryFile
 
-from drone_capture._optitrack_hold import _validate_horizontal_response
+from drone_capture.flight.optitrack_hold import _validate_horizontal_response
 from drone_capture.config import load_optitrack_config, load_wifi_config
 from drone_capture.trajectory import _angle_delta
 

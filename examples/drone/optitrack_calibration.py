@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from time import monotonic, sleep
 
-from drone_capture._optitrack_hold import _read_pose
+from drone_capture.flight.optitrack_hold import _read_pose
 from drone_capture.config import load_drone_config, load_optitrack_config
 from drone_capture.hardware.optitrack import OptiTrackDriver
 from drone_capture.hardware.tello import TelloDriver
@@ -25,7 +25,7 @@ from examples.drone._optitrack_mapping import (
 from examples.drone.optitrack_step import (
     CONFIG, _emergency_key_pressed, check_preflight_pose, wait_for_stable_hover, within_step_limits,
 )
-from scripts.identify_dynamics import identify
+from scripts.diagnostics.identify_dynamics import identify
 
 logger = logging.getLogger(__name__)
 

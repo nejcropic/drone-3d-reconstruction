@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from drone_capture.trajectory import CaptureWaypoint
-from scripts import acquire_orbit as orbit
+from scripts.simulation import acquire_orbit as orbit
 
 
 def assert_closed(result):

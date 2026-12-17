@@ -78,7 +78,7 @@ izhodu iz `flight()`. Po ročnem EMERGENCY sta oba samodejna koraka blokirana.
 sinhrona. Zanke ne uporabljaj za blokirajoči zajem, čakanje na NatNet ali
 ponovno povezovanje. Ustavitev procesa ali blokiran klic ustavita tudi nadzor.
 
-V ločeni simulaciji `scripts/recovery_watchdog.py` uporablja obstoječa
+V ločeni simulaciji `scripts/simulation/recovery_watchdog.py` uporablja obstoječa
 `RecoveryTracking` in `RecoveryPolicy`. Krmilna nit v `step()` prebere lokalne
 posnetke stanja, preveri sprejemne niti in odda delo. Ena stalna nit pošilja
 vse simulirane pakete SDK, druga izvaja samo obnovo NatNeta. Med klicem
@@ -202,7 +202,7 @@ metrika. Starost poze in razlog zavrnitve ostaneta v izvozu zajemov.
 
 ## Nadzorovani fizični oblet
 
-[`scripts.physical_orbit`](../UPORABA.md#nadzorovani-fizični-oblet) poveže
+[`scripts.flight.physical_orbit`](../UPORABA.md#nadzorovani-fizični-oblet) poveže
 `video_flight`, `TimedTrajectory` in `_PoseHold`. SDK ostaja v lasti glavne
 niti. Nov `prepare_video` teče pred baterijskim preverjanjem in potrditvijo
 zadnje poze. `require_landing_confirmation` zadrži povezavo tudi po ACK.
@@ -235,7 +235,7 @@ nevtralnih ukazov in brez potrditve dostave. `flight.csv` zapisuje referenco,
 izmerjeno pozo, napake, telemetrijo in stanje ob vsakem koraku. Surov zapis
 `poses.csv` ohrani tudi neveljavne meritve. Na disk se čaka po pristanku.
 
-`scripts.analyze_physical_orbit` izračuna odviti azimut telesa med kroženjem.
+`scripts.reconstruction.analyze_physical_orbit` izračuna odviti azimut telesa med kroženjem.
 `orbit_completed` pomeni najmanj 360° neto izmerjenega zasuka položaja okoli
 objekta v načrtovani smeri. `reference_completed` meri samo konec reference.
 Pri enakih časih prejema ohrani zadnjo pozo ali neveljavno oviro za interpolacijo.
@@ -249,7 +249,7 @@ reprojekcije. Brez kalibracije ne izvažamo domnevno metričnih poz kamere.
 ## Offline integracija obleta in zajema
 
 Glavna [vstopna točka](../UPORABA.md#celoten-oblet-brez-strojne-opreme)
-`scripts.acquire_orbit` uporabi obstoječe bralnike YAML in preveri še
+`scripts.simulation.acquire_orbit` uporabi obstoječe bralnike YAML in preveri še
 `offline_orbit`, čas za pot z umirjanjem, simulirano baterijo in zaporedje
 faz rekonstrukcije. Izhodna mapa mora biti nova. Zapisovalnik pred krmiljenjem
 odpre vse tabele, izvajalnik pa zapiše nastavitve poskusa brez podatkov Wi-Fi.
@@ -257,7 +257,7 @@ Simulacija se začne v lebdenju na prvi točki. Vzlet, spust in stik s tlemi nis
 modelirani. Obdelava LAND v dosegljivem simuliranem SDK zaključi stanje leta.
 Pri izgubi zveze se zahteva in izid vodita ločeno. Fizičnega izvajalnika ni.
 
-`scripts.orbit_simulation` objavlja sintetične meritve telesa iz YAML in
+`scripts.simulation.orbit_simulation` objavlja sintetične meritve telesa iz YAML in
 odgovore SDK v pomnilniku. `RecoveryWatchdog` in `RecoveryTracking` preverita
 povezavi, svežino, kontinuiteto in odmik pod 75 mm od trenutno aktivne
 reference. To je simulacijska meja. Omejitev RC je ±10. Ob HOLD se čas poti
@@ -284,11 +284,11 @@ zahtevane dodatne faze lahko začnejo tudi po nedokončani poti.
 ### Ločen geometrijski preizkus
 
 `TimedTrajectory.waypoint_times` poda čas vsake vhodne točke po
-inverziji profila pospeševanja in zaviranja. `scripts.evaluate_tracking.simulate`
+inverziji profila pospeševanja in zaviranja. `scripts.simulation.evaluate_tracking.simulate`
 lahko prek opcijskega observerja izpostavi čas regulacije, referenco,
 vzorec poze in izračunani RC brez spremembe dinamike simulatorja.
 
-`scripts.simulate_orbit` uporabi ta observer za beleženje
+`scripts.simulation.simulate_orbit` uporabi ta observer za beleženje
 `flight.csv`, časovno omejeno izbiro svežih poz, zapis
 `capture_metadata.csv` in generiranje označenih sintetičnih slik.
 Vsak načrtovani pogled ima izid; zajema ne ponavlja na istem vzorcu.
@@ -315,7 +315,7 @@ se ustavljanje samplerja zahteva brez čakanja. Čakanje na nit in streamoff
 se odložita do `confirm_sdk_landed()`. Samodejno ponovno povezovanje ostaja
 simulirano. Zataknjen bralnik lahko po pristanku zadrži zapiranje.
 
-`scripts.video_session` sprejme do štiri čakajoče korake s surovimi pozami
+`scripts.simulation.video_session` sprejme do štiri čakajoče korake s surovimi pozami
 in po eno novo sličico. Polna vrsta ali napaka zapisovalnika prekine poskus.
 Watchdog zahteva LAND pred čakanjem na video in disk. Zapisovalnik zahteva
 dva zaporedna dovoljena koraka, sličico v tem intervalu, starost do 100 ms

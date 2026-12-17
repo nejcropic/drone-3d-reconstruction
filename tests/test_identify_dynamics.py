@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from scripts.identify_dynamics import identify, inspect_legacy
+from scripts.diagnostics.identify_dynamics import identify, inspect_legacy
 
 
 def write(path, rows):

@@ -93,9 +93,9 @@ def test_failed_tool_reports_exit_code_and_cancel_leaves_menu(monkeypatch, capsy
     assert "izhodna koda 7" in capsys.readouterr().err
 
 @pytest.mark.parametrize(("label", "arguments"), [
-    ("Načrt vrnitve nad vzletišče – brez povezave", ["scripts.test_horizontal_hold", "--launch-return"]),
-    ("Načrt fizičnega obleta – brez povezave", ["scripts.physical_orbit", "plan"]),
-    ("Preveri oblet – na tleh", ["scripts.physical_orbit", "preflight", "--physical"]),
+    ("Načrt vrnitve nad vzletišče – brez povezave", ["scripts.flight.horizontal_hold", "--launch-return"]),
+    ("Načrt fizičnega obleta – brez povezave", ["scripts.flight.physical_orbit", "plan"]),
+    ("Preveri oblet – na tleh", ["scripts.flight.physical_orbit", "preflight", "--physical"]),
 ])
 def test_new_measurement_menu_routes(monkeypatch, tmp_path, label, arguments):
     choose(monkeypatch, label, "Izhod")
@@ -114,7 +114,7 @@ def test_simulation_menu_routes_to_new_directory(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: calls.append(command))
     runpy.run_path(str(ROOT / "measurement.py"))["main"](tmp_path)
     command = calls[0]
-    assert command[1:3] == ["-m", "scripts.acquire_orbit"]
+    assert command[1:3] == ["-m", "scripts.simulation.acquire_orbit"]
     assert Path(command[3]).parent == tmp_path / "tmp"
     assert command[4:] == ["--compare"]
 
@@ -125,7 +125,7 @@ def test_simulation_menu_routes_to_new_directory(monkeypatch, tmp_path):
     ("Analiza kratkih preizkusov regulatorja", "hold"),
 ])
 def test_new_analysis_menu_routes(monkeypatch, tmp_path, label, expected):
-    from scripts import workflow_menu
+    from drone_capture.ui import workflow_menu
     calls = []
     monkeypatch.setattr(workflow_menu, "reconstruction_menu", lambda root: calls.append(("reconstruct", root)))
     monkeypatch.setattr(workflow_menu, "comparison_menu",

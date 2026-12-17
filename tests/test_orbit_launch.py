@@ -2,10 +2,10 @@ import math
 
 import pytest
 
-from drone_capture._optitrack_hold import _PoseHold, _read_pose
+from drone_capture.flight.optitrack_hold import _PoseHold, _read_pose
 from drone_capture.models import OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot, RC
 from drone_capture.trajectory import MotionReference
-from scripts.orbit_launch import OrbitTakeoffHistory
+from drone_capture.flight.orbit_launch import OrbitTakeoffHistory
 
 
 RESPONSE = ((0., .005), (.005, 0.))
@@ -99,7 +99,7 @@ def test_insufficient_ascent_history_cannot_initialize():
 
 def startup(check_landing=lambda p, v: None):
     from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory
-    from scripts.orbit_launch import OrbitStartup
+    from drone_capture.flight.orbit_launch import OrbitStartup
 
     h, p = history()
     state, _ = h.prepare(p, 1., horizontal_response=RESPONSE, rc_limit=10)
@@ -110,7 +110,7 @@ def startup(check_landing=lambda p, v: None):
 
 
 def test_startup_holds_until_settled_then_starts_route_at_handoff_pose():
-    from scripts.orbit_launch import SETTLED_FOR_S, STABILIZE_MIN_S
+    from drone_capture.flight.orbit_launch import SETTLED_FOR_S, STABILIZE_MIN_S
 
     state, s = startup()
     ref = state.reference
@@ -126,7 +126,7 @@ def test_startup_holds_until_settled_then_starts_route_at_handoff_pose():
 
 @pytest.mark.parametrize("case", ["timeout", "height", "yaw", "landing"])
 def test_startup_aborts_when_it_cannot_settle(case):
-    from scripts.orbit_launch import STABILIZE_TIMEOUT_S
+    from drone_capture.flight.orbit_launch import STABILIZE_TIMEOUT_S
 
     def landing(position, velocity):
         if case == "landing" and velocity[0] > .15:

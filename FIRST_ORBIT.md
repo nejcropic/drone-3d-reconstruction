@@ -102,9 +102,9 @@ podlagi ni izmerjen in manjši.
 ## 3. Ukazi (PowerShell, koren repozitorija)
 
 ```powershell
-uv run --locked python -m scripts.physical_orbit plan
-uv run --locked python -m scripts.physical_orbit preflight --physical
-uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit fly tmp/first-orbit-01 --physical
+uv run --locked python -m scripts.flight.physical_orbit plan
+uv run --locked python -m scripts.flight.physical_orbit preflight --physical
+uv run --locked --with pycolmap==4.2.1 python -m scripts.flight.physical_orbit fly tmp/first-orbit-01 --physical
 ```
 
 Pri driftu, kakršen je bil 17. 12., uporabi zadnji ukaz z `--accept-takeoff-drift`.
@@ -162,8 +162,8 @@ V `tmp/first-orbit-01/`: `plan.json`, `preflight.json`, `result.json`
 Analiza in redki COLMAP se zaženeta samodejno po `PRISTAL`. Ponovno in naprej:
 
 ```powershell
-uv run --locked --with pycolmap==4.2.1 python -m scripts.analyze_physical_orbit tmp/first-orbit-01 tmp/first-orbit-01-analysis
-uv run --locked --with pycolmap==4.2.1 python -m scripts.process_orbit tmp/first-orbit-01 tmp/first-orbit-01-model
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.analyze_physical_orbit tmp/first-orbit-01 tmp/first-orbit-01-analysis
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_orbit tmp/first-orbit-01 tmp/first-orbit-01-model
 ```
 
 Profili `visual`, `metric` in `full` so opisani v [UPORABA.md](docs/UPORABA.md#enoten-offline-workflow-fizičnega-zajema).

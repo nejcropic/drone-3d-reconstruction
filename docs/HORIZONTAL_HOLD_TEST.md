@@ -8,9 +8,9 @@ shows that RC ±4 cannot contain the recorded 8-9 cm/s takeoff drift.
 ## Choose a plan offline
 
 ```powershell
-uv run --locked python -m scripts.test_horizontal_hold --launch-return
-uv run --locked python -m scripts.test_horizontal_hold --baseline-only
-uv run --locked python -m scripts.test_horizontal_hold --baseline-s 0 --handoff-shadow-height-m 0.8
+uv run --locked python -m scripts.flight.horizontal_hold --launch-return
+uv run --locked python -m scripts.flight.horizontal_hold --baseline-only
+uv run --locked python -m scripts.flight.horizontal_hold --baseline-s 0 --handoff-shadow-height-m 0.8
 ```
 
 - `--launch-return` starts four seconds of PD at the first available RC slot
@@ -93,7 +93,7 @@ the orbit's inverse response matrix.
 Run from the repository root without connecting to hardware:
 
 ```powershell
-uv run --locked python -m scripts.analyze_hold_trials data/horizontal_hold/session_1 data/horizontal_hold/session_2
+uv run --locked python -m scripts.diagnostics.analyze_hold_trials data/horizontal_hold/session_1 data/horizontal_hold/session_2
 uv run --locked pytest -q tests/test_analyze_hold_trials.py
 ```
 

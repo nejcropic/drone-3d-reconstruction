@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from scripts.analyze_hold_trials import analyze, main
+from scripts.diagnostics.analyze_hold_trials import analyze, main
 
 FIELDS = ["received_monotonic_seconds", "x_m", "y_m", "z_m", "tracking_valid", "reported_tracking_valid",
           "rigid_body_id", "session_generation", "frame_number"]

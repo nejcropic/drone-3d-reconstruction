@@ -12,7 +12,7 @@ from rich.text import Text
 from drone_capture.analysis._trajectory_chart import write_trajectory
 from drone_capture.analysis.orbits import compare_orbits as export_orbit_comparison, discover_orbits
 from drone_capture.ui._launcher import run_menu, run_python
-from scripts.workflow_menu import comparison_menu, reconstruction_menu
+from drone_capture.ui.workflow_menu import comparison_menu, reconstruction_menu
 
 
 ROOT = Path(__file__).resolve().parent
@@ -22,7 +22,7 @@ error_console = Console(stderr=True)
 
 def replay_archive(root: Path) -> None:
     output = root / "data" / "orbit_replay" / f"replay_{datetime.now():%Y%m%d_%H%M%S_%f}"
-    run_python(root, "scripts/replay_orbit.py", "--output", str(output))
+    run_python(root, "-m", "scripts.simulation.replay_orbit", "--output", str(output))
     console.print(f"Rezultati predvajanja so v {output}", style="green", markup=False, soft_wrap=True)
 
 

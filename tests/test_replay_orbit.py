@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 def replay(rows):
-    path = Path(__file__).resolve().parents[1] / "scripts" / "replay_orbit.py"
+    path = Path(__file__).resolve().parents[1] / "scripts" / "simulation" / "replay_orbit.py"
     spec = importlib.util.spec_from_file_location("replay_orbit", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

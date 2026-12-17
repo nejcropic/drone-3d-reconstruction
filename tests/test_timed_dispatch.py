@@ -134,7 +134,7 @@ def test_recorded_synthetic_trial_is_accepted_by_identifier(tmp_path, monkeypatc
     import numpy as np
     from drone_capture.models import OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot
     from drone_capture.storage import calibration
-    from scripts.identify_dynamics import identify
+    from scripts.diagnostics.identify_dynamics import identify
 
     sdk, backend = driver()
     monkeypatch.setattr(calibration, "monotonic", backend.clock.monotonic)

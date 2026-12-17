@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
-from scripts.launch_handoff import LaunchHandoff
+from drone_capture.flight.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
+from drone_capture.flight.launch_handoff import LaunchHandoff
 
 
 def pose(xyz, frame, stamp, *, body=15, stream=1, yaw=0.):

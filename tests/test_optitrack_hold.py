@@ -8,7 +8,7 @@ from drone_capture.models import (
     OptiTrackSnapshot,
     RC,
 )
-from drone_capture._optitrack_hold import _PoseHold
+from drone_capture.flight.optitrack_hold import _PoseHold
 
 
 def pose(*, x=0.0, y=0.0, z=0.0, yaw=0.0, frame=1, received=0.0,

@@ -54,14 +54,14 @@ Shrani tudi prekinjene poskuse. Napake sledenja in kakovost slik oceni po letu.
   neprekinjeno povratno zanko. Časovno sledenje poti s predkrmiljenjem je
   preverjeno samo v simulaciji. Pred letom preveri kalibracijo in pristajanje.
 - [Celoten offline oblet](docs/UPORABA.md#celoten-oblet-brez-strojne-opreme)
-  prek `scripts.acquire_orbit` povezuje dinamiko, watchdog, regulacijo,
+  prek `scripts.simulation.acquire_orbit` povezuje dinamiko, watchdog, regulacijo,
   sintetični video, analizo in rekonstrukcijo. [Meritve](docs/context/MERITVE.md#celoten-simuliran-oblet)
   zajemajo oba načina napredovanja. To ostaja ločen sintetični preizkus.
 - `capture/video_sync.py` omogoča pasivno branje sličic in offline interpolacijo
   poz, tudi pri ponovljenih lokalnih časih prejema. Zakasnitev kamere in
   ekstrinzična kalibracija še nista izmerjeni. Ločena konteksta SDK ostajata
   izključujoča. `video_flight()` združuje video in povratno zanko.
-  `scripts.physical_orbit` uporabi časovno referenco in beleži neprekinjeno.
+  `scripts.flight.physical_orbit` uporabi časovno referenco in beleži neprekinjeno.
   Po fizični potrditvi pristanka izbere poglede in poskusi redko rekonstrukcijo.
 - Offline primerjava 72 obletov pokaže, da nominalni model pri 36 mm/s
   še sprejme 60/60 pogledov, pri 48 mm/s pa le 2/60. Nobena hitrost ni
@@ -69,7 +69,7 @@ Shrani tudi prekinjene poskuse. Napake sledenja in kakovost slik oceni po letu.
 - Offline adaptivna referenca pri 36 mm/s izboljša uspeh s 3/12 na 9/12,
   vendar visoko ojačeni model z zakasnitvijo ne zaključi poti. Praktična
   optimizacija zahteva identifikacijo dinamike; fizični let ostaja odprt.
-- Offline `scripts.identify_dynamics` oceni odziv na izoliran RC impulz
+- Offline `scripts.diagnostics.identify_dynamics` oceni odziv na izoliran RC impulz
   iz ločenih časovno usklajenih dnevnikov. Sintetični preizkus je uspešen;
   decembrski zapisi ne zadoščajo. Pasivni snemalnik in časovni callback SDK
   sta povezana z identifikacijo. Laboratorijski meni zbira ločene impulze
@@ -77,7 +77,7 @@ Shrani tudi prekinjene poskuse. Napake sledenja in kakovost slik oceni po letu.
   preslikavo za preizkus +10 cm. SDK ročni EMERGENCY in zadržanje povezave
   ob nepotrjenem pristanku sta preizkušena v simulaciji. Fizična validacija
   nove vstopne točke in kalibracija ostajata odprti.
-- Offline nadzor povezav `scripts.recovery_watchdog` pri 20 Hz poveže
+- Offline nadzor povezav `scripts.simulation.recovery_watchdog` pri 20 Hz poveže
   regulator in avtomat obnove s simuliranim UDP. Med izpadom zamrzne
   pot in zajem. Veljajo največ 5 s, trije poskusi SDK in prvotni rok leta.
   [Meritve](docs/context/MERITVE.md#offline-nadzor-povezav) vključujejo

@@ -15,9 +15,10 @@ from drone_capture import config, logging_config
 from drone_capture.hardware import optitrack, wifi
 from drone_capture.hardware import tello as driver
 from drone_capture.storage import calibration
-from scripts import physical_orbit, test_horizontal_hold as hold
-from scripts.analyze_hold_trials import analyze
-from scripts.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
+from scripts.flight import physical_orbit
+from scripts.flight import horizontal_hold as hold
+from scripts.diagnostics.analyze_hold_trials import analyze
+from drone_capture.flight.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
 
 
 @pytest.mark.parametrize("options", [
@@ -122,7 +123,7 @@ def trial(peer, tmp_path, monkeypatch):
 
     monkeypatch.setattr(config, "load_drone_config", lambda _: {"min_battery": 50})
     monkeypatch.setattr(config, "load_optitrack_config", lambda _: {"rigid_body_id": 15})
-    monkeypatch.setattr(hold, "__file__", str(tmp_path / "scripts" / "hold.py"))
+    monkeypatch.setattr(hold, "__file__", str(tmp_path / "scripts" / "flight" / "hold.py"))
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(hold, "monotonic", clock.monotonic)
     monkeypatch.setattr(calibration, "monotonic", clock.monotonic)

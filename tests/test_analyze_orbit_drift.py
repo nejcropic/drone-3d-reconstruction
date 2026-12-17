@@ -2,8 +2,8 @@ import csv
 
 import pytest
 
-from scripts.analyze_orbit_drift import analyze
-from scripts.compare_hold_controllers import FIT_GAIN
+from scripts.diagnostics.analyze_orbit_drift import analyze
+from drone_capture.flight.horizontal_hold_math import FIT_GAIN
 
 
 def _write(path, header, rows):
