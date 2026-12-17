@@ -294,6 +294,8 @@ def test_supervised_circle_with_tracking_errors_and_short_hold(rig):
     assert all(max(map(abs, event)) <= 10 for event in events if type(event) is tuple and len(event) == 4)
     log = (rig.folder / "events.csv").read_text()
     assert "tracking_hold" in log and "tracking_recovered" in log
+    with (rig.folder / "sdk_state.csv").open() as stream:
+        assert len(list(csv.DictReader(stream))) > 1  # onboard state beside OptiTrack
     with (rig.folder / "flight.csv").open() as stream:
         rows = list(csv.DictReader(stream))
     assert all(

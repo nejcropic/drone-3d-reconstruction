@@ -141,18 +141,21 @@ def routes(o, start, yaw):
 def check_touchdown(o, position, velocity, ground_y):
     """Raise if a LAND requested now could touch down outside the volume or inside the object clearance.
 
-    Uses the measured LAND travel (DYNAMICS_2026-12-17.md, section 5). It is an
-    estimate of where the descent ends, not a stopping distance.
+    LAND takes T = 0.7 s + h / 0.38 m/s (DYNAMICS_2026-12-17.md, section 5). The
+    direction of travel during descent is not predictable: on the first orbit
+    attempt it reversed and missed the constant-velocity point by 62 cm. In all
+    three recorded descents the travel stayed below |v|·T + ½·a·T², so the
+    whole disc of that radius must stay protected. Not a stopping distance.
     """
     t = land_travel_s(position[1] - ground_y)
-    margin = 0.5 * LAND_DRIFT_ACCEL_M_S2 * t * t
-    x, z = position[0] + t * velocity[0], position[2] + t * velocity[2]
+    reach = math.hypot(velocity[0], velocity[2]) * t + 0.5 * LAND_DRIFT_ACCEL_M_S2 * t * t
+    x, z = position[0], position[2]
     cx, cz = o["center_xz_m"]
-    inside = all(low + margin < value < high - margin
+    inside = all(low + reach < value < high - reach
                  for value, (low, high) in ((x, o["x_bounds_m"]), (z, o["z_bounds_m"])))
-    if not inside or math.hypot(x - cx, z - cz) - margin <= o["object_radius_m"] + o["clearance_m"]:
-        raise RuntimeError(f"projected_touchdown: LAND now would end near X={x:.3f}, Z={z:.3f} m "
-                           f"(margin {margin:.3f} m), outside the protected orbit volume")
+    if not inside or math.hypot(x - cx, z - cz) - reach <= o["object_radius_m"] + o["clearance_m"]:
+        raise RuntimeError(f"projected_touchdown: LAND now could end up to {reach:.3f} m from X={x:.3f}, "
+                           f"Z={z:.3f} m, outside the protected orbit volume")
 
 
 def plan(config, *, physical=False):
@@ -349,6 +352,7 @@ def _control(drone, tracker, record, result, ground, takeoff_history):
         nonlocal phase, last, paused_since, previous_angle
         check_operator(drone)
         status = drone.telemetry_status()
+        record.sdk_state(status)
         snapshot = tracker.latest_status
         now = monotonic()
         current = _read_pose(snapshot, now, nose_axis=nose_axis)
@@ -494,7 +498,9 @@ def _session(drone, tracker, record, result, fly):
 
     def during_takeoff():
         check_operator(drone)
-        _battery(drone.telemetry_status(), result["min_battery"])
+        status = drone.telemetry_status()
+        record.sdk_state(status)
+        _battery(status, result["min_battery"])
         snapshot = tracker.latest_status
         now = monotonic()
         if now >= result["takeoff_requested_at"] + min(TAKEOFF_TIMEOUT_S, result["flight_budget_s"]):

@@ -29,7 +29,7 @@ def outward(degrees):
 class FakeFlight:
     """20 Hz RC loop, 100 Hz poses; LR/FB/UD/yaw act through the modelled response."""
 
-    def __init__(self, monkeypatch, *, lr_gain=FIT_GAIN, deadband=0, drift_dir=outward(30), launch_r=.85):
+    def __init__(self, monkeypatch, *, lr_gain=FIT_GAIN, deadband=0, drift_dir=outward(30), launch_r=.8):
         self.lr_gain, self.deadband = lr_gain, deadband
         self.drift = (DRIFT * drift_dir[0], DRIFT * drift_dir[1])
         self.now = 0.
@@ -86,6 +86,9 @@ class FakeFlight:
         self.rows.append(row)
 
     def dispatched(self, *args):
+        pass
+
+    def sdk_state(self, status):
         pass
 
     def advance(self, command):

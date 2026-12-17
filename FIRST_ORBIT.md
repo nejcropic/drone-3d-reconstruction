@@ -13,7 +13,7 @@ pravila: [VARNOST_LETENJA.md](docs/context/VARNOST_LETENJA.md#nadzor-enega-kroga
 | Pot CLI → pristanek, odpovedi (sledenje, SDK, video, operater, baterija, meje) | pytest s simuliranim SDK/NatNet |
 | Regulator na modelu odziva tega drona (FB+10: 1,29 cm/s na RC, τ 1,3 s, zamik 0,29 s) z driftom 8,5 cm/s ob prevzemu | offline: umiritev v 7–9 s, največji odmik 16–20 cm, napaka v krogu ≤ 11 cm, krog 360° |
 | LR odziv | **ni izmerjen.** Model: LR = FB, LR mrtvo območje ±4 in LR 2× FB uspejo; LR ≤ 0,6× FB pristane brez kroga |
-| Fizični let po teh spremembah | **ni izveden** |
+| Fizični let po teh spremembah | 1 poskus, pristal pred prevzemom (glej spodaj) |
 
 Prejšnja privzeta preslikava (Janov model) je bila za ta dron približno 7,6× prešibka.
 V modelu je to povzročilo nasičeno nihanje do 7 cm z ukazi ±10. Stari način `--launch-recovery`
@@ -29,12 +29,33 @@ je držal vzletišče z RC ±4, kar 8–9 cm/s drifta ne premaga. Oboje je nadom
 - **Vzletišče:** približno 0,85 m od središča predmeta po diagonali kvadra, nos
   proti središču. Pri sedanjem središču (X −0,7309, Z −1,6242) so možne točke
   (−1,33; −2,23), (−0,13; −2,23), (−1,33; −1,02) ali (−0,13; −1,02).
-  Razlog: do ACK vzleta (do 3,7 s) dron brez ukazov odplava 8–9 cm/s,
-  pristanek pa doda še 2,7 s in 10–12 cm rezerve. Bližje kroga ali robu
-  program že med vzletom zahteva LAND (`projected_touchdown`).
-- 17. 12. je drift kazal nazaj in desno glede na nos. Pri nosu proti središču
-  nazaj pomeni stran od predmeta. Če let konča s `projected_touchdown`, iz
-  `poses.csv` preberi smer drifta in vzletišče premakni v nasprotno smer.
+  Program zahteva LAND, ko krog možnega dotika (|v|·T + rezerva, pri 10 cm/s
+  in 1 m višine približno 0,48 m) ne ostane v kvadru in zunaj valja predmeta.
+
+## Prvi fizični poskus 17. 12. (`first-orbit-02`)
+
+- Vzlet ob 0,676 m od središča, nos proti središču (yaw −86°), baterija 88 %.
+  **ACK vzleta ni prišel v 8 s**, zato je program zahteval LAND brez RC.
+  Regulator ni nikoli prevzel; `rc.csv` je prazen. LR/FB iz tega leta ni merljiv.
+- Dvig v 2,8 s na 0,99 m, nato posedanje na 0,70 m. Drift brez ukazov
+  10 cm/s desno in 4 cm/s nazaj glede na nos (povprečje 3–8 s), ob LAND 15,6 cm/s.
+  Odmik od vzletišča ob LAND 66 cm, ob dotiku 71 cm, 12 cm od roba −Z.
+  Nič poz ni bilo neveljavnih. Video je bil brez izgub (528 sličic), redki COLMAP je
+  registriral 9/9 izbranih slik.
+- Med spustom se je smer obrnila, zato je točka s konstantno hitrostjo zgrešena za 62 cm.
+  Pravilo je zato zdaj krožno, ne smerno. Ponovitev tega zapisa s krožnim pravilom
+  pristane pri katerem koli vzletišču ali smeri v tem kvadru v 2–4,4 s.
+- **Posledica:** pri tem driftu (≈ 1 m v 8 s brez ukazov) kvader ±1,25 m ne
+  dopušča varnega začetka. Programska oprema pred ACK ne more ukazovati.
+  Treba je zmanjšati drift. Vsi trije leti (17. 12.) so imeli zasuk −83° do −86°
+  in drift nazaj ali desno glede na nos. To ustreza pristranskosti IMU ali trima,
+  pa tudi okolju (sijajna bela miza, VPS). Ti možnosti še nista ločeni.
+- **Pred naslednjim letom:** v aplikaciji Tello izvedi kalibracijo IMU in
+  težišča, pod območje položi mat podlago z izrazito teksturo in vzleti z
+  drugačnim zasukom (npr. diagonalna točka zgoraj). Isti ukaz `fly` je hkrati
+  preizkus: let samodejno pristane, če drift ogroža prostor. Nov `sdk_state.csv`
+  zabeleži vgx/vgy drona ob OptiTracku. Če je vgx/vgy ≈ 0 pri 10 cm/s
+  dejanske hitrosti, gre za napako ocenjevalnika (VPS).
 
 ## 2. Nastavitve
 
@@ -114,6 +135,7 @@ Profili `visual`, `metric` in `full` so opisani v [UPORABA.md](docs/UPORABA.md#e
    `tracking_*`, primerjaj v `rc.csv` in `poses.csv` LR ukaze s hitrostjo v
    desno. Šele z izmerjenim razmerjem LR/FB popravi stolpec LR v odzivu
    (lokalna preslikava), ne meje RC.
-2. Projekcija dotika temelji na dveh spustih; pristanek ob napaki je še vedno lahko 10–20 cm dlje.
+2. **Drift med vzletom** (zgoraj) je trenutna blokada. Projekcija dotika temelji na treh spustih.
 3. Časovni zamik kamere in odmik kamere nista izmerjena (metrična poravnava).
 4. Zamuda RC pri videu v 260 s letu: dovoljeno 0,2 s; preveri `rc.csv` po letu.
+5. ACK vzleta: 4,0 s, 5,7 s in več kot 8 s. Rok 8 s je ostal nespremenjen.

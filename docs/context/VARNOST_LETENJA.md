@@ -188,10 +188,12 @@ ACK ne odpravi te zahteve. Tipke med blokiranim klicem niso odzivne.
 ima eno pot ([FIRST_ORBIT.md](../../FIRST_ORBIT.md)). Med blokiranim čakanjem
 na ACK vzleta (firmware, 1,7–3,7 s lebdenja brez ukazov) lastniška nit
 preverja operaterja, baterijo, rok 8 s, zveznost poz, kvader obleta, valj
-objekta in **projekcijo dotika**: če bi LAND, zahtevan zdaj, po izmerjenem
-času spusta (0,7 s + h/0,38 m/s) in s hitrostjo zadnjih 250 ms z rezervo
-½·0,03 m/s²·T² končal zunaj kvadra ali v valju `object_radius_m + clearance_m`,
-se zahteva LAND brez RC. Isto preverjanje velja ob prevzemu in med
+objekta in **projekcijo dotika**: LAND brez RC se zahteva, ko krog s
+polmerom |v|·T + ½·0,03 m/s²·T² okoli trenutne poze (T = 0,7 s + h/0,38 m/s,
+v iz zadnjih 250 ms) ni več v kvadru zunaj valja `object_radius_m + clearance_m`.
+Smer gibanja med spustom ni napovedljiva: 17. 12. pri prvem obletu se je
+obrnila in točko s konstantno hitrostjo zgrešila za 62 cm; razdalja je v vseh
+treh spustih ostala pod |v|·T + ½·a·T². Isto preverjanje velja ob prevzemu in med
 stabilizacijo. Laboratorijski radij 0,5 m okoli vzletišča velja samo za
 preizkus držanja točke, ne za oblet; oblet uporablja svoj preverjeni kvader.
 
