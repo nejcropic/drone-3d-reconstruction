@@ -27,12 +27,12 @@ def _required_section(path: Path, name: str) -> dict:
 def load_drone_config(path: Path) -> dict:
     drone = _required_section(path, "drone")
     host = drone.get("host")
-    battery = drone.get("min_baterry")
+    battery = drone.get("min_battery_percent")
     quality = drone.get("camera_quality", 1)
     if not isinstance(host, str) or not host.strip():
         raise ValueError("drone.host mora biti neprazen niz.")
     if type(battery) is not int or not 1 <= battery <= 100:
-        raise ValueError("drone.min_baterry mora biti celo število od 1 do 100.")
+        raise ValueError("drone.min_battery_percent mora biti celo število od 1 do 100.")
     if type(quality) is not int or not 1 <= quality <= 5:
         raise ValueError("drone.camera_quality mora biti celo število od 1 do 5.")
     photo_quality = drone.get("photo_quality", "high")
@@ -100,17 +100,17 @@ def load_trajectory_config(path: Path) -> dict:
 
 def load_offline_orbit_config(path: Path) -> dict:
     """Validate simulation-only settings. There is no hardware mode."""
-    settings = _required_section(path, "offline_orbit")
+    settings = _required_section(path, "simulation")
     keys = {"speed_m_s", "yaw_rate_deg_s", "ramp_seconds", "adaptive", "seed", "deadline_seconds"}
     if settings.keys() != keys:
-        raise ValueError(f"Unexpected or missing offline_orbit keys: {settings.keys() ^ keys}")
+        raise ValueError(f"Unexpected or missing simulation keys: {settings.keys() ^ keys}")
     if type(settings["adaptive"]) is not bool or type(settings["seed"]) is not int:
         raise ValueError("Expected boolean adaptive and integer seed.")
     for key in keys - {"adaptive", "seed"}:
         value = settings[key]
         if type(value) not in (int, float) or not math.isfinite(value) or value < 0 or (
                 value == 0 and key != "ramp_seconds"):
-            raise ValueError(f"Invalid offline_orbit.{key}")
+            raise ValueError(f"Invalid simulation.{key}")
     return settings
 
 

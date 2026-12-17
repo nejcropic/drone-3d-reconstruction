@@ -13,15 +13,15 @@ class ConfigTests(unittest.TestCase):
         self.path = Path(directory.name) / "config.yaml"
 
     def test_shared_config_can_construct_public_driver(self):
-        self.path.write_text('drone:\n  host: "192.168.10.1"\n  min_baterry: 50\n  photo_quality: low\n',
+        self.path.write_text('drone:\n  host: "192.168.10.1"\n  min_battery_percent: 50\n  photo_quality: low\n',
                              encoding="utf-8")
         driver = TelloDriver(**load_drone_config(self.path))
         self.assertEqual(driver.photo_quality, "low")
         self.assertIsNone(driver._current)
 
     def test_invalid_settings_rejected_before_driver_construction(self):
-        for settings in ('min_baterry: true', 'min_baterry: 0', 'camera_quality: 6', 'photo_quality: 5'):
-            battery = "" if settings.startswith("min_baterry:") else "  min_baterry: 50\n"
+        for settings in ('min_battery_percent: true', 'min_battery_percent: 0', 'camera_quality: 6', 'photo_quality: 5'):
+            battery = "" if settings.startswith("min_battery_percent:") else "  min_battery_percent: 50\n"
             self.path.write_text(f'drone:\n  host: "192.168.10.1"\n{battery}  {settings}\n', encoding="utf-8")
             with self.subTest(settings=settings), self.assertRaisesRegex(ValueError, settings.split(":")[0]):
                 load_drone_config(self.path)

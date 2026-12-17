@@ -23,7 +23,11 @@ Prva stabilna verzija po laboratorijskih poskusih 15. in 17. decembra.
   in `scripts/reconstruction`. `scripts.test_horizontal_hold` je `scripts.flight.horizontal_hold`.
 - Meni rekonstrukcije je `drone_capture.ui.workflow_menu`.
 - Identificiran odziv FB (`FIT_GAIN`, `FIT_TAU`, `FIT_DELAY`) je v `horizontal_hold_math`.
-- Oblet: RC ±20, Kp 1,5, Kd 1,0 (izbrano na modelu odziva).
+- Oblet: RC ±20, Kp 1,5, Kd 1,0 (izbrano na modelu odziva), nastavljivo v
+  `physical_orbit.controller` (`kp`, `kd`, `rc_limit`) z validacijo.
+- `config.yaml` je urejen po sklopih (strojna oprema, fizični oblet, simulacija, zajem).
+  Preimenovano: `drone.min_baterry` → `drone.min_battery_percent`, `offline_orbit` →
+  `simulation`. Neuporabljeni `drone.camera_quality` je odstranjen iz YAML (privzeto 1).
 - Zahtevan je Python 3.12 ali novejši.
 - Dokumentacija je skrajšana in prestrukturirana (`docs/`, `docs/lab/`, `docs/reference/`).
 

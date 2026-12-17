@@ -26,6 +26,8 @@ from scripts.reconstruction import analyze_physical_orbit as analysis
 from drone_capture.flight import orbit_recording
 from scripts.flight import physical_orbit as orbit
 
+RC_LIMIT = yaml.safe_load((orbit.ROOT / "config.yaml").read_text(encoding="utf-8"))["physical_orbit"]["controller"]["rc_limit"]
+
 
 @pytest.fixture
 def config(tmp_path):
@@ -60,6 +62,12 @@ def test_plan_and_hardware_gates(config, monkeypatch, tmp_path):
         ("battery_percent_per_minute", 301),
         ("speed_m_s", 0.3),
         ("yaw_rate_deg_s", float("nan")),
+        ("controller", None),
+        ("controller", {"kp": 1.5, "kd": 1.0}),
+        ("controller", {"kp": 0, "kd": 1.0, "rc_limit": 20}),
+        ("controller", {"kp": 1.5, "kd": -1, "rc_limit": 20}),
+        ("controller", {"kp": 1.5, "kd": 1.0, "rc_limit": 20.0}),
+        ("controller", {"kp": 1.5, "kd": 1.0, "rc_limit": 101}),
     ):
         config.write_text(yaml.safe_dump(settings | {"physical_orbit": settings["physical_orbit"] | {key: value}}))
         with pytest.raises((ValueError, RuntimeError)):
@@ -166,7 +174,7 @@ def rig(tmp_path, clock, monkeypatch, config):
             sleep(0.01)
 
     driver = TelloDriver()
-    driver._sdk = _SdkDriver(rc_limit=orbit.RC_LIMIT, backend_factory=lambda host: backend, clock=clock.monotonic, sleep=advance)
+    driver._sdk = _SdkDriver(rc_limit=RC_LIMIT, backend_factory=lambda host: backend, clock=clock.monotonic, sleep=advance)
     answers = ["VZLET", "PRISTAL"]
 
     def reply(prompt):
@@ -291,7 +299,7 @@ def test_supervised_circle_with_tracking_errors_and_short_hold(rig):
     with (rig.folder / "rc.csv").open() as stream:
         calls = list(csv.DictReader(stream))
     assert len(calls) > 200 and all(row["status"] == "completed" for row in calls)
-    assert all(max(map(abs, event)) <= orbit.RC_LIMIT for event in events if type(event) is tuple and len(event) == 4)
+    assert all(max(map(abs, event)) <= result["rc_limit"] for event in events if type(event) is tuple and len(event) == 4)
     log = (rig.folder / "events.csv").read_text()
     assert "tracking_hold" in log and "tracking_recovered" in log
     with (rig.folder / "sdk_state.csv").open() as stream:
