@@ -1,90 +1,76 @@
 # Trenutno stanje projekta
 
-Posodobljeno 13. decembra 2026. Kratek vstopni dokument za nadaljevanje dela.
-Navodila uporabe so v [README](README.md), pravila dela v [AGENTS](AGENTS.md).
+Posodobljeno 17. decembra 2026 (verzija 0.2.0). Kratek vstopni dokument za nadaljevanje
+dela. Uporaba je v [README](README.md) in [docs/UPORABA.md](docs/UPORABA.md), pravila
+dela v [AGENTS.md](AGENTS.md).
 
-## Cilj in trenutna faza
+## Cilj
 
-Tello + OptiTrack → zajem statičnega objekta → COLMAP/Gaussian splatting →
-metrična vizualna in trkovna geometrija za MuJoCo.
+Tello + OptiTrack → nadzorovan oblet statičnega objekta z zajemom videa → COLMAP in
+Gaussian splatting → metrična vizualna in trkovna geometrija za MuJoCo. Seminar zahteva
+vsaj tri osnovne in tri izboljšane ponovitve, primerjavo sledenja, časa, slik in
+rekonstrukcije, model Gaussian splatting, paket MuJoCo, članek, PPTX in video.
 
-Pripravljena je modularna knjižnica za krmiljenje, zajem in offline analizo.
-Pasivni sprejem poz iz OptiTracka je laboratorijsko preverjen. COLMAP je iz domačega
-ročnega zajema zgradil redki model prizora. Lastni samodejni oblet s Tellom in
-rekonstrukcija objekta iz tega obleta ostajata odprta.
+## Trenutna prioriteta
 
-## Kaj deluje in kaj ostaja odprto
+Stabilizirati fizični prevzem po vzletu, horizontalno držanje položaja in obnovo, šele
+nato oblet. **Blokada je lastni drift Tella**, ne regulator:
 
-- SDK status, kratek hover in video ter native originalni JPEG so strojno preizkušeni.
-- JPEG low/high:2592×1936; video_frame:960×720. JPEG vizualno ohrani več podrobnosti.
-  Firmware zavrača video bitrate/resolution nastavitve. Branje video cachea ni
-  primerljivo s celotnim časom zahteve JPEG.
-- Zajem/meritve/CSV, primerjava slik, skupni YAML, logging in samodejni Wi-Fi so pripravljeni.
-- OptiTrack je v laboratoriju sprejel veljavno pozo TELLO_RB (ID 15).
-  Zapis je v 18,094 s zbral 2172 meritev. Os +Y kaže navzgor. Podrobnosti in
-  odprta vprašanja o vodoravnih smereh so v [meritvah](docs/context/MERITVE.md).
-- `OptiTrackDriver.reconnect()` ponovno odpre pasivni sprejem NatNet. Offline
-  primer `examples.drone.simulate_optitrack_hold` preverja držanje točke pri 20 Hz
-  ter nadaljevanje proti istemu cilju po kratkem izpadu sledenja z umetnimi pozami.
-- Native foto timeout se pojavlja tudi med letom, kljub odgovoru na ukaz in živi
-  telemetriji. Premor0.5s ni rešitev; vzrok ostaja neznan.
-- Ločena laboratorijska pristanka sta uspela. Foto let183705 je zajel9/15 slik,
-  nato timeout; njegov dnevnik ne vsebuje konca pristanka. Let ostaja eksperimentalen.
-- V treh [poskusih 10. decembra](docs/context/MERITVE.md#sledenje-10-decembra-2026)
-  dron ni dosegel cilja +10 cm znotraj 2 cm. Popravljen SDK preizkus uporablja
-  neprekinjeno povratno zanko. Časovno sledenje poti s predkrmiljenjem je
-  preverjeno samo v simulaciji. Pred letom preveri kalibracijo in pristajanje.
-- Na Janovem arhivskem obletu je hibridni izbor z oknom ±2° registriral vseh
-  30 slik in glede na izbor po sredini zvišal mediano ostrine za 13 %.
-  Razlika v številu 3D-točk v izrezu se je med zagonoma obrnila.
-  [Primerjava](docs/LABORATORIJSKI_NACRT_2026-12-03.md#hibridni-izbor-po-kotu-in-ostrini)
-- Offline predvajanje Janovih poz beleži odločitve o upočasnitvi in zajemu.
-  Ob umetnih izpadih blokira zajem in nadaljuje po treh svežih pozah.
-  [Predvajanje](docs/LABORATORIJSKI_NACRT_2026-12-03.md#offline-predvajanje-pravil-prilagodljivega-obleta)
-- Pripravljen je paket Janovih slik za Splatfacto. MuJoCo je na testni mreži
-  potrdil merilo, orientacijo in stik s tlemi. Učenje in metrična rekonstrukcija
-  dejanskega objekta ostajata odprta.
-  [Podatki in test](docs/LABORATORIJSKI_NACRT_2026-12-03.md#priprava-podatkov-za-splatfacto-in-preizkus-mujoco)
+- 17. 12. je dron pred ACK vzleta 1,7–5 s lebdel brez vodenja in odplaval 8–18 cm/s
+  (v `flight20` do 0,56 m/s). `sdk_state` je med tem poročal vgx = vgy = 0, zato VPS
+  gibanja ne vidi. Hipoteza: podlaga ali osvetlitev (sijajna bela miza, IR OptiTracka).
+  [Zapis 17. 12.](docs/lab/2026-12-17.md), [dinamika](docs/lab/2026-12-17_dinamika.md)
+- V `flight20` sta bila preslikava in predznaki pravilni (120/120 ukazov), a drift je
+  presegel avtoriteto RC 10; LAND brez zaviranja je dron odnesel 1,36 m čez mejo.
+  [Analiza](docs/lab/2026-12-17_flight20.md)
+- Janov uspešni oblet ima skladen odziv (τ, mrtvi čas) in drift < 1 cm/s; LR je šibkejši
+  od FB. [Janov let](docs/lab/2026-12-17_jan_let.md)
+- Oblet zdaj uporablja RC ±20, Kp 1,5, Kd 1,0 (izbrano na modelu, ne izmerjeno).
+- **Naslednji fizični korak:** [diagnostika drifta](docs/DIAGNOSTIKA_DRIFTA.md) T0–T3
+  na tleh in mat podlagi po kalibraciji IMU. Oblet je smiseln šele, ko drift brez RC
+  ostane pod ~8 cm/s.
 
-## Preberi samo dokument za trenutno nalogo
+## Kaj je preverjeno
+
+| Področje | Dokaz |
+|---|---|
+| SDK status, hover, video; native JPEG (2592×1936) | strojno |
+| OptiTrack NatNet unicast, TELLO_RB ID 15, +Y navzgor | strojno ([meritve](docs/MERITVE.md#optitrack--laboratorijsko-preverjanje-5-11-2026)) |
+| Fizični oblet: nadzor vzleta, prevzem, umiritev, meje, LAND, PRISTAL | pytest s simuliranim SDK/NatNet; 4 fizični poskusi brez kroga |
+| Projekcija dotika LAND (0,7 s + h/0,38 m/s) | dva izmerjena spusta |
+| Odziv FB: K 0,0129 m/s/RC, τ 1,30 s, zamik 0,29 s | en impulz FB+10 (15. 12.); LR ni identificiran |
+| Offline oblet, watchdog povezav, adaptivno napredovanje | samo simulacija |
+| COLMAP na Janovih slikah (30/30, 0,53 px), priprava dataseta | offline na realnih slikah |
+| Sim(3) poravnava, izvoz in trki MuJoCo | samo sintetični podatki |
+
+## Odprto
+
+1. Vzrok drifta (podlaga, IMU, osvetlitev) in drift pod ~8 cm/s.
+2. Odziv LR in FB v obeh smereh pri |RC| 4–20 ter mrtvo območje.
+3. En celoten fizični krog z zapisom videa in poz.
+4. Časovni zamik kamere in odmik kamere od telesa (pogoj za metrično poravnavo).
+5. Učenje Splatfacto in gosta rekonstrukcija na lastnem zajemu.
+6. Native foto timeout med letom (vzrok neznan); video zajem je trenutna pot.
+
+## Kje je kaj
 
 | Naloga | Dokument |
 |---|---|
-| API, moduli, protokoli, CSV in pomen nastavitev | [Arhitektura](docs/context/ARHITEKTURA.md) |
-| Spremembe leta, pristanka, watchdoga ali cleanupa | **[Varnost letenja in incident](docs/context/VARNOST_LETENJA.md)** |
-| Dokazi kakovosti, hitrosti, timeoutov in poti sej | [Meritve](docs/context/MERITVE.md) |
-| Janova rešitev, koordinatni sistem in vprašanja mentorju | [Pregled izhodišča](docs/PREGLED_IZHODISCA.md) |
-| Domači poskusi, naslednji koraki in dvourni obisk | [Laboratorijski načrt](docs/LABORATORIJSKI_NACRT_2026-12-03.md) |
-| Izvorna navodila paketa | [Začni tukaj](docs/00_ZACNI_TUKAJ_NEJC.md) |
-
-## Naslednji koraki
-
-Analiza lastnih obletov lahko izvozi interaktivni 3D graf iz `flight.csv`
-neposredno v mapo seje. Ko bo pripravljen samodejni zajem, naj uporabi isti
-izvoz po koncu seje. [Uporaba](docs/UPORABA.md#primerjava-obletov)
-
-1. Doma primerjati krog in vijačnico okoli vaze pri podobnem številu pogledov
-   in z enakimi nastavitvami rekonstrukcije.
-2. V laboratoriju na tleh potrditi vodoravne smeri pri dveh zasukih in izmeriti
-   odmik kamere od TELLO_RB. Pred obletom povezati beleženje poz in zajema ter
-   preveriti držanje položaja in varnostne odzive.
-3. Ločeno primerjati JPEG z video sličicami na podobni poti in osnovni krog z
-   izboljšano potjo pri istem načinu zajema. Pred ponovitvijo foto leta preveriti
-   dopolnjeno beleženje pristanka po foto napaki.
-
-Seminar zahteva vsaj tri osnovne in tri izboljšane ponovitve na statičnem objektu,
-primerjavo sledenja, časa, slik in rekonstrukcije, model Gaussian splatting,
-metrični paket MuJoCo, štiristranski članek, PPTX in video do dveh minut.
-Janov baseline:150 slik, zaključen oblet19.428s; FAIL je ocena Y/yaw meril,
-ne nedokončan let. Končni naučeni checkpoint in uporabna mreža nista priložena.
+| Ukazi in meniji | [docs/UPORABA.md](docs/UPORABA.md) |
+| Operaterski postopek obleta | [docs/PRVI_OBLET.md](docs/PRVI_OBLET.md) |
+| Spremembe leta, pristanka, watchdoga ali cleanupa | **[docs/VARNOST_LETENJA.md](docs/VARNOST_LETENJA.md)** |
+| Moduli, API, protokoli, časovni model | [docs/ARHITEKTURA.md](docs/ARHITEKTURA.md) |
+| Meritve zajema, sledenja in simulacij | [docs/MERITVE.md](docs/MERITVE.md) |
+| Laboratorijski zapisi in analize letov | [docs/lab/](docs/lab/) |
+| Naloga seminarja in izhodiščna navodila mentorja | [docs/reference/](docs/reference/) |
 
 ## Stalne omejitve
 
-Javni API je hardware/tello.py:TelloDriver; en protokol na sejo, po menjavi ponovni
-vklop drona. Config vrednosti so uporabnikove (SSID iz YAML, ključ min_baterry).
-Pred posegi v let preberi varnostni dokument; ACK ni dokaz fizičnega pristanka.
-Testi pytest so simulirani, razen izrecno opisanih strojnih dokazov.
-Ohrani _old/, data/, izvorne dokumente, .venv/.uv-cache in uporabnikove premike.
+- Javni gonilnik je `drone_capture.hardware.tello.TelloDriver`. En protokol na sejo,
+  po menjavi ponovni vklop drona. ACK ni dokaz fizičnega pristanka.
+- Vrednosti v `config.yaml` so uporabnikove (tudi zgodovinski ključ `min_baterry`).
+- Testi so simulirani. Simulacijo in fizične meritve vedno poročaj ločeno.
+- Ohrani `_old/`, `data/`, izvorne dokumente, `.venv/`, `.uv-cache/` in uporabnikove premike.
 
-Ta dokument naj ostane kratek. Vsebinske ugotovitve popravljaj v ustreznem
-podrobnem dokumentu; ne pripenjaj kronoloških dnevnikov in zastarelih števil testov.
+Ta dokument naj ostane kratek. Ugotovitve zapisuj v ustrezni podrobni dokument ali nov
+zapis v `docs/lab/`; tu posodobi samo stanje in odprte točke.

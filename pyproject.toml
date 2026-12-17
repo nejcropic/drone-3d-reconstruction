@@ -1,8 +1,8 @@
 [project]
 name = "drone-capture"
-version = "0.1.0"
-description = "Tello Wi-Fi/UDP driver for the drone reconstruction seminar"
-requires-python = ">=3.11"
+version = "0.2.0"
+description = "OptiTrack-guided Tello flight, image capture and offline 3D reconstruction"
+requires-python = ">=3.12"
 dependencies = [
     "djitellopy==2.5.0",
     "numpy>=2.4.6",

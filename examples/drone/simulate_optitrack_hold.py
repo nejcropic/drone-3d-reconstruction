@@ -1,6 +1,6 @@
 """Zagon brez drona in NatNet: prikaz popravkov, obnove sledenja in prekinitve."""
 
-from drone_capture._optitrack_hold import _PoseHold
+from drone_capture.flight.optitrack_hold import _PoseHold
 from drone_capture.models import OptiTrackMeasurement, OptiTrackSampleState, OptiTrackSnapshot
 
 

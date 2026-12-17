@@ -240,7 +240,7 @@ def drone_wifi(config_path: Path, *, backend_factory=WindowsWifi):
         try:
             if preserve_for_operator:
                 logger.error("Wi-Fi ostaja na omrežju Tella; povezave ne obnavljam, ker "
-                             "native pristanek ni potrjen. Najprej fizično preveri dron.")
+                             "pristanek ni potrjen. Najprej fizično preveri dron.")
             elif changed:
                 _restore_connection(wifi, interface, previous, timeout)
         except BaseException as exc:

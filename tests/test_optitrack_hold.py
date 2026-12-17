@@ -8,7 +8,7 @@ from drone_capture.models import (
     OptiTrackSnapshot,
     RC,
 )
-from drone_capture._optitrack_hold import _PoseHold
+from drone_capture.flight.optitrack_hold import _PoseHold
 
 
 def pose(*, x=0.0, y=0.0, z=0.0, yaw=0.0, frame=1, received=0.0,
@@ -210,3 +210,37 @@ def test_recovery_deadline_is_exclusive_and_timeout_latches():
         hold.step(pose(frame=2, received=1.2), now=1.2)
     with pytest.raises(TimeoutError):
         hold.step(pose(frame=3, received=1.21), now=1.21)
+
+
+def test_newer_frame_with_quantised_equal_receive_stamp_is_not_a_tracking_loss():
+    # Windows monotonic() is quantised to 15.6 ms, so two 120 Hz frames can share a stamp.
+    controller = _PoseHold(pose(frame=1, received=1.0))
+    assert controller.step(pose(x=0.001, frame=2, received=1.0), now=1.0) == RC()
+    assert not controller.recovering
+    controller.step(pose(x=0.002, frame=3, received=1.016), now=1.02)
+    assert not controller.recovering and math.isfinite(controller.velocity_xyz_m_s[0])
+
+
+RESPONSE = ((0.0, 0.0129), (0.0129, 0.0))
+
+
+def test_integral_removes_steady_error_and_does_not_wind_up_in_saturation():
+    from drone_capture.trajectory import MotionReference
+
+    target = MotionReference((0.0, 0.0, 0.0), 0.0)
+    plain = _PoseHold(pose(received=0.0), rc_limit=10, horizontal_response=RESPONSE)
+    integral = _PoseHold(pose(received=0.0), rc_limit=10, horizontal_response=RESPONSE, integral_gain=0.1)
+    # A constant 10 cm lag: proportional action alone gives 0.05 m/s, i.e. FB 3.9 -> 4.
+    for i in range(1, 201):
+        sample = pose(x=-0.1, frame=i + 1, received=i / 20)
+        command, boosted = plain.step(sample, now=i / 20, reference=target), \
+            integral.step(sample, now=i / 20, reference=target)
+    assert command == RC(fb=4)
+    assert boosted.fb == 10  # integration stops once P + I reaches the RC cap
+    assert 0.07 < integral._integral[0] < 0.08
+    saturated = _PoseHold(pose(x=-1.0, received=0.0), rc_limit=10, horizontal_response=RESPONSE, integral_gain=0.1)
+    for i in range(1, 201):
+        saturated.step(pose(x=-1.0, frame=i + 1, received=i / 20), now=i / 20, reference=target)
+    assert saturated._integral == (0.0, 0.0)
+    with pytest.raises(ValueError, match="gain"):
+        _PoseHold(pose(), integral_gain=-1.0)

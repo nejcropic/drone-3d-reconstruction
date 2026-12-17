@@ -4,7 +4,7 @@ Connections open on first use. Each session uses one protocol: SDK or native
 photos. Changing protocols requires closing the session and restarting Tello.
 """
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import logging
 import math
 import time
@@ -13,7 +13,7 @@ from ..models import RC
 from ..validation import validate_duration
 from ._photo import Photo, _PhotoDriver
 from ._photo_errors import PhotoCaptureTimeout, PhotoConnectionTimeout
-from ._sdk import _SdkDriver, _run_cleanup
+from ._sdk import _SdkDriver, _cleanup_after, _run_cleanup
 
 __all__ = ["TelloDriver", "RC", "Photo", "PhotoCaptureTimeout", "PhotoConnectionTimeout",
            "validate_duration"]
@@ -31,6 +31,7 @@ class TelloDriver:
         self._selected = None
         self._current = None
         self._active_operation = None
+        self._pending_video = None
 
     @property
     def photo_quality(self):
@@ -80,6 +81,20 @@ class TelloDriver:
     def status(self) -> dict:
         return self._use(self._sdk).status()
 
+    def telemetry_status(self, *, max_age_seconds=0.35):
+        """Inspect cached SDK telemetry without opening a connection."""
+        if self._current is not self._sdk:
+            raise RuntimeError("An open SDK connection is required.")
+        return self._sdk.telemetry_status(max_age_seconds=max_age_seconds)
+
+    def reconnect(self, *, max_attempts=3, timeout_seconds=5.0) -> dict:
+        """Recover the existing SDK session outside active flight/camera operations."""
+        if self._current is not self._sdk:
+            raise RuntimeError("Reconnect requires the already selected SDK transport.")
+        if self._active_operation not in (None, "sdk_landing_unconfirmed"):
+            raise RuntimeError("Reconnect is not allowed during an active operation.")
+        return self._sdk.reconnect(max_attempts=max_attempts, timeout_seconds=timeout_seconds)
+
     def check_rc(self, command: RC) -> None:
         self._sdk.check_rc(command)
 
@@ -113,7 +128,7 @@ class TelloDriver:
 
     @contextmanager
     def _operation(self, adapter, name):
-        if self._active_operation:
+        if self._active_operation or self.sdk_landing_pending:
             raise RuntimeError("Let ali videoprikaz je že aktiven.")
         self._use(adapter)
         self._active_operation = name
@@ -123,6 +138,8 @@ class TelloDriver:
             if (adapter is self._photo
                     and getattr(adapter._hover, "landing_unconfirmed", False) is True):
                 self._active_operation = "native_landing_unconfirmed"
+            elif adapter is self._sdk and adapter.landing_pending is True:
+                self._active_operation = "sdk_landing_unconfirmed"
             else:
                 self._active_operation = None
 
@@ -132,9 +149,54 @@ class TelloDriver:
             yield reader
 
     @contextmanager
-    def flight(self):
-        with self._operation(self._sdk, "flight") as adapter, adapter.flight():
-            yield self
+    def video_flight(self, *, before_takeoff=None, prepare_video=None, on_frame=None,
+                     during_takeoff=None, require_landing_confirmation=False):
+        """Yield a passive sampler. The calling thread retains all SDK commands.
+
+        Optional during_takeoff follows flight() semantics on the owner thread.
+        It may supervise the reply wait but must not dispatch motion commands.
+        """
+        from ..capture.video_sync import VideoFrameSampler
+
+        with self._operation(self._sdk, "video") as adapter:
+            video = ExitStack()
+            with _cleanup_after(video.close):
+                reader = video.enter_context(adapter.camera())
+                sampler = VideoFrameSampler(reader, on_frame=on_frame).start()
+                video.callback(sampler.wait)
+                try:
+                    if prepare_video is not None:
+                        prepare_video(sampler)
+                    options = dict(before_takeoff=before_takeoff,
+                                   require_landing_confirmation=require_landing_confirmation)
+                    if during_takeoff is not None:
+                        options["during_takeoff"] = during_takeoff
+                    with adapter.flight(**options):
+                        self._active_operation = "flight"
+                        yield sampler
+                finally:
+                    # LAND runs first. Keep even streamoff out of operator recovery.
+                    sampler.stop()
+                    if self.sdk_landing_pending:
+                        self._pending_video = video.pop_all()
+
+    @contextmanager
+    def flight(self, *, before_takeoff=None, during_takeoff=None, require_landing_confirmation=False):
+        """Check preflight after the battery query and supervise the SDK reply wait.
+
+        during_takeoff runs on the owner thread. Read cached telemetry only,
+        raise to abort into LAND, or request an explicit operator emergency.
+        With require_landing_confirmation, handle sdk_landing_pending even
+        after normal exit, inside the driver and Wi-Fi contexts.
+        """
+        with self._operation(self._sdk, "flight") as adapter:
+            if before_takeoff is None and during_takeoff is None and not require_landing_confirmation:
+                context = adapter.flight()
+            else:
+                context = adapter.flight(before_takeoff=before_takeoff, during_takeoff=during_takeoff,
+                                         require_landing_confirmation=require_landing_confirmation)
+            with context:
+                yield self
 
     @contextmanager
     def photo_hover(self, *, ground_confirmed=False, max_seconds=90, telemetry_timeout=3):
@@ -202,18 +264,53 @@ class TelloDriver:
         self._require_sdk_flight()
         self._sdk.rc_sequence(commands)
 
-    def rc_feedback(self, sample, *, on_dispatch=None) -> None:
-        """Sample fresh RC at 20 Hz inside flight(), until None or 200 ticks.
+    def rc_feedback(self, sample, *, on_dispatch=None, on_dispatch_timed=None, flight_deadline=None,
+                    max_lateness_s=None) -> None:
+        """Sample fresh RC at 20 Hz until None or 200 ticks by default.
+
+        An explicit absolute monotonic flight_deadline replaces the short test
+        count, preserving per-tick deadlines and the driver's command bounds.
 
         Both sample() and optional on_dispatch(command, status) run synchronously.
-        A completed send is not a drone acknowledgement. Always attempt RC=0 on exit.
+        Optional on_dispatch_timed(command, status, started, completed) records
+        actual SDK feedback calls using the host monotonic clock, not cleanup calls.
+        A completed send is not a drone acknowledgement. Attempt RC=0 on exit
+        only while flight control is still active and permitted.
+        With a flight_deadline, max_lateness_s may relax the half-period slot
+        tolerance for long flights; a later slot still stops the loop.
         """
         self._require_sdk_flight()
-        self._sdk.rc_feedback(sample, on_dispatch=on_dispatch)
+        if flight_deadline is not None:
+            self._sdk.rc_feedback(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed,
+                                  flight_deadline=flight_deadline, max_lateness_s=max_lateness_s)
+        elif on_dispatch_timed is None:
+            self._sdk.rc_feedback(sample, on_dispatch=on_dispatch)
+        else:
+            self._sdk.rc_feedback(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed)
 
     def _require_sdk_flight(self) -> None:
         if self._active_operation != "flight":
             raise RuntimeError("RC je dovoljen samo v aktivnem flight() bloku.")
+
+    @property
+    def sdk_landing_pending(self) -> bool:
+        return self._current is self._sdk and self._sdk.landing_pending is True
+
+    def emergency_stop(self) -> None:
+        """Manual motor cutoff, only on the already selected SDK transport."""
+        if self._current is not self._sdk:
+            raise RuntimeError("EMERGENCY zahteva že odprto SDK povezavo.")
+        self._sdk.emergency_stop()
+
+    def confirm_sdk_landed(self) -> None:
+        """Call only after physically checking the drone and stopped motors."""
+        if not self.sdk_landing_pending or self._active_operation == "flight":
+            raise RuntimeError("Ni zaključenega SDK leta, ki čaka na potrditev.")
+        self._sdk.confirm_landed()
+        self._active_operation = None
+        if self._pending_video is not None:
+            video, self._pending_video = self._pending_video, None
+            video.close()
 
     def land(self) -> None:
         if self._active_operation in ("photo_hover", "laboratory_hover", "native_landing_unconfirmed"):
@@ -222,6 +319,8 @@ class TelloDriver:
             self._use(self._sdk).land()
 
     def close(self) -> None:
+        if self._current is self._sdk:
+            self._sdk._ready()  # Reject a foreign thread before detaching the session.
         if self._active_operation == "native_landing_unconfirmed":
             error = RuntimeError(
                 "Native povezava ostane odprta: pristanek ni potrjen. "
@@ -248,7 +347,10 @@ class TelloDriver:
             if self._current is not None:
                 self._current.close()
         finally:
-            self._selected = None
-            self._current = None
-            self._opened = False
-            self._active_operation = None
+            if self.sdk_landing_pending:
+                self._active_operation = "sdk_landing_unconfirmed"
+            else:
+                self._selected = None
+                self._current = None
+                self._opened = False
+                self._active_operation = None

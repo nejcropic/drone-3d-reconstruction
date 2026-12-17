@@ -1,0 +1,91 @@
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from drone_capture.ui import workflow_menu as menu
+
+
+def prompts(monkeypatch, *, texts=(), selections=()):
+    t, s = iter(texts), iter(selections)
+    monkeypatch.setattr(menu, "text", lambda *a, **k: next(t))
+    monkeypatch.setattr(menu, "select", lambda *a, **k: next(s))
+
+
+def test_basic_image_menu_uses_locked_environment_and_safe_arguments(tmp_path, monkeypatch):
+    (tmp_path / "my photos").mkdir()
+    prompts(monkeypatch, texts=["tmp/model", '"my photos"', "5"],
+            selections=["Mapa fotografij", "Osnovni – COLMAP in dataset"])
+    command = menu.reconstruction_command(tmp_path)
+    assert command[:7] == ["uv", "run", "--locked", "--with", "pycolmap==4.2.1", "python", "-m"]
+    assert command[7:] == ["scripts.reconstruction.process_orbit", str(tmp_path / "my photos"), str(tmp_path / "tmp/model"),
+                            "--profile", "basic", "--stride", "5", "--selection-delay", "0.0", "--images-only"]
+    assert not (tmp_path / "tmp/model").exists()
+
+
+def test_resume_preserves_selection(tmp_path, monkeypatch):
+    source = tmp_path / "session"
+    source.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "workflow.json").write_text(json.dumps({"input": {"source": str(source), "images_only": False,
+        "stride": 3, "selection_delay_seconds": .04}}))
+    prompts(monkeypatch, texts=["work", "", ""], selections=["Vizualni – Gaussian splatting"])
+    command = menu.reconstruction_command(tmp_path)
+    assert command[-6:] == ["--profile", "visual", "--stride", "3", "--selection-delay", "0.04"]
+    assert str(source) in command and "--images-only" not in command
+
+
+def test_metric_profile_requires_explicit_values(tmp_path, monkeypatch):
+    (tmp_path / "session").mkdir()
+    prompts(monkeypatch, texts=["work", "session", "1", ".04", "camera.json", "-1 -1 0 1 1 1", ".1 .2 .3", "mesh.ply"],
+            selections=["Fizični zajem", "Metrični – mesh in MuJoCo", "Kalibracija kamere (JSON)"])
+    command = menu.reconstruction_command(tmp_path)
+    assert "mujoco==3.3.7" in command
+    assert command[command.index("--calibration") + 1] == str(tmp_path / "camera.json")
+    assert command[command.index("--bounds") + 1:command.index("--size-m")] == ["-1.0", "-1.0", "0.0", "1.0", "1.0", "1.0"]
+    assert command[-2:] == ["--mesh", str(tmp_path / "mesh.ply")]
+    assert "--colmap" not in command
+
+
+def test_cancel_and_invalid_inputs_never_launch(tmp_path, monkeypatch):
+    def fail(*a, **k):
+        pytest.fail("unexpected subprocess")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    def cancel(*a, **k):
+        raise menu.Cancelled
+    monkeypatch.setattr(menu, "text", cancel)
+    menu.reconstruction_menu(tmp_path)
+    menu.comparison_menu(tmp_path)
+    prompts(monkeypatch, texts=["work", "missing", "1"], selections=["Mapa fotografij"])
+    menu.reconstruction_menu(tmp_path)
+
+
+@pytest.mark.parametrize("hold", [False, True])
+def test_compare_menu_dispatch(tmp_path, monkeypatch, hold):
+    for name in ("first", "second session"):
+        (tmp_path / name).mkdir()
+    prompts(monkeypatch, texts=['first; "second session"', "report"])
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda command, **kw: calls.append((command, kw)))
+    menu.comparison_menu(tmp_path, hold=hold)
+    command, kwargs = calls[0]
+    assert kwargs == {"cwd": tmp_path, "check": True}
+    assert command[1:5] == ["-m", "scripts.diagnostics.analyze_hold_trials" if hold else "scripts.reconstruction.compare_workflows",
+                             str(tmp_path / "first"), str(tmp_path / "second session")]
+    assert command[5:] == ([] if hold else ["--output", str(tmp_path / "report")])
+
+
+def test_bad_numeric_input():
+    with pytest.raises(ValueError):
+        menu.numbers("1 nan 3", 3)
+
+
+def test_visual_menu_configures_quick_training_and_environment(tmp_path, monkeypatch):
+    (tmp_path / "photos").mkdir()
+    prompts(monkeypatch, texts=["work", "photos", "1", "1000", 'Nerfstudio env/Scripts'],
+            selections=["Mapa fotografij", "Vizualni – Gaussian splatting"])
+    command = menu.reconstruction_command(tmp_path)
+    assert command[-4:] == ["--train-iterations", "1000", "--nerfstudio-bin", str(tmp_path / "Nerfstudio env/Scripts")]

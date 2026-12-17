@@ -6,7 +6,7 @@ from itertools import islice
 import math
 import sys
 
-from drone_capture._optitrack_hold import _FB_X, _FB_Z, _LR_X, _LR_Z, _PoseHold
+from drone_capture.flight.optitrack_hold import _FB_X, _FB_Z, _LR_X, _LR_Z, _PoseHold
 from drone_capture.models import RC
 from examples.drone.simulate_optitrack_hold import _simulated_pose
 

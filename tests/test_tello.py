@@ -175,10 +175,14 @@ class DriverTests(unittest.TestCase):
             pass
         self.assertEqual(self.backend.events.count("land"), 2)
 
-    def test_unconfirmed_landing_is_an_error_and_cleanup_still_runs(self):
+    def test_unconfirmed_landing_retains_transport_until_physical_confirmation(self):
         self.backend.land_failures = 100
         with self.assertLogs(level="ERROR"), self.assertRaisesRegex(RuntimeError, "NI potrjen"), self.driver as d, d.flight():
             pass
+        self.assertTrue(self.driver.landing_pending)
+        self.assertNotIn("end", self.backend.events)
+        self.driver.confirm_landed()
+        self.driver.close()
         self.assertEqual(self.backend.events[-1], "end")
 
     def test_pulse_requires_flight(self):
@@ -342,8 +346,13 @@ def test_rc_sequence_and_landing_errors_preserve_primary_error():
             drone.rc_sequence([RC(fb=10)])
     assert (0, 0, 0, 0) in backend.events
     assert "land" in backend.events
-    assert backend.events[-1] == "end"
+    assert "end" not in backend.events
+    assert driver.landing_pending
+    assert failure.value.preserve_drone_wifi is True
     assert len(failure.value.__notes__) == 3
+    driver.confirm_landed()
+    driver.close()
+    assert backend.events[-1] == "end"
 
 
 def test_manually_landed_flight_does_not_send_another_land_on_exit():

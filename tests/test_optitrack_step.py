@@ -18,7 +18,7 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
     motion_commands = 0
 
     def latest_status():
-        if failure == "stale_settle" or (failure == "stale" and motion_commands):
+        if (failure == "stale_settle" and events) or (failure == "stale" and motion_commands):
             return pose(0, (0, 0, 0), 0)
         position = (0.1, 0, 0) if motion_commands == 1 else (0, 0, 0)
         if failure == "drift":
@@ -26,7 +26,9 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
         return pose(round(now * 20), position, 0)
 
     @contextmanager
-    def flight():
+    def flight(*, before_takeoff):
+        sleep(.1)
+        before_takeoff()
         events.append("takeoff")
         try:
             yield
@@ -39,7 +41,7 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
         motion_commands += 1
         if failure == "dispatch":
             raise OSError("Simulated RC failure")
-        now += 0.1
+        sleep(0.1)
 
     monkeypatch.setattr(optitrack_step, "monotonic", lambda: now)
 
@@ -83,7 +85,8 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
         with pytest.raises(OSError, match="Simulated RC failure"):
             optitrack_step.fly_step(drone, tracker, record)
     else:
-        optitrack_step.fly_step(drone, tracker, record)
+        optitrack_step.fly_step(drone, tracker, record,
+                               horizontal_response=((0.002, 0), (0, -0.002)))
     assert [event[0] if isinstance(event, tuple) else event for event in events] == [
         "takeoff", "rc", *([] if failure else ["rc"]), "land",
     ]
@@ -94,6 +97,7 @@ def test_step_exits_flight_on_arrival_or_failure(monkeypatch, failure):
     if failure:
         assert records[-1] == ("outbound", (0.1, 0, 0))
     else:
+        assert events[1][1] == (RC(lr=10),)
         assert records[-2:] == [("return", (0, 0, 0)), ("returned", (0, 0, 0))]
 
 

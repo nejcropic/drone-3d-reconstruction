@@ -4,7 +4,7 @@ import csv
 import math
 import sys
 
-from drone_capture._optitrack_hold import _PoseHold
+from drone_capture.flight.optitrack_hold import _PoseHold
 from examples.drone.simulate_trajectory_segment import advance, pose
 
 

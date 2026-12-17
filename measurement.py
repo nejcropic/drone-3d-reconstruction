@@ -10,6 +10,7 @@ import questionary
 
 from drone_capture.logging_config import CONSOLE_LEVEL_ENV
 from drone_capture.ui._launcher import run_menu, run_python
+from drone_capture.ui.workflow_menu import new_output
 
 
 ROOT = Path(__file__).resolve().parent
@@ -40,15 +41,25 @@ def main(root: Path = ROOT) -> None:
             environment = {**os.environ, CONSOLE_LEVEL_ENV: console_level}
             print(f"Nivo logiranja v terminalu: {console_level}")
 
-    def run_measurement(module: str) -> None:
-        run_python(root, "-m", module, env=environment)
+    def run_measurement(module: str, *arguments: str) -> None:
+        run_python(root, "-m", module, *arguments, env=environment)
+
+    def simulate_orbit() -> None:
+        run_measurement("scripts.simulation.acquire_orbit", str(new_output(root, "simulation")), "--compare")
 
     run_menu("Meritve in zajem", {
         "Načrt poti v CSV – brez povezave": partial(save_trajectory, root),
         "Preveri OptiTrack – pasivni sprejem": partial(run_measurement, "examples.optitrack.check_optitrack"),
         "Snemaj poze OptiTrack – pasivni sprejem": partial(run_measurement, "examples.optitrack.record_optitrack"),
+        "Kalibriraj OptiTrack – odziv FB in LR (SDK LET)": partial(
+            run_measurement, "examples.drone.optitrack_calibration"),
         "Preizkus OptiTrack – premik 10 cm in pristanek (SDK LET)": partial(
             run_measurement, "examples.drone.optitrack_step"),
+        "Načrt vrnitve nad vzletišče – brez povezave": partial(
+            run_measurement, "scripts.flight.horizontal_hold", "--launch-return"),
+        "Načrt fizičnega obleta – brez povezave": partial(run_measurement, "scripts.flight.physical_orbit", "plan"),
+        "Preveri oblet – na tleh": partial(run_measurement, "scripts.flight.physical_orbit", "preflight", "--physical"),
+        "Simulirani oblet – primerjava strategij": simulate_orbit,
         "Preveri stanje Tella – na tleh": partial(run_measurement, "examples.capturing.check_drone_status"),
         "Zajemi serijo slik s Tellom – na tleh": partial(run_measurement, "examples.capturing.automate_capture"),
         "Nivo logiranja v terminalu": select_console_level,

@@ -10,6 +10,7 @@ from drone_capture.hardware.wifi import drone_wifi
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import RC, TelloDriver, validate_duration
 from drone_capture.logging_config import configure_logging
+from drone_capture.ui.sdk_recovery import recover_sdk_landing
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ def main():
 
     with drone_wifi(CONFIG_PATH):
         with driver as drone:
-            with drone.flight():
+            with recover_sdk_landing(drone), drone.flight():
                 logger.info("Začetni nevtralni RC.")
                 drone.pulse(NEUTRAL, seconds=PAUSE_SECONDS)
 

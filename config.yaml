@@ -18,7 +18,7 @@ capture:
 
 wifi:
   enabled: true
-  ssid: "TELLO-999BDB"
+  ssid: "TELLO-999B4A"
   timeout_seconds: 20
 
 optitrack:
@@ -41,3 +41,29 @@ trajectory:
   radius_m: 1.0 # Horizontal distance from the center to the camera
   heights_y_m: [0.6, 1.0] # Example absolute OptiTrack Y coordinates, lowest first
   view_count: 60 # Total capture viewpoints, including views on vertical legs
+
+offline_orbit:
+  speed_m_s: 0.018
+  yaw_rate_deg_s: 3.0
+  ramp_seconds: 1.0
+  adaptive: false
+  seed: 42
+  deadline_seconds: 1800
+
+# Lab coordinates from the tracked body at the object base. Recheck if Motive origin or setup changes.
+physical_orbit:
+  nose_axis: "-Z" # TELLO_RB estimate from the center-facing pose. Verify on the ground.
+  center_xz_m: [-0.6102, -1.9584]
+  radius_m: 0.60
+  direction: 1 # 1: increasing atan2(Z - Zc, X - Xc), -1: decreasing
+  height_reference: launch # height_y_m and y_bounds_m relative to the tracked body on the pad
+  height_y_m: 0.85
+  object_radius_m: 0.15
+  clearance_m: 0.22 # includes aircraft extent, latency and braking margin
+  x_bounds_m: [-1.8602, 0.6398] # confirmed +/-1.25 m around object for rigid-body center
+  y_bounds_m: [0.35, 1.50]
+  z_bounds_m: [-3.2084, -0.7084]
+  speed_m_s: 0.02 # 0.015 left no time budget after a late takeoff ACK (first-orbit-02)
+  yaw_rate_deg_s: 3.0
+  max_flight_seconds: 300 # takeoff request to LAND, including approach and any holds
+  battery_percent_per_minute: 8 # example upper estimate, measure with this battery

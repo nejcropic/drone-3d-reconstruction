@@ -7,6 +7,7 @@ from drone_capture.hardware.wifi import drone_wifi
 from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import RC, TelloDriver, validate_duration
 from drone_capture.logging_config import configure_logging
+from drone_capture.ui.sdk_recovery import recover_sdk_landing
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ def main():
         driver = TelloDriver(**config)
         driver.check_rc(COMMAND)  # Preveri omejitve pred povezavo in vzletom.
         with driver as drone:
-            with drone.flight():
+            with recover_sdk_landing(drone), drone.flight():
                 drone.pulse(COMMAND, seconds=DURATION_SECONDS)
         logger.info("SDK je potrdil ukaz land.")
 

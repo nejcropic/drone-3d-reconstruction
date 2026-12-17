@@ -1,250 +1,194 @@
 # Navodila za uporabo
 
-Za namestitev in menija glej [README](../README.md). Spodnje ukaze zaženi iz
-korena repozitorija. Skupne nastavitve so v [config.yaml](../config.yaml).
+Vse ukaze zaženi iz korena repozitorija. Nastavitve so v [config.yaml](../config.yaml),
+namestitev in hiter zagon v [README](../README.md). Pred vsakim letom preberi
+[varnost letenja](VARNOST_LETENJA.md).
 
 ## Povezava s Tellom
 
-Na Windows `wifi.enabled: true` samodejno vzpostavi povezavo z nastavljeno
-mrežo. Program počaka na ustrezno IPv4 pot do drona in po zaprtju gonilnika
-poskusi obnoviti prejšnje omrežje. Če native pristanek ostane nepotrjen, povezavo
-ohrani za operaterja. Za dron z geslom vnaprej shrani profil v Windows. Če se
-ime profila razlikuje od imena omrežja, nastavi `wifi.profile`. Za ročno
-povezavo uporabi `wifi.enabled: false`. Primerov za isti dron ne zaganjaj
-sočasno. Ob timeoutu preveri Wi-Fi, druge odjemalce, VPN in požarni zid.
+- Na Windows `wifi.enabled: true` poveže nastavljeni SSID, počaka na IPv4 pot do
+  drona in po koncu obnovi prejšnje omrežje. Pri nepotrjenem pristanku povezava
+  ostane odprta za operaterja. Za ročno povezavo nastavi `wifi.enabled: false`.
+- `video_frame`, stanje in let uporabljajo SDK (DJITelloPy), originalni JPEG
+  (`capture.mode: photo`) pa native protokol (TelloPy). **En protokol na sejo:**
+  pred menjavo končaj program in ponovno vklopi Tello.
+- Ob timeoutu preveri Wi-Fi, druge odjemalce, VPN in požarni zid.
 
-`photo` uporablja native TelloPy, stanje drona in `video_frame` pa SDK.
-Pred menjavo protokola končaj program in ponovno vklopi Tello. Če je cilj
-originalni JPEG, začni native sejo neposredno. Pred dejanskim vzletom
-preberi [varnost letenja](context/VARNOST_LETENJA.md).
+## Meniji
 
-## Zajem na tleh
+| Meni | Zagon | Vsebina |
+|---|---|---|
+| **Meritve in zajem** | `run_measurement.bat` ali `uv run --locked python measurement.py` | načrt poti, preverjanje in snemanje OptiTracka, kalibracija LR/FB, preizkus +10 cm, načrt vrnitve nad vzletišče, načrt in preverjanje obleta, simuliran oblet, stanje Tella, serija slik |
+| **Analiza zajema** | `run_analysis.bat` ali `uv run --locked python analysis.py` | statistika zajema, primerjava posnetkov in obletov, 3D-rekonstrukcija, primerjava workflowov, analiza kratkih preizkusov regulatorja, predvajanje Janovega obleta |
+| **Fizični oblet** | `run_physical_orbit.bat` | 1 načrt brez povezave, 2 preverjanje na tleh, 3 nadzorovan oblet |
 
-| Skripta | Uporaba |
-|---|---|
-| [check_drone_status.py](../examples/capturing/check_drone_status.py) | Preveri baterijo in telemetrijo prek SDK. |
-| [drone_camera.py](../examples/drone/drone_camera.py) | Prikaže video. S shrani PNG v `data/camera/`, Q ali Esc konča. |
-| [drone_photo.py](../examples/capturing/drone_photo.py) | Enter zajame originalni JPEG v `data/photos/`, Q + Enter konča. Meritve so v `capture_metrics.csv`. |
-| [automate_capture.py](../examples/capturing/automate_capture.py) | Izvede serijo iz `config.yaml` in shrani slike ter `capture_metadata.csv` v novo mapo pod `data/photos/`. |
-
-```powershell
-uv run --locked python examples/capturing/automate_capture.py
-```
-
-Pod `capture` določi način, število slik in razmik začetkov zahtev.
-`photo` shrani izvorni JPEG. Z `drone.photo_quality` nastaviš kompresijo
-(`low` ali `high`). `video_frame` počaka na pripravljene sličice in izvede
-ogrevanje, nato jih shrani kot PNG v izvorni ločljivosti. Po zajemu preveri
-prve PNG-je in v izpisu primerjaj trajanje ogrevanja in serije. Pomen
-časov in načina zapisovanja opisuje [arhitektura zajema](context/ARHITEKTURA.md#zajem-in-časovne-meritve).
-
-## Načrt večvišinskega zajema
-
-Pod `trajectory` nastavi središče predmeta `center_xz_m`, vodoravni
-`radius_m` in absolutne višine `heights_y_m` od najnižje do najvišje.
-`view_count` določa skupno število pogledov, tudi med višinami. Mere
-prilagodi prostoru in preveri kader na vseh višinah.
-
-- `stacked_circles` naredi krog na vsaki višini in preide med višinami pri istem XZ.
-- `vertical_zigzag` razdeli en obrat na loke, med njimi napreduje navzgor in
-  navzdol ter konča na začetni višini. Pri eni višini obe poti naredita en krog.
-
-```powershell
-uv run --locked python -m examples.drone.plan_capture_trajectory > trajectory.csv
-```
-
-CSV ima koordinate X/Y/Z in vodoravno smer pogleda proti predmetu
-(`look_x`, `look_z`). `capture=1` označuje načrtovane posnetke,
-`capture=0` pa zaključne točke. Načrt je namenjen pregledu in ročnemu
-zajemu brez povezave z dronom.
-
-Za simuliran premik med prvima dvema točkama in prekinitev ob zastareli
-pozi uporabi:
-
-```powershell
-Get-Content trajectory.csv | uv run --locked python -m examples.drone.simulate_trajectory_segment
-```
-
-Primer začne na prvi točki in ohrani začetni zasuk iz načrta. Odziv na
-ukaze izračuna z idealnim hitrostnim modelom, ki uporablja iste
-kalibracijske koeficiente kot krmilnik. V drugem zagonu ponavlja isto staro
-pozo. Ob zaključku izpiše simulirano zahtevo za pristanek. Ne povezuje se
-z dronom ali Motive.
-
-Za simulacijo vseh točk v zaporedju uporabi:
-
-```powershell
-Get-Content trajectory.csv | uv run --locked python -m examples.drone.simulate_waypoints
-```
-
-Simulacija obdrži začetni zasuk in preklopi na naslednjo točko pri
-napaki največ 2 cm. Čas in napako izpiše za vsako doseženo točko.
-
-### Primerjava vodenja brez strojne opreme
-
-V korenu repozitorija zaženi
-
-```powershell
-uv run --locked python -m scripts.evaluate_tracking
-```
-
-Program primerja sledenje s hitrostnim predkrmiljenjem in brez njega na
-ravnem odseku in poti iz `config.yaml`. Če so na voljo datoteke pod
-`data/lab`, prebere tudi decembrske poze in pot iz `trajectory.csv`.
-Upošteva spreminjajoči se zasuk proti predmetu. Ne odpira vtičnic, ne
-zajema slik in ne spreminja podatkov. [Merila in omejitve](context/MERITVE.md#sledenje-10-decembra-2026)
-
-### Kratek preizkus na dronu
-
-Pred ponovitvijo preveri [kalibracijo in pristajanje](context/VARNOST_LETENJA.md#preizkus-sdk-z-optitrackom).
-V meniju **Meritve in zajem** (`run_measurement.bat`) je **Preizkus
-OptiTrack – premik 10 cm in pristanek (SDK LET)**. Uporabi ga v zavarovanem
-laboratoriju z možnostjo neodvisnega fizičnega obvladovanja drona. Po
-native seji pred prehodom na SDK dron ponovno vklopi. OptiTrack mora
-ostati dosegljiv tudi po povezavi na Wi-Fi Tella. Pred vzletom skripta
-zahteva ročni vnos `VZLET` in svežo veljavno pozo.
-
-Po vzletu ima do dve sekundi za umirjanje. Izhodišče določi šele po
-vsaj 0,5 s sledenja z odmikom največ 2 cm in razliko zasuka največ 3°
-od začetka tega intervala. Med umirjanjem ne pošilja popravkov RC.
-Nato določi cilj 10 cm v smeri +X v Motive ter ohrani višino in zasuk.
-Vsakih 50 ms iz zadnje poze izračuna nov ukaz do ±10 RC.
-Krene nazaj, ko pride na 2 cm od cilja ali ko minejo štiri sekunde
-od konca ukaza za vzlet. Pristane po vrnitvi na 2 cm od izhodišča ali
-po največ osmih sekundah skupaj z umirjanjem. Prekinitev sledenja, presežen
-odmik ali napaka sprožijo obstoječi postopek pristanka SDK.
-
-Vsak zagon shrani ciljne in prejete poze med vodenjem v
-`data/optitrack_step/session_*/flight.csv`. Vrstice z izpolnjenim
-`rc_dispatch` vsebujejo štiri kanale, predane izvajalniku SDK. Vrednost
-`completed` pomeni uspešen povratek iz izvajalnika. RC prek SDK je brez
-potrditve prejema posameznega ukaza. `result.json` zabeleži izid ali
-izjemo in morebitne opombe o napakah pri pristajanju. Pri uspešni vrnitvi
-`outbound_reached` pove, ali je dosegel tudi cilj na poti tja. Vrnitev po
-izteku časa za premik ne pomeni uspešnega sledenja celotni poti.
-Za ponovljivost primerjaj
-doseženi odmik in napako vrnitve v več sejah pri enakem začetnem zasuku.
-Zapis se konča pred pristajanjem. Za neprekinjen zapis vzleta in
-pristanka lahko dodatno zaženeš pasivni snemalnik OptiTrack.
+Možnosti z oznako **(SDK LET)** dejansko vzletijo. Vsaka zahteva ročni `VZLET` in po
+letu ročni `PRISTAL`. Preklic vnosa v meniju ne zažene ukaza.
 
 ## OptiTrack in Motive
 
-V Motive omogoči NatNet streaming rigid bodyjev. V odseku `optitrack` nastavi
-`server_address` na naslov računalnika z Motive, `client_address` na naslov
-lokalnega vmesnika ter uskladi `use_multicast` in `rigid_body_id`.
-Loopback `127.0.0.1` uporabi, če sta Motive in Python na istem računalniku.
-Uskladi `command_port`, pri multicastu pa še `data_port` in `multicast_address`. Unicast
-sprejemnik za podatke uporabi prosta lokalna vrata. Preveri še dostop prek
-UDP požarnega zidu. [Laboratorijsko preverjene nastavitve](context/MERITVE.md#optitrack--laboratorijsko-preverjanje-5-11-2026)
+V Motive omogoči NatNet streaming rigid bodyjev (+Y navzgor, metri). V `optitrack`
+nastavi `server_address`, `client_address`, `use_multicast` in `rigid_body_id`
+(TELLO_RB = 15). Loopback `127.0.0.1` velja, ko Motive in Python tečeta na istem
+računalniku. [Preverjena nastavitev](MERITVE.md#optitrack--laboratorijsko-preverjanje-5-11-2026)
 
 ```powershell
-uv run --locked python examples/optitrack/check_optitrack.py
-uv run --locked python examples/optitrack/record_optitrack.py
+uv run --locked python -m examples.optitrack.check_optitrack    # ena veljavna poza
+uv run --locked python -m examples.optitrack.record_optitrack   # 30 s zapisa + trajectory.html
 ```
 
-Najprej preveri veljavno pozo mirujočega telesa. Nato ločeno premakni telo
-po X, Y in Z ter preveri predznake, merilo in zasuk. Pred zajemom preizkusi še
-izgubo in vrnitev sledenja. Snemalnik privzeto 30 sekund zapisuje ciljne
-okvire, tudi neveljavne vzorce, v `data/optitrack/session_*/measurements.csv`.
-Na začetku naj bo dron pri miru, da prva veljavna poza predstavlja izhodišče.
-Po snemanju terminal izpiše število veljavnih poz in največji odmik od te poze.
-Pri odmiku vsaj 5 cm izpiše »premik zaznan«. Za oceno potrebuje vsaj dve
-veljavni pozi. Ta pregled preverja zaznavo spremembe položaja.
+Zapis je v `data/optitrack/session_*/` (`measurements.csv`, `session.json`,
+`trajectory.html`). Koordinate so v oseh Motive, kvaternion je `(qx, qy, qz, qw)`.
+Pred letom ločeno premakni telo po X, Y in Z ter preveri predznake.
 
-Za interaktivni 3D graf zaženi:
+## Nadzorovani fizični oblet
+
+Celoten operaterski postopek, postavitev, prekinitve in zapisi so v
+**[PRVI_OBLET.md](PRVI_OBLET.md)**. Kratko:
 
 ```powershell
-uv run --locked python examples/optitrack/record_optitrack.py
+uv run --locked python -m scripts.flight.physical_orbit plan
+uv run --locked python -m scripts.flight.physical_orbit preflight --physical
+uv run --locked --with pycolmap==4.2.1 python -m scripts.flight.physical_orbit fly tmp/orbit-01 --physical
 ```
 
-Odpri `trajectory.html` v mapi seje. Graf deluje brez interneta, uporablja
-koordinate Motive v metrih in ohrani enako merilo po oseh. Začetek in konec
-sta označena, črta se prekine ob izpadu sledenja. Čas prikazuje pretečeni
-čas snemanja ob prejemu vzorca.
-`session.json` hrani omrežne nastavitve in razpoložljive različice strežnika.
-Koordinate so v metrih in oseh Motive, kvaternion je `(qx, qy, qz, qw)`.
-Čas NatNet označuje izvorni okvir.
+`plan` je brez povezave (`response_source`, `orbit_seconds`, `flight_blocked`).
+`preflight` preveri video, telemetrijo, poze in `heading_error_deg` na tleh.
+`fly` nadzira vzlet, prevzame izmerjeno stanje, počaka na umiritev, radialno
+prileti na krog, izvede en krog in po `PRISTAL` analizira zapis. Za vsak let
+uporabi novo mapo. Preslednica ali Esc zahteva LAND, **E izklopi motorje (dron pade)**.
 
-`OptiTrackDriver.reconnect()` ponovno odpre pasivni sprejem z istimi
-nastavitvami. Klic lahko blokira. Po njem preveri `latest_status` in
-svežino poze. [Podrobnosti sprejema in koordinat](PREGLED_IZHODISCA.md)
+## Horizontalno držanje in vrnitev nad vzletišče
 
-Simulacija držanja točke uporablja umetne poze in pokaže nadaljevanje
-po kratkem izpadu ter prekinitev po daljšem izpadu.
+Eksperimentalen kratek preizkus (samo LR/FB, brez UD in yaw). Brez `--fly` se ne poveže.
 
 ```powershell
-uv run --locked python -m examples.drone.simulate_optitrack_hold
+uv run --locked python -m scripts.flight.horizontal_hold --launch-return         # načrt vrnitve
+uv run --locked python -m scripts.flight.horizontal_hold --baseline-only         # samo nevtralna faza
+uv run --locked python -m scripts.flight.horizontal_hold --launch-return --fly   # let, ločena odobritev
 ```
 
-## Analiza brez drona
+- `--launch-return` začne 4 s PD ob prvem RC terminu po ACK vzleta s ciljem nad
+  prvotnim XZ. Začetna hitrost je naklon zadnjih 250 ms vzleta; brez veljavne
+  ocene program takoj zahteva LAND.
+- Privzeto Kp 20 RC/m, Kd 8 RC/(m/s), RC ±4, filter hitrosti 0,2 s. `--kp`, `--kd`,
+  `--rc-limit` in `--baseline-s` lahko nastavitve samo zmanjšajo.
+- Meje: polmer 0,50 m od vzletišča, višina 0,35–1,50 m nad tlemi, zasuk ≤ 20° med
+  vzletom in ≤ 15° med vodenjem. LAND se zahteva, ko projekcija dotika
+  `land_travel_s(h) = 0,7 s + h / 0,38 m/s` (+ ½·0,03 m/s²·T²) doseže polmer, tudi
+  med čakanjem na ACK. To ni zavorna pot. Ozadje: [dinamika 17. 12.](lab/2026-12-17_dinamika.md).
+- Zapis je v `data/horizontal_hold/session_*/` (`trial.json` s `sdk_state`,
+  `measurements.csv`, `commands.csv`).
+
+RC ±4 po [meritvah 17. 12.](lab/2026-12-17.md) ne premaga 8–9 cm/s drifta po vzletu.
+Pred naslednjim letom velja [diagnostika drifta](DIAGNOSTIKA_DRIFTA.md).
+
+## Kalibracija LR/FB in preizkus +10 cm
+
+V meniju **Meritve in zajem**:
+
+- **Kalibriraj OptiTrack – odziv FB in LR (SDK LET)**: en izoliran impulz na zagon,
+  nato pristanek in `PRISTAL`. Dva sklopa pri zasukih, ki se razlikujeta za ~90°,
+  skupaj 24 sprejetih meritev. Rezultat je `data/optitrack_calibration/mapping.json`,
+  objavi se šele po preverjanju celotne zbirke.
+- **Preizkus OptiTrack – premik 10 cm in pristanek (SDK LET)**: zahteva preslikavo
+  za isti SSID, strežnik in telo. Cilj +X 10 cm, RC ±10 pri 20 Hz, pristanek po
+  vrnitvi ali največ 8 s. Zapis v `data/optitrack_step/session_*/`.
+
+## Diagnostika posnetih poskusov
+
+Vse je offline in ne spreminja nastavitev leta.
 
 ```powershell
-uv run --locked python examples/capturing/capture_statistics.py
-uv run --locked python examples/capturing/compare_captures.py
-uv run --locked python scripts/analyze_baseline.py
+uv run --locked python -m scripts.diagnostics.analyze_hold_trials data/horizontal_hold/session_1 data/horizontal_hold/session_2
+uv run --locked python -m scripts.diagnostics.hold_response_bounds data/horizontal_hold/session_8
+uv run --locked python -m scripts.diagnostics.analyze_orbit_drift tmp/flight20
+uv run --locked python -m scripts.diagnostics.identify_dynamics fit measurements.csv commands.csv fit.json --source-clock
+uv run --locked python -m scripts.diagnostics.compare_hold_controllers tmp/hold-study --authority
 ```
 
-- **Statistika zajema** povzame eno sejo iz `data/photos/` in podpira
-  starejše foto CSV-je. Prikaže ločljivost, velikost, trajanje, kontrast in robove.
-  Čas prenosa JPEG in branje sličice iz videopredpomnilnika merita različna postopka.
-- **Primerjava posnetkov** uporabi izbrani sliki iz dveh sej. Detajl označi
-  na sliki B, Enter ga potrdi, Esc izbere sredinski izrez. Pregled, poravnava,
-  izrezi in `summary.json` se shranijo v `data/analysis/comparison_<čas>/`.
-  Ob nezanesljivi poravnavi orodje ohrani pregledne slike in izpiše opozorilo.
-- **Analiza izhodišča** prebere Janov arhiv v `_old/` in shrani rezultate v
-  `tmp/review/baseline/`. Meni **Analiza** omogoča še predvajanje arhivskih poz
-  z rezultati v `data/orbit_replay/`.
-
-### Primerjava obletov
-
-V meniju **Analiza → Primerjava obletov** s preslednico izberi eno ali več sej.
-Če je Janov arhiv v `_old/`, je njegova seja na seznamu samodejno. Za vsako
-lastno sejo v `data/orbits/<seja>/` shrani par datotek:
-
-- `flight.csv` z vrsticami iz vrednotenega obleta. Uporabi stolpce
-  `elapsed,tracking_valid,pose_age,x,y,z,yaw,x_ref,y_ref,z_ref,yaw_ref`.
-  Čas in starost poze sta v sekundah, položaji v metrih in zasuki v stopinjah.
-  `elapsed` naj narašča. Pri `tracking_valid=False` so meritve položaja in
-  zasuka lahko prazne. `radial_error` v metrih je izbiren.
-- `capture_metadata.csv` s stolpci `circle_elapsed_s,filename,write_success`.
-  V `circle_elapsed_s` prepiši čas pripadajočega vzorca iz `flight.csv`.
-  Dodaj izbirne stolpce `accepted`, `reason` in `actual_orbit_progress_deg`
-  za izbor, razlog in doseženi kot. Zavrnjeni poskusi imajo lahko prazno ime
-  slike. Uporabi `True` ali `False` za logične vrednosti.
-
-Rezultati so v `data/analysis/orbits_*/`. `summary.csv` ima eno vrstico na
-oblet, `captures.csv` pa pozo, starost in odločitev za vsak zajem. Datoteki SVG
-odpri v brskalniku za pogled poti XZ in potek napak. Uporabna slika je uspešno
-shranjen posnetek, ki ga je izbral zajemni postopek. Če `accepted` manjka, se
-upoštevajo vse uspešno shranjene slike. Razpon zajema je čas med prvim in
-zadnjim uspešno shranjenim posnetkom. Krožna vrzel vključuje stik konca in
-začetka obleta ter se izračuna, ko imajo vsi uporabni posnetki zapisan kot.
-
-Janova referenca je določena iz doseženega kota. Pri časovno predpisani poti
-uporabi referenčne koordinate za čas vsakega vzorca. Pomen izračunov opisuje
-[arhitektura analize obletov](context/ARHITEKTURA.md#analiza-obletov).
-
-Za 3D graf zaženi `uv run --locked python analysis.py`
-in izberi **Primerjava obletov**. Če ima lastna seja veljavne poze, analiza
-shrani `trajectory.html` poleg `flight.csv` in izpiše pot v terminalu.
-Obstoječi graf ohrani. Za prikaz uporabi izmerjene koordinate in prekine črto
-pri neveljavnih pozah.
-
-## Namenske meritve JPEG na tleh
-
-Po SDK seji pred temi meritvami ponovno vklopi Tello. Ohrani isti prizor,
-položaj in osvetlitev ter zagotovi hlajenje. Vsak preizkus shrani svoje
-rezultate pod `data/speed_tests/`. Ob foto timeoutu se ustavi in zapiše
-`failure.json`. Pred novim poskusom ponovno vklopi Tello.
-
-| Skripta v `examples/test_speed/` | Kaj meri |
+| Orodje | Kaj vrne |
 |---|---|
-| [photo_speed.py](../examples/test_speed/photo_speed.py) | Matrika JPEG kakovosti, razmika in načina zapisovanja. Veljavni načrt določajo konstante na vrhu skripte. `plan.json` dokumentira zagon, `recommended.yaml` pa nastane po dokončani matriki. |
-| [photo_reliability.py](../examples/test_speed/photo_reliability.py) | Do 15 JPEG low z inline zapisom in najmanj 1 s med začetki zahtev. Shrani izvirnike, CSV in povzetek. |
-| [photo_cooldown.py](../examples/test_speed/photo_cooldown.py) | Trenutno 30 zahtev v enem bloku s premorom 0,5 s. Za prvotno primerjavo nastavi `DELAYS = (0.5, 0.25, 0.0)` in `COUNT = 15`. Vrstni red blokov in starost skupne seje lahko vplivata na rezultat. |
+| `analyze_hold_trials` | kadenca ukazov, odmik od vzletišča, hitrost pred prvim RC, nevodeno lebdenje do ACK, odmik ob dotiku |
+| `hold_response_bounds` | razpon ojačenja K za LR/FB iz zaprte zanke, relativno na fit FB+10 |
+| `analyze_orbit_drift` | drift v okviru telesa glede na RC in avtoriteta pri omejitvi RC |
+| `identify_dynamics` | zamik, časovna konstanta, ojačenje in drift iz izoliranega impulza; `candidate_only` ni kalibracija |
+| `compare_hold_controllers` | offline občutljivost horizontalnega držanja na model odziva (ni regulator leta) |
 
-Pomen diagnostičnih polj razlaga [arhitektura](context/ARHITEKTURA.md#native-diagnostika),
-rezultate posameznih sej pa [meritve](context/MERITVE.md).
+## Zajem na tleh
+
+```powershell
+uv run --locked python -m examples.capturing.check_drone_status   # baterija in telemetrija
+uv run --locked python -m examples.capturing.automate_capture     # serija iz config.yaml
+uv run --locked python -m examples.drone.drone_camera             # predogled videa, S shrani PNG
+uv run --locked python -m examples.test_speed.photo_preflight     # preverjanje JPEG pred serijo
+```
+
+`capture.mode: photo` shrani originalni JPEG (2592×1936, `drone.photo_quality`
+low/high), `video_frame` pa PNG iz videotoka (960×720) po ogrevanju. Rezultati so v
+`data/photos/`. Namenske meritve hitrosti in zanesljivosti JPEG so v
+`examples/test_speed/` (`photo_speed`, `photo_reliability`, `photo_cooldown`),
+rezultati v `data/speed_tests/`. Ozadje: [arhitektura zajema](ARHITEKTURA.md#zajem-in-časovne-meritve).
+
+## Načrt poti in simulacija
+
+Nobena simulacija ne odpre povezave z opremo. Rezultati so sintetični in se ne
+mešajo s fizičnimi meritvami.
+
+```powershell
+uv run --locked python -m examples.drone.plan_capture_trajectory > trajectory.csv
+Get-Content trajectory.csv | uv run --locked python -m examples.drone.simulate_waypoints
+uv run --locked python -m examples.drone.simulate_optitrack_hold
+uv run --locked python -m scripts.simulation.acquire_orbit tmp/oblet --compare
+uv run --locked python -m scripts.simulation.acquire_orbit tmp/oblet-izpad --scenario recover
+uv run --locked python -m scripts.simulation.simulate_orbit
+uv run --locked python -m scripts.simulation.evaluate_tracking
+uv run --locked python -m scripts.simulation.evaluate_orbit_speed
+uv run --locked python -m scripts.simulation.replay_orbit --output tmp/replay
+```
+
+- `trajectory` določa geometrijo (`stacked_circles` ali `vertical_zigzag`),
+  `offline_orbit` hitrost, zasuk, rampo, `adaptive`, seme in rok simulacije.
+- `acquire_orbit` poveže dinamiko, watchdog povezav, regulator, sintetični video,
+  analizo in sinhronizacijo. Scenariji: `healthy`, `recover`, `outage`, `no_sdk`,
+  `no_tracking`, `unsafe`, `battery`, `camera`. `--compare` primerja fiksno in
+  prilagodljivo napredovanje. [Rezultati](MERITVE.md#celoten-simuliran-oblet)
+- `replay_orbit` predvaja Janove poze iz `_old/` in beleži hipotetične odločitve.
+
+## Offline rekonstrukcija
+
+Vhod je fizični zapis obleta ali mapa slik ene kamere. Za vsak workflow uporabi
+novo delovno mapo zunaj `data/` in `_old/`. Težki paketi se dodajo z `uv --with`,
+ne v lockfile. Isto je dostopno iz menija **Analiza → 3D-rekonstrukcija**.
+
+```powershell
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_orbit tmp/orbit-01 tmp/model-01
+uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_orbit _old/DATASET/capture_20260826_172530 tmp/jan --images-only --stride 5
+python -m scripts.reconstruction.process_orbit tmp/orbit-01 tmp/model-01 --profile visual --train-iterations 1000
+uv run --locked --with pycolmap==4.2.1 --with trimesh --with scipy --with mujoco==3.3.7 python -m scripts.reconstruction.process_orbit tmp/orbit-01 tmp/model-01 --profile metric --calibration camera-calibration.json --bounds @bounds --size-m @size
+uv run --locked python -m scripts.reconstruction.compare_workflows tmp/model-01 tmp/model-02 --output tmp/primerjava
+```
+
+| Profil | Faze |
+|---|---|
+| `basic` | izbor slik, `sparse` (CPU SIFT, COLMAP), `dataset` (Nerfstudio `transforms.json`, delitev train/val/test) |
+| `visual` | + `train` (Splatfacto), `gaussian` (PLY), `evaluate` (PSNR, SSIM, LPIPS na testnem naboru) |
+| `metric` | + `sync` (poze kamere), `align` (Sim(3) COLMAP → OptiTrack), `dense` (CUDA COLMAP), `export`, `validate` (MuJoCo) |
+| `full` | obe veji |
+
+- `visual` teče v okolju Nerfstudio (`ns-train`, `ns-export`, `ns-eval` na PATH ali
+  `--nerfstudio-bin`). `dense` potrebuje zunanji COLMAP s CUDA (`--colmap`).
+- `metric` potrebuje izmerjeno kalibracijo kamere (`relative_delay_seconds`,
+  `translation_body_m`, `quaternion_body_from_camera_xyzw`), izrez `--bounds` in
+  izmerjene mere `--size-m`. Izmišljene vrednosti dajo napačno merilo.
+- `workflow.json` hrani izvor, parametre in SHA-256 slik, `reconstruction/quality.json`
+  pa zaključene in neuspele faze. Ponovni zagon nadaljuje neuspelo fazo;
+  spremenjeni vhodi zahtevajo novo mapo.
+- Posamezne faze lahko zaženeš tudi z `scripts.reconstruction.reconstruct <mapa> <faze...>`.
+  `export` preslika OptiTrack v MuJoCo kot `(x, -z, y)`.
+
+Na Janovih slikah sta preverjena redki model (30/30 slik, 0,53 px) in priprava
+podatkov. Poravnava, izvoz in trki so preverjeni samo na sintetičnih podatkih.
 
 ## Uporaba knjižnice
 
@@ -254,26 +198,12 @@ from drone_capture.config import load_drone_config
 from drone_capture.hardware.tello import TelloDriver
 from drone_capture.hardware.wifi import drone_wifi
 
-config_path = Path("config.yaml")
-with drone_wifi(config_path):
-    with TelloDriver(**load_drone_config(config_path)) as drone:
-        photo = drone.take_photo()
-        Path("photo.jpg").write_bytes(photo.jpeg)
+config = Path("config.yaml")
+with drone_wifi(config), TelloDriver(**load_drone_config(config)) as drone:
+    Path("photo.jpg").write_bytes(drone.take_photo().jpeg)
 ```
 
-Za serijski zajem uporabi `capture_series` ali `BackgroundCapture`. Pri
-`BackgroundCapture` se nit zažene ob vstopu v kontekst. `wait()` vrne
-rezultate ali sproži napako niti, `stop()` zahteva ustavitev med zahtevami.
-Izhod počaka na tekočo zahtevo pred zaprtjem gonilnika in Wi-Fi.
-[Primer serijskega zajema](../examples/capturing/automate_capture.py)
-
-Za analizo iz lastne kode uporabi `load_capture_session` in `iter_capture_images`
-iz `drone_capture.storage` ter `analyze_capture_session` iz
-`drone_capture.analysis.statistics`.
-
-`configure_logging(logging.DEBUG)` v lastni zagonski skripti vklopi podroben
-terminalski izpis. Primeri, ki kličejo `configure_logging()`, pišejo podrobni
-dnevnik pod `data/logs/` v delovni mapi.
-V terminalu z barvami Rich prikaže `INFO` zeleno, `WARNING` rumeno,
-`ERROR` rdeče in `DEBUG` modrozeleno. Datotečni dnevnik ostane v
-navadnem besedilu. Z okoljsko spremenljivko `NO_COLOR=1` izklopiš barve.
+Uvozi in konstruktorji se ne povežejo z dronom. Za serijski zajem uporabi
+`capture_series` ali `BackgroundCapture`, za let `TelloDriver.flight()` in
+`rc_feedback()`. Podrobnosti API-ja so v [arhitekturi](ARHITEKTURA.md).
+Podroben dnevnik se piše v `data/logs/`; nivo terminala določa `logging.console_level`.

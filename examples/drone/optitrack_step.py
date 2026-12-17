@@ -4,10 +4,11 @@ import csv
 from datetime import datetime
 import logging
 import math
+import sys
 from pathlib import Path
 from time import monotonic, sleep
 
-from drone_capture._optitrack_hold import _continuous, _PoseHold, _read_pose
+from drone_capture.flight.optitrack_hold import _DEFAULT_HORIZONTAL_RESPONSE, _continuous, _PoseHold, _read_pose
 from drone_capture.config import load_drone_config, load_optitrack_config
 from drone_capture.hardware.optitrack import OptiTrackDriver
 from drone_capture.hardware.tello import TelloDriver
@@ -17,6 +18,8 @@ from drone_capture.storage.optitrack import (
     OPTITRACK_FIELDS, optitrack_measurement_row, write_optitrack_metadata,
 )
 from drone_capture.trajectory import _angle_delta
+from drone_capture.ui.sdk_recovery import handle_sdk_landing
+from examples.drone._optitrack_mapping import load_mapping
 
 
 CONFIG = Path(__file__).resolve().parents[2] / "config.yaml"
@@ -59,17 +62,37 @@ def within_step_limits(current, previous, start, initial):
             and abs(_angle_delta(current.yaw, start.yaw)) <= 15)
 
 
-def fly_step(drone, tracker, record):
+def check_preflight_pose(tracker, previous):
+    current = _read_pose(tracker.latest_status, monotonic())
+    if (current is None or current.stream != previous.stream or current.body != previous.body
+            or current.frame <= previous.frame or current.received <= previous.received
+            or not _continuous(previous, current)):
+        raise TimeoutError("Pred vzletom ni nove zvezne poze istega telesa in seje.")
+
+
+def fly_step(drone, tracker, record, *, emergency_requested=None,
+             horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE):
     preflight = _read_pose(tracker.latest_status, monotonic())
     if preflight is None:
         raise TimeoutError("Pred vzletom ni sveže veljavne poze OptiTrack.")
 
-    with drone.flight():
+    with drone.flight(before_takeoff=lambda: check_preflight_pose(tracker, preflight)):
         flight_start = monotonic()
-        snapshot, start, now, initial = wait_for_stable_hover(tracker, record, flight_start + 2, preflight)
+        def check_manual_stop():
+            if emergency_requested is not None and emergency_requested():
+                drone.emergency_stop()
+                raise RuntimeError("Ročni EMERGENCY; fizično preveri dron.")
+
+        def record_settling(*args):
+            check_manual_stop()
+            record(*args)
+
+        snapshot, start, now, initial = wait_for_stable_hover(
+            tracker, record_settling, flight_start + 2, preflight)
         x, y, z = start.position
         target = (x + 0.10, y, z)
-        hold = _PoseHold(snapshot, rc_limit=10, target_position=target)
+        hold = _PoseHold(snapshot, rc_limit=10, target_position=target,
+                         horizontal_response=horizontal_response)
         deadline = flight_start + 8
         phase = "outbound"
         outbound_reached = False
@@ -77,6 +100,7 @@ def fly_step(drone, tracker, record):
 
         def sample():
             nonlocal phase, target, snapshot, now, previous, outbound_reached
+            check_manual_stop()
             snapshot = tracker.latest_status
             now = monotonic()
             if now >= deadline:
@@ -94,7 +118,7 @@ def fly_step(drone, tracker, record):
             if phase == "return" and reached:
                 record("returned", snapshot, now, target)
                 return None
-            if phase == "outbound" and (reached or now >= deadline - 4):
+            if phase == "outbound" and (reached or monotonic() >= deadline - 4):
                 outbound_reached = reached
                 record("outbound_reached" if reached else "outbound_timeout", snapshot, now, target)
                 phase = "return"
@@ -113,8 +137,24 @@ def fly_step(drone, tracker, record):
     return outbound_reached
 
 
+def _emergency_key_pressed():
+    import msvcrt
+
+    if not msvcrt.kbhit():
+        return False
+    key = msvcrt.getwch()
+    if key in ("\x00", "\xe0"):
+        msvcrt.getwch()
+        return False
+    return key in ("e", "E")
+
+
 def main():
     configure_logging()
+    try:
+        horizontal_response = load_mapping(CONFIG)
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise SystemExit(f"Preslikava OptiTrack ni pripravljena. {error}") from error
     with drone_wifi(CONFIG), OptiTrackDriver(**load_optitrack_config(CONFIG)) as tracker:
         with TelloDriver(**load_drone_config(CONFIG)) as drone:
             print(f"Baterija: {drone.status()['battery_percent']} %", flush=True)
@@ -148,11 +188,21 @@ def main():
                     result_path = output / "result.json"
                     write_optitrack_metadata(result_path, {"outcome": "started"})
                     try:
-                        reached = fly_step(drone, tracker, record)
+                        stop_requested = _emergency_key_pressed if sys.platform == "win32" else None
+                        if stop_requested is not None:
+                            print("E = ročni EMERGENCY med umirjanjem in RC vodenjem (dron pade!)", flush=True)
+                        reached = fly_step(drone, tracker, record, emergency_requested=stop_requested,
+                                           horizontal_response=horizontal_response)
                     except BaseException as error:
+                        operator_confirmed = False
+                        if drone.sdk_landing_pending:
+                            handle_sdk_landing(drone)
+                            operator_confirmed = True
+                            error.preserve_drone_wifi = False
                         try:
                             write_optitrack_metadata(result_path, {
                                 "outcome": "failed",
+                                "operator_confirmed_landed": operator_confirmed,
                                 "error_type": type(error).__name__,
                                 "message": str(error),
                                 "cleanup_notes": getattr(error, "__notes__", []),
