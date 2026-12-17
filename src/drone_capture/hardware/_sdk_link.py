@@ -22,6 +22,8 @@ class TelemetryStatus:
     age_upper_bound_seconds: float | None
     battery_percent: int | None
     fresh: bool
+    # The parsed state packet itself; DJITelloPy replaces, never mutates, it.
+    state: dict | None = None
 
 
 class TelemetryMonitor:
@@ -56,4 +58,5 @@ class TelemetryMonitor:
         self._last_poll = now
         age = None if self._not_before is None else completed_at - self._not_before
         return TelemetryStatus(age, battery if valid else None,
-                               valid and age is not None and age <= max_age_seconds)
+                               valid and age is not None and age <= max_age_seconds,
+                               state if valid else None)

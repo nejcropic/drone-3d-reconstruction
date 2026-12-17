@@ -5,7 +5,7 @@ import pytest
 
 from scripts.launch_handoff import LaunchHandoff
 from scripts.test_horizontal_hold import HoldSettings, PoseGuard, run_hold_control
-from scripts.horizontal_hold_math import Velocity
+from scripts.horizontal_hold_math import Velocity, projected_touchdown_offset
 
 
 def pose(xyz, stamp, frame, yaw=0.):
@@ -22,11 +22,11 @@ def snapshot(p):
 class FakeFlight:
     def __init__(self):
         self.ground = pose((1., .9, 2.), 0., 1)
-        # 0.15 m offset at 0.1 m/s: extrapolated touchdown stays inside the 0.5 m radius.
+        # 0.15 m offset at 0.08 m/s from 0.75 m: projected touchdown stays inside 0.5 m.
         self.anchor = pose((1.15, 1.65, 2.), 1., 122)
         self.now = 1.
         self.position = self.anchor.position
-        self.speed = .10
+        self.speed = .08
         self.commands = []
         self.dispatches = []
         self.fresh = True
@@ -40,7 +40,7 @@ class FakeFlight:
         h = LaunchHandoff(self.ground, height_m=.8, settings=self.settings)
         for i in range(31):
             t = .75 + i / 120
-            h.observe(snapshot(pose((self.anchor.position[0] + .1 * (t - 1), 1.65, 2.), t, 92+i)))
+            h.observe(snapshot(pose((self.anchor.position[0] + self.speed * (t - 1), 1.65, 2.), t, 92+i)))
         return h.prepare(self.anchor, self.now)
 
     def read_pose(self, airborne):
@@ -78,7 +78,7 @@ def test_active_candidate_uses_same_feedback_path_as_default():
     assert baseline.commands[0].channels == (0, 0, 0, 0)
     assert candidate.commands[0].channels == (0, -4, 0, 0)
     assert candidate.summary["reference_xyz_m"] == (1., 1.65, 2.)
-    assert candidate.summary["samples"][0]["velocity_xz"] == pytest.approx((.1, 0.))
+    assert candidate.summary["samples"][0]["velocity_xz"] == pytest.approx((.08, 0.))
     assert len(candidate.commands) == len(candidate.dispatches) == 80
     assert all(max(abs(c.lr), abs(c.fb)) <= 4 and c.ud == c.yaw == 0 for c in candidate.commands)
     assert candidate.position[0] < baseline.position[0]
@@ -133,8 +133,9 @@ def test_outward_motion_consuming_remaining_radius_stops_before_crossing():
     launch = f.launch()
     with pytest.raises(RuntimeError, match="Projected drift"):
         f.run(launch)
-    # 0.46 m offset + 2.5 s LAND travel at 0.1 m/s.
-    assert f.summary["projected_offset_m"] == pytest.approx(.71)
+    # 0.46 m offset, LAND travel from 0.75 m at 0.08 m/s and the descent drift margin.
+    assert f.summary["projected_offset_m"] == pytest.approx(projected_touchdown_offset((.46, 0.), (.08, 0.), .75))
+    assert f.summary["projected_offset_m"] > .46 + 2.5 * .08
     assert not f.commands
 
 

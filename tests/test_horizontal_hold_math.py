@@ -127,3 +127,39 @@ def test_reject_invalid_settings(argv):
     with pytest.raises(SystemExit) as exc:
         parse_args(argv)
     assert exc.value.code == 2
+
+
+def test_land_travel_covers_recorded_landings_and_scales_with_height():
+    from scripts.horizontal_hold_math import land_travel_s
+    # 17 Dec: 2.49 s from 0.749 m and 2.52 s from 0.772 m (LAND request to touchdown).
+    assert 2.49 < land_travel_s(.749) < 2.49 + .3
+    assert 2.52 < land_travel_s(.772) < 2.52 + .3
+    assert land_travel_s(-.01) == land_travel_s(0.) < land_travel_s(.3) < land_travel_s(1.)
+    with pytest.raises(ValueError):
+        land_travel_s(float("nan"))
+
+
+def test_projection_requests_land_before_constant_velocity_touchdown_reaches_radius():
+    from scripts.horizontal_hold_math import HARD_RADIUS, land_travel_s, projected_touchdown_offset
+    # Regression: a 2.5 s constant-velocity projection of exactly 0.5 m (session_8 replay
+    # trigger) put the expected touchdown on the radius; descent drift then exceeds it.
+    offset, speed = .29, .084
+    assert offset + 2.5 * speed == pytest.approx(HARD_RADIUS, abs=.001)
+    assert projected_touchdown_offset((offset, 0.), (speed, 0.), .74) >= HARD_RADIUS + .1
+    # Both recorded touchdowns stayed within the margin of their constant-velocity points.
+    for height, miss in ((.749, .098), (.772, .062)):
+        t = land_travel_s(height)
+        assert projected_touchdown_offset((0., 0.), (0., 0.), height) >= miss
+        assert projected_touchdown_offset((0., 0.), (.1, 0.), height) == pytest.approx(.1 * t + .5 * .03 * t * t)
+
+
+def test_liftoff_lurch_low_above_pad_does_not_project_past_radius():
+    from scripts.horizontal_hold_math import HARD_RADIUS, projected_touchdown_offset
+    # session_8 at 1.0 s: 3.6 cm offset, 12.7 cm/s, 0.11 m above the pad.
+    assert projected_touchdown_offset((.036, 0.), (.127, 0.), .11) < HARD_RADIUS - .2
+
+
+def test_projection_rejects_nonfinite_input():
+    from scripts.horizontal_hold_math import projected_touchdown_offset
+    with pytest.raises(ValueError):
+        projected_touchdown_offset((0., float("inf")), (0., 0.), .8)

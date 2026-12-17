@@ -58,13 +58,16 @@ is uncertain, do not type `VZLET`.
   and limit further drift to 0.20 m to detect loss of vertical hold.
   Yaw change beyond 20° on takeoff or 15° during control indicates unexpected
   rotation. UD and yaw remain zero because their responses are unverified.
-- During launch return, request LAND as soon as the touchdown offset,
-  extrapolated at constant measured XZ velocity over `LAND_TRAVEL_S` = 2.5 s,
-  reaches the radius. 2.5 s is the measured time from LAND request to
-  touchdown on 17 December. The check runs during the takeoff ACK wait
-  (250 ms recorder estimate) and on every PD tick (filtered velocity).
-  Descent increased drift speed, so this is not a stopping distance and
-  cannot predict LR response. Position RMSE, saturation and convergence
+- During launch return, request LAND as soon as `projected_touchdown_offset`
+  reaches the radius: the XZ offset extrapolated at the measured velocity
+  over `land_travel_s(h)` = 0.7 s + h / 0.38 m/s, plus ½·0.03 m/s²·T² for the
+  horizontal acceleration seen during the LAND descent. Two measured LAND
+  descents from 0.75-0.77 m set these values
+  ([dynamics review](context/DYNAMICS_2026-12-17.md#5-land-travel-and-the-05-m-boundary-measured--replay)).
+  The check runs during the takeoff ACK wait (250 ms recorder estimate)
+  and on every PD tick (filtered velocity). It is not a stopping distance
+  and cannot predict LR response. Each new SDK state packet is stored in
+  `trial.json` → `sdk_state` for offline comparison. Position RMSE, saturation and convergence
   are diagnostics only.
 - After every takeoff attempt keep the session open until `PRISTAL` confirms
   ground contact and stopped motors. LAND, RECONNECT and manual EMERGENCY

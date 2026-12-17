@@ -92,12 +92,20 @@ Shrani tudi prekinjene poskuse. Napake sledenja in kakovost slik oceni po letu.
   trki so preverjeni sintetično. Učenje in gost model objekta ostajata odprta.
   [Podatki in test](docs/LABORATORIJSKI_NACRT_2026-12-03.md#priprava-podatkov-za-splatfacto-in-preizkus-mujoco)
 
+- Horizontalno držanje 17. 12. ni uspelo zaradi lastnega drifta Tella (8-9 cm/s)
+  in premajhne avtoritete: LR −4 v session_8 ni imel merljivega odziva
+  (največ 34 % FB modela), cap ±4 in PD ne moreta zadržati takšnega drifta.
+  Zamik ACK vzleta je faza vzleta v firmware. Ojačenj in limitov ne višaj
+  pred identifikacijo LR/FB v obeh smereh.
+  [Dinamika](docs/context/DYNAMICS_2026-12-17.md)
+
 ## Preberi samo dokument za trenutno nalogo
 
 | Naloga | Dokument |
 |---|---|
 | API, moduli, protokoli, CSV in pomen nastavitev | [Arhitektura](docs/context/ARHITEKTURA.md) |
 | Spremembe leta, pristanka, watchdoga ali cleanupa | **[Varnost letenja in incident](docs/context/VARNOST_LETENJA.md)** |
+| Dinamika Tella, odziv RC, zamik ACK vzleta, pot LAND | [Dinamika 17. 12.](docs/context/DYNAMICS_2026-12-17.md) |
 | Dokazi kakovosti, hitrosti, timeoutov in poti sej | [Meritve](docs/context/MERITVE.md) |
 | Janova rešitev, koordinatni sistem in vprašanja mentorju | [Pregled izhodišča](docs/PREGLED_IZHODISCA.md) |
 | Domači poskusi, naslednji koraki in dvourni obisk | [Laboratorijski načrt](docs/LABORATORIJSKI_NACRT_2026-12-03.md) |

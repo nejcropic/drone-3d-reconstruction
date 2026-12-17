@@ -11,10 +11,14 @@ KD = 8.0   # RC / (m/s)
 BASELINE_S = 2.0
 HOLD_S = 4.0
 HARD_RADIUS = 0.50
-# LAND request to touchdown, measured 2.50 s and 2.53 s on 17 Dec 2026
-# (docs/context/LAB_2026-12-17.md). Used to extrapolate the touchdown offset at
-# constant velocity; descent sped up drift, so this is not a stopping distance.
-LAND_TRAVEL_S = 2.5
+# LAND request to touchdown on 17 Dec 2026: 2.49 s from 0.75 m and 2.52 s from
+# 0.77 m; descent began 0.6-0.7 s after LAND at 0.39-0.40 m/s mean
+# (docs/context/DYNAMICS_2026-12-17.md). Conservative linear fit in height.
+LAND_ONSET_S = 0.7
+LAND_DESCENT_M_S = 0.38
+# Descent doubled the drift speed: touchdowns missed the constant-velocity
+# extrapolation by 6.2 and 9.8 cm. Margin 0.5*a*T^2 covers both; not a bound.
+LAND_DRIFT_ACCEL_M_S2 = 0.03
 Y_BOUNDS = (0.35, 1.50)
 
 
@@ -74,6 +78,22 @@ class Velocity:
                                for p, q, v in zip(xz, self.last, self.value))
         self.last, self.stamp = xz, stamp
         return self.value
+
+
+def land_travel_s(height_m):
+    """Time from a LAND request to touchdown from a launch-relative height."""
+    if not math.isfinite(height_m):
+        raise ValueError("Nonfinite height")
+    return LAND_ONSET_S + max(0.0, height_m) / LAND_DESCENT_M_S
+
+
+def projected_touchdown_offset(offset_xz, velocity_xz, height_m):
+    """Launch XZ distance at touchdown if LAND were requested now; not a stopping distance."""
+    if not all(map(math.isfinite, (*offset_xz, *velocity_xz))):
+        raise ValueError("Nonfinite projection input")
+    t = land_travel_s(height_m)
+    return (math.hypot(offset_xz[0] + t * velocity_xz[0], offset_xz[1] + t * velocity_xz[1])
+            + 0.5 * LAND_DRIFT_ACCEL_M_S2 * t * t)
 
 
 def check_volume(position, ground, *, ascending=False):

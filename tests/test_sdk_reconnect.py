@@ -105,8 +105,11 @@ def test_poll_delayed_after_cache_read_is_not_reported_fresh():
 def test_invalid_packets_and_backwards_clock():
     m = TelemetryMonitor()
     m.observe({"bat": 80}, 1)
-    assert not m.observe({"bat": True}, 1.05).fresh
+    invalid = m.observe({"bat": True}, 1.05)
+    assert not invalid.fresh and invalid.state is None
     assert not m.observe({}, 1.1).fresh
+    packet = {"bat": 80, "pitch": 1}
+    assert m.observe(packet, 1.15).state is packet  # the packet itself, for diagnostics
     with pytest.raises(ValueError):
         m.observe({}, 1.)
 

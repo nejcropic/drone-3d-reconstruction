@@ -96,11 +96,15 @@ def test_insufficient_ascent_history_cannot_initialize():
 
 
 def test_startup_pd_and_blend_preserve_reference_and_limits():
+    from dataclasses import replace
     from scripts.orbit_launch import OrbitStartup, BLEND_S, HOLD_S
     from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory
 
     h, p = history()
     state, controller = h.prepare(p, 1., horizontal_response=RESPONSE, rc_limit=10)
+    # 10 cm/s at 0.205 m would already project past 0.5 m from the 0.8 m hover height.
+    v = (.05, 0., 0.)
+    state = replace(state, velocity_xyz_m_s=v)
     pose = _read_pose(p, 1.)
     route = TimedTrajectory([CaptureWaypoint(0., 1.7, 0., 1., 0., False),
                              CaptureWaypoint(.3, 1.7, 0., 1., 0., False)],
@@ -109,10 +113,10 @@ def test_startup_pd_and_blend_preserve_reference_and_limits():
     assert startup.reference_at(0.) == startup.reference_at(HOLD_S) == state.reference
     assert startup.reference_at(HOLD_S + 1e-8).position == pytest.approx(state.reference.position)
     full = controller.step(p, now=1., reference=state.reference)
-    assert startup.command(full, pose, state.velocity_xyz_m_s, 0.) == RC(fb=-4)
-    assert startup.command(RC(10, -10, 10, 10), pose, state.velocity_xyz_m_s, HOLD_S) == RC(fb=-4)
-    assert startup.command(RC(10, -10, 10, 10), pose, state.velocity_xyz_m_s, HOLD_S+.5) == RC(5,-7,5,5)
-    assert startup.command(full, pose, state.velocity_xyz_m_s, HOLD_S+BLEND_S) == full
+    assert startup.command(full, pose, v, 0.) == RC(fb=-4)
+    assert startup.command(RC(10, -10, 10, 10), pose, v, HOLD_S) == RC(fb=-4)
+    assert startup.command(RC(10, -10, 10, 10), pose, v, HOLD_S+.5) == RC(5,-7,5,5)
+    assert startup.command(full, pose, v, HOLD_S+BLEND_S) == full
     assert startup.phase_name(0.) == 'stabilize' and startup.phase_name(HOLD_S) == 'orbit'
     assert startup.duration == pytest.approx(HOLD_S + route.duration)
 

@@ -17,6 +17,7 @@ from drone_capture.hardware import tello as driver
 from drone_capture.storage import calibration
 from scripts import physical_orbit, test_horizontal_hold as hold
 from scripts.analyze_hold_trials import analyze
+from scripts.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
 
 
 @pytest.mark.parametrize("options", [
@@ -152,6 +153,12 @@ def test_launch_return_first_tick_and_landing(trial):
     assert report["rc_calls"] == 80
     assert events[events.index("takeoff") + 1] == "rc -3 0 0 0"
     assert events[-2:] == ["land", "confirmed"]
+    # Every new SDK state packet polled during takeoff and PD is kept once for offline review.
+    state = result["sdk_state"]
+    polled = [s["polled"] for s in state]
+    assert len(state) > 80 and polled == sorted(set(polled))
+    assert set(state[0]) == {"polled", *hold.SDK_STATE_KEYS}
+    assert polled[0] < result["takeoff_authorized_at"] < result["takeoff_returned_at"] < polled[-1]
 
 
 def test_shadow_does_not_change_airborne_hold(trial):
@@ -205,8 +212,10 @@ def test_late_ack_drift_lands_inside_projected_radius(trial):
     report = analyze(session)
     result = json.loads((session / "trial.json").read_text(encoding="utf-8"))
     assert result["projected_offset_m"] >= hold.HARD_RADIUS
-    # LAND is requested with about LAND_TRAVEL_S of the recorded drift speed in reserve.
-    assert report["recorded_max_offset_m"] < hold.HARD_RADIUS - .085 * 2
+    # LAND is requested with the LAND travel at the recorded drift speed plus the
+    # descent drift margin still in reserve, plus one 50 ms poll of travel.
+    t = land_travel_s(.8)
+    assert report["recorded_max_offset_m"] < hold.HARD_RADIUS - .085 * (t - .05) - .5 * LAND_DRIFT_ACCEL_M_S2 * t * t
     assert "takeoff_returned_at" not in result
 
 

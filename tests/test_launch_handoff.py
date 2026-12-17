@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
 from scripts.launch_handoff import LaunchHandoff
 
 
@@ -96,8 +97,9 @@ def test_excursion_between_takeoff_checks_latches_without_stopping_recorder():
 
 def test_projected_offset_extrapolates_land_travel():
     h, p = setup_handoff()
-    # Offset 0.25 m at the newest pose plus 2.5 s at 0.1 m/s.
-    assert h.projected_offset(p.received) == pytest.approx(0.5)
+    # Offset 0.25 m at the newest pose, LAND travel from 0.8 m at 0.1 m/s, drift margin.
+    t = land_travel_s(0.8)
+    assert h.projected_offset(p.received) == pytest.approx(0.25 + 0.1 * t + 0.5 * LAND_DRIFT_ACCEL_M_S2 * t * t)
     assert h.projected_offset(p.received + 0.2) is None  # stale history
     h.observe(snapshot(pose((1.26, 1.7, 2.), 300, p.received + 0.01), valid=False))
     assert h.projected_offset(p.received + 0.01) is None  # tracking interruption resets history
