@@ -103,7 +103,7 @@ def test_preflight(tmp_path):
     config = tmp_path / "test.yaml"
     folder = tmp_path / "new"
     for change in ({"adaptive": 1}, {"speed_m_s": float("nan")}, {"deadline_seconds": 2}, {"live": True}):
-        config.write_text(yaml.safe_dump({**settings, "offline_orbit": settings["offline_orbit"] | change}))
+        config.write_text(yaml.safe_dump({**settings, "simulation": settings["simulation"] | change}))
         with pytest.raises(ValueError):
             orbit.acquire(folder, config=config)
     with pytest.raises(ValueError):
@@ -118,7 +118,7 @@ def test_preflight(tmp_path):
 
 def test_recovery_does_not_extend_deadline(tmp_path, short_path):
     settings = yaml.safe_load((orbit.ROOT / "config.yaml").read_text(encoding="utf-8"))
-    settings["offline_orbit"]["deadline_seconds"] = 9
+    settings["simulation"]["deadline_seconds"] = 9
     config = tmp_path / "settings.yaml"
     config.write_text(yaml.safe_dump(settings))
     result = orbit.acquire(tmp_path / "flight", config=config, scenario="recover", adaptive=True)

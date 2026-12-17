@@ -198,7 +198,7 @@ stabilizacijo. Laboratorijski radij 0,5 m okoli vzletišča velja samo za
 preizkus držanja točke, ne za oblet; oblet uporablja svoj preverjeni kvader.
 
 Po ACK referenca začne v **izmerjeni** pozi in regulator dobi izmerjeno
-hitrost. Isti regulator (`_PoseHold`, RC ±20, Kp 1,5 1/s, Kd 1,0, integral 0,1 1/s² z omejitvijo
+hitrost. Isti regulator (`_PoseHold`, trenutno RC ±20, Kp 1,5 1/s, Kd 1,0 iz `physical_orbit.controller`, integral 0,1 1/s² z omejitvijo
 0,10 m/s in brez navijanja v nasičenju) drži to pozo, dokler odmik ni
 ≤ 10 cm in hitrost ≤ 4 cm/s 1 s (najmanj 2 s, največ 12 s), sicer LAND.
 Izguba sledenja v stabilizaciji prekine let. Med prihodom in obletom

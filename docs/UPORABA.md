@@ -148,7 +148,7 @@ uv run --locked python -m scripts.simulation.replay_orbit --output tmp/replay
 ```
 
 - `trajectory` določa geometrijo (`stacked_circles` ali `vertical_zigzag`),
-  `offline_orbit` hitrost, zasuk, rampo, `adaptive`, seme in rok simulacije.
+  `simulation` hitrost, zasuk, rampo, `adaptive`, seme in rok simulacije.
 - `acquire_orbit` poveže dinamiko, watchdog povezav, regulator, sintetični video,
   analizo in sinhronizacijo. Scenariji: `healthy`, `recover`, `outage`, `no_sdk`,
   `no_tracking`, `unsafe`, `battery`, `camera`. `--compare` primerja fiksno in

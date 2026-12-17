@@ -46,7 +46,8 @@ class FakeFlight:
         self.options = dict(center_xz_m=(0., 0.), radius_m=.6, height_y_m=.85, direction=1,
                             object_radius_m=.15, clearance_m=.22, x_bounds_m=(-1.25, 1.25),
                             z_bounds_m=(-1.25, 1.25), y_bounds_m=(.4, 1.55),
-                            speed_m_s=.03, yaw_rate_deg_s=3., nose_axis='+X')
+                            speed_m_s=.03, yaw_rate_deg_s=3., nose_axis='+X',
+                            controller=dict(kp=1.5, kd=1., rc_limit=20))
         self.result = dict(flight_settings=self.options, takeoff_requested_at=0., flight_budget_s=300.,
                            min_battery=50, horizontal_response=orbit.MEASURED_RESPONSE,
                            reference_completed=False)
@@ -145,8 +146,8 @@ def test_handoff_settles_and_completes_one_orbit(monkeypatch, plant):
     assert handoff['reference']['position'] == pytest.approx(handoff['airborne_xyz_m'])
     assert math.hypot(handoff['velocity_xyz_m_s'][0], handoff['velocity_xyz_m_s'][2]) == pytest.approx(DRIFT, rel=.02)
     # The handoff brakes the measured drift without a saturated step.
-    assert max(max(abs(c.lr), abs(c.fb)) for c in flight.commands[:5]) < orbit.RC_LIMIT / 2
-    assert all(max(map(abs, c.channels)) <= orbit.RC_LIMIT for c in flight.commands)
+    assert max(max(abs(c.lr), abs(c.fb)) for c in flight.commands[:5]) < flight.options["controller"]["rc_limit"] / 2
+    assert all(max(map(abs, c.channels)) <= flight.options["controller"]["rc_limit"] for c in flight.commands)
     assert flight.result['reference_completed'] and abs(flight.result['measured_sweep_deg']) >= 360
     assert ('launch_stabilization_finished',) in flight.events
     radii = flight.radii()

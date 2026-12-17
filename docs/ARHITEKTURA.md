@@ -11,7 +11,8 @@ za trenutno prioriteto [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
   `_photo_errors.py` iz meritev prenosa JPEG sestavi diagnostiko ob časovni prekoračitvi.
 - `config.py`, `models.py`, `validation.py`: YAML, podatkovni modeli in validacija.
   YAML in konstruktor `OptiTrackDriver` uporabljata ista pravila iz `validation.py`.
-  Zgodovinski YAML ključ `min_baterry` se preslika v Python `min_battery`.
+  YAML `drone.min_battery_percent` se preslika v argument `min_battery`. Neobvezni
+  `drone.camera_quality` (privzeto 1) firmware ignorira.
 - `capture/`: fotografije, serije, background zajem in merilni postopki.
 - `storage/`: CSV, združljivost starih metapodatkov, seje, slike in zapis analiz.
 - `analysis/`: statistika in SIFT/RANSAC poravnava, strukturirani rezultati.
@@ -260,7 +261,7 @@ reprojekcije. Brez kalibracije ne izvažamo domnevno metričnih poz kamere.
 
 Glavna [vstopna točka](UPORABA.md#načrt-poti-in-simulacija)
 `scripts.simulation.acquire_orbit` uporabi obstoječe bralnike YAML in preveri še
-`offline_orbit`, čas za pot z umirjanjem, simulirano baterijo in zaporedje
+`simulation`, čas za pot z umirjanjem, simulirano baterijo in zaporedje
 faz rekonstrukcije. Izhodna mapa mora biti nova. Zapisovalnik pred krmiljenjem
 odpre vse tabele, izvajalnik pa zapiše nastavitve poskusa brez podatkov Wi-Fi.
 Simulacija se začne v lebdenju na prvi točki. Vzlet, spust in stik s tlemi niso

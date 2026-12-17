@@ -27,13 +27,8 @@ from drone_capture.flight.horizontal_hold_math import FIT_GAIN
 from drone_capture.flight.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
 
 ROOT = Path(__file__).resolve().parents[2]
-# Jan's completed orbit flew LR 18-23 for most of its 19 s at 0.15-0.16 m/s (max LR 26, FB 21);
-# RC 10 left about 8 cm/s of LR against 10-18 cm/s of measured drift (FLIGHT20_2026-12-17.md).
-RC_LIMIT = 20
-# World velocity per m of error and per m/s of velocity error. 0.5/0.04 never reached the cap
-# against 18 cm/s drift; 1.5/1.0 held it and stayed stable for LR 0.6-2x FB, tau 0.65-2 s and
-# 0.15-0.45 s delay in the plant model, where 2.0/1.5 oscillated (FLIGHT20_2026-12-17.md).
-XZ_KP, XZ_KD = 1.5, 1.0
+# physical_orbit.controller (kp, kd, rc_limit) is chosen in config.yaml; the rationale for the
+# current 1.5 / 1.0 / 20 is in docs/lab/2026-12-17_flight20.md.
 # Only identified response of this aircraft: FB+10, 1.29 cm/s per RC (LAB_2026-12-15.md, section 4).
 # LR is assumed equal in the body frame; this is unverified (DYNAMICS_2026-12-17.md, section 2).
 MEASURED_RESPONSE = ((0.0, FIT_GAIN), (FIT_GAIN, 0.0))
@@ -93,7 +88,13 @@ def settings(config):
         raise ValueError("Orbit cuts into object clearance.")
     for sign in (-1, 1):
         check_volume(options, (cx + sign * radius, height, cz + sign * radius), phase="planned orbit")
-    if options["yaw_rate_deg_s"] > 0.380 * RC_LIMIT:
+    gains = options.get("controller")
+    if (not isinstance(gains, dict) or gains.keys() != {"kp", "kd", "rc_limit"}
+            or type(gains["rc_limit"]) is not int or not 1 <= gains["rc_limit"] <= 100
+            or not all(type(gains[k]) in (int, float) and math.isfinite(gains[k]) for k in ("kp", "kd"))
+            or gains["kp"] <= 0 or gains["kd"] < 0):
+        raise ValueError("Expected physical_orbit.controller with kp > 0, kd >= 0 and integer rc_limit 1-100.")
+    if options["yaw_rate_deg_s"] > 0.380 * gains["rc_limit"]:
         raise ValueError("Yaw rate exceeds the controller model at the RC limit.")
     return options
 
@@ -187,7 +188,7 @@ def plan(config, *, physical=False):
         "min_battery": drone["min_battery"],
         "required_battery": required,
         "orbit_seconds": orbit.duration,
-        "rc_limit": RC_LIMIT,
+        "rc_limit": o["controller"]["rc_limit"],
         "pose_basis": f"rigid body, Y up, {o.get('nose_axis', '+X')} nose",
         "camera_calibrated": False,
         "integral_gain": INTEGRAL_GAIN,
@@ -206,7 +207,7 @@ def plan(config, *, physical=False):
         if fx <= 0 or lz <= 0 or lx * fz >= fx * lz:
             raise ValueError("Measured FB/LR directions disagree with the configured nose axis.")
         # Inward-facing circular motion is along body -Z. Solve the same LR/FB system as _PoseHold.
-        lateral = RC_LIMIT * abs(lx * fz - fx * lz) / max(abs(lx), abs(fx))
+        lateral = o["controller"]["rc_limit"] * abs(lx * fz - fx * lz) / max(abs(lx), abs(fx))
         if o["speed_m_s"] > lateral:
             raise ValueError("Orbit speed exceeds the measured lateral RC response.")
         result.update(horizontal_response=response, lateral_limit_m_s=lateral)
@@ -345,8 +346,8 @@ def _control(drone, tracker, record, result, ground, takeoff_history):
     if now >= min(deadline, start + _takeoff_timeout(result)):
         raise TimeoutError("Takeoff supervision deadline reached")
     state, controller = takeoff_history.prepare(
-        snapshot, now, horizontal_response=result["horizontal_response"], rc_limit=RC_LIMIT,
-        integral_gain=INTEGRAL_GAIN, kp=XZ_KP, kd=XZ_KD)
+        snapshot, now, horizontal_response=result["horizontal_response"], rc_limit=o["controller"]["rc_limit"],
+        integral_gain=INTEGRAL_GAIN, kp=o["controller"]["kp"], kd=o["controller"]["kd"])
     approach, orbit = routes(o, state.reference.position, state.reference.yaw_deg)
     startup = OrbitStartup(state, approach, orbit, now=now,
                            check_landing=(lambda p, v: None) if result.get("accept_takeoff_drift") else
@@ -601,7 +602,8 @@ def acquire(output, *, config, fly, accept_takeoff_drift=False):
         with (
             drone_wifi(config),
             OptiTrackDriver(**load_optitrack_config(config)) as tracker,
-            TelloDriver(**drone_options, rc_limit=RC_LIMIT) as drone,
+            # Ground checks send no RC and may run without orbit settings: keep the driver default.
+            TelloDriver(**drone_options, **({"rc_limit": result["rc_limit"]} if fly else {})) as drone,
         ):
             record = OrbitRecording(output, tracker)
             with record:

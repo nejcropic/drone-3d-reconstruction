@@ -25,7 +25,7 @@ nato oblet. **Blokada je lastni drift Tella**, ne regulator:
   [Analiza](docs/lab/2026-12-17_flight20.md)
 - Janov uspešni oblet ima skladen odziv (τ, mrtvi čas) in drift < 1 cm/s; LR je šibkejši
   od FB. [Janov let](docs/lab/2026-12-17_jan_let.md)
-- Oblet zdaj uporablja RC ±20, Kp 1,5, Kd 1,0 (izbrano na modelu, ne izmerjeno).
+- Oblet uporablja RC ±20, Kp 1,5, Kd 1,0 (`physical_orbit.controller` v `config.yaml`; izbrano na modelu, ne izmerjeno).
 - **Naslednji fizični korak:** [diagnostika drifta](docs/DIAGNOSTIKA_DRIFTA.md) T0–T3
   na tleh in mat podlagi po kalibraciji IMU. Oblet je smiseln šele, ko drift brez RC
   ostane pod ~8 cm/s.
@@ -68,7 +68,7 @@ nato oblet. **Blokada je lastni drift Tella**, ne regulator:
 
 - Javni gonilnik je `drone_capture.hardware.tello.TelloDriver`. En protokol na sejo,
   po menjavi ponovni vklop drona. ACK ni dokaz fizičnega pristanka.
-- Vrednosti v `config.yaml` so uporabnikove (tudi zgodovinski ključ `min_baterry`).
+- Vrednosti v `config.yaml` so uporabnikove; spreminja jih samo uporabnik.
 - Testi so simulirani. Simulacijo in fizične meritve vedno poročaj ločeno.
 - Ohrani `_old/`, `data/`, izvorne dokumente, `.venv/`, `.uv-cache/` in uporabnikove premike.
 

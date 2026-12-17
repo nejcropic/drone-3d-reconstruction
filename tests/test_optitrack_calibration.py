@@ -123,7 +123,7 @@ def test_runner_wraps_flight_in_recording_context(monkeypatch, tmp_path):
 def test_menu_calibration_records_one_pulse_and_resumes(monkeypatch, tmp_path, final_trial):
     config = tmp_path / "config.yaml"
     config.write_text("wifi: {enabled: true, ssid: TELLO-test}\n"
-                      "drone: {host: 192.168.10.1, min_baterry: 50}\n"
+                      "drone: {host: 192.168.10.1, min_battery_percent: 50}\n"
                       "optitrack: {rigid_body_id: 15}\n", encoding="utf-8")
     commands = []
     drone = SimpleNamespace(status=lambda: {"battery_percent": 90})
