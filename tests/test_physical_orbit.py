@@ -58,7 +58,7 @@ def test_plan_and_hardware_gates(config, monkeypatch, tmp_path):
         ("clearance_m", 0.5),
         ("max_flight_seconds", 10),
         ("battery_percent_per_minute", 301),
-        ("speed_m_s", 0.1),
+        ("speed_m_s", 0.3),
         ("yaw_rate_deg_s", float("nan")),
     ):
         config.write_text(yaml.safe_dump(settings | {"physical_orbit": settings["physical_orbit"] | {key: value}}))
@@ -91,20 +91,21 @@ class Tracker:
         if airborne and self.start is None:
             self.start = now
         elapsed = now - self.start if airborne else 0
-        # A nonzero radial approach and persistent 90 mm / 7 degree errors.
-        angle = max(0, elapsed - 2) * math.tau / 123
-        radius = 0.66 if elapsed < 1 else 0.69
-        valid = not (0.99 <= elapsed < 1.04 or (elapsed >= 2 and self.failure == "loss"))
-        if elapsed >= 2 and self.failure == "clearance":
+        # Climb during the 2 s takeoff wait, hold while the controller settles, then circle
+        # with the reference (0.6 m at 30 mm/s) at persistent 90 mm / 7 degree errors.
+        angle = max(0, elapsed - 8) * math.tau / 126
+        radius = 0.66 + 0.03 * min(elapsed, 1)
+        valid = not (19.99 <= elapsed < 20.04 or (elapsed >= 9 and self.failure == "loss"))
+        if elapsed >= 9 and self.failure == "clearance":
             radius = 0.2
-        if elapsed >= 2 and self.failure == "volume":
+        if elapsed >= 9 and self.failure == "volume":
             radius = 2
         yaw = (math.pi - angle + self.marker_yaw_offset + (0.12 if elapsed >= 1 else 0)) / 2
         measurement = OptiTrackMeasurement(
             15,
             self.frame,
             self.x_offset + radius * math.cos(angle),
-            self.y_offset + (0.85 if airborne else 0.05),
+            self.y_offset + 0.05 + 0.8 * min(elapsed, 1),
             self.z_offset + radius * math.sin(angle),
             0,
             math.sin(yaw),
@@ -132,7 +133,16 @@ class Tracker:
 def rig(tmp_path, clock, monkeypatch, config):
     backend = FakeTello()
     backend.battery = 95
-    backend.takeoff = lambda: (backend.events.append("takeoff"), clock.sleep(2))
+
+    def takeoff(on_wait=None):
+        # The SDK reply arrives 2 s later; supervision runs every 10 ms meanwhile.
+        backend.events.append("takeoff")
+        for _ in range(200):
+            clock.sleep(0.01)
+            if on_wait is not None:
+                on_wait()
+
+    backend.takeoff = takeoff
     backend.set_video_bitrate = Mock()
     backend.streamon = lambda: backend.events.append("streamon")
     backend.streamoff = lambda: backend.events.append("streamoff")
@@ -156,7 +166,7 @@ def rig(tmp_path, clock, monkeypatch, config):
             sleep(0.01)
 
     driver = TelloDriver()
-    driver._sdk = _SdkDriver(rc_limit=10, backend_factory=lambda host: backend, clock=clock.monotonic, sleep=advance)
+    driver._sdk = _SdkDriver(rc_limit=orbit.RC_LIMIT, backend_factory=lambda host: backend, clock=clock.monotonic, sleep=advance)
     answers = ["VZLET", "PRISTAL"]
 
     def reply(prompt):
@@ -192,7 +202,7 @@ def rig(tmp_path, clock, monkeypatch, config):
     )
 
 
-def test_short_flight_without_calibration_uses_available_battery(rig, tmp_path):
+def test_budget_without_one_orbit_prevents_takeoff(rig, tmp_path):
     rig.tracker.y_offset = 1.2
     config = tmp_path / "example/config.yaml"
     config.parent.mkdir()
@@ -203,13 +213,13 @@ def test_short_flight_without_calibration_uses_available_battery(rig, tmp_path):
     result = orbit.acquire(rig.folder, config=config, fly=True)
     assert result["launch_origin_y_m"] == pytest.approx(1.25)
     assert result["heading_error_deg"] == pytest.approx(0)
-    assert result["approach_seconds"] < 10
     assert result["flight_settings"]["height_y_m"] == pytest.approx(2.1)
     assert result["flight_settings"]["y_bounds_m"] == pytest.approx([1.6, 2.75])
     assert "unverified" in result["response_source"]
+    assert result["horizontal_response"] == orbit.MEASURED_RESPONSE
     assert result["flight_budget_s"] == 75
-    assert result["termination"] == "flight_budget_reached"
-    assert result["landing_confirmed"] and result["recording_available"]
+    assert "one orbit" in result["termination"]
+    assert "takeoff" not in rig.backend.events and not result["landing_confirmed"]
     assert not result["reference_completed"]
 
 
@@ -231,7 +241,7 @@ def test_absolute_height_keeps_ceiling_and_accepts_elevated_pad(config):
     options = orbit.settings(config)
     options.pop("height_reference")
     pose = SimpleNamespace(position=(0.6, 0.45, 0), yaw=180)
-    result = {"battery_before": 95, "min_battery": 50}
+    result = {"battery_before": 95, "min_battery": 50, "orbit_seconds": 130}
     orbit._launch(options, pose, result)
     assert result["flight_settings"]["height_y_m"] == 0.85
     with pytest.raises(RuntimeError, match="outside_flight_volume"):
@@ -281,9 +291,11 @@ def test_supervised_circle_with_tracking_errors_and_short_hold(rig):
     with (rig.folder / "rc.csv").open() as stream:
         calls = list(csv.DictReader(stream))
     assert len(calls) > 200 and all(row["status"] == "completed" for row in calls)
-    assert all(max(map(abs, event)) <= 10 for event in events if type(event) is tuple and len(event) == 4)
+    assert all(max(map(abs, event)) <= orbit.RC_LIMIT for event in events if type(event) is tuple and len(event) == 4)
     log = (rig.folder / "events.csv").read_text()
     assert "tracking_hold" in log and "tracking_recovered" in log
+    with (rig.folder / "sdk_state.csv").open() as stream:
+        assert len(list(csv.DictReader(stream))) > 1  # onboard state beside OptiTrack
     with (rig.folder / "flight.csv").open() as stream:
         rows = list(csv.DictReader(stream))
     assert all(
@@ -449,7 +461,7 @@ def test_failed_dispatch(rig):
 
 
 def test_lost_takeoff_ack_never_retries_takeoff(rig):
-    def fail():
+    def fail(on_wait=None):
         rig.backend.events.append("takeoff")
         raise TimeoutError("no takeoff reply")
 
@@ -458,3 +470,15 @@ def test_lost_takeoff_ack_never_retries_takeoff(rig):
     assert "no takeoff reply" in result["termination"] and result["landing_confirmed"]
     assert rig.backend.events.count("takeoff") == rig.backend.events.count("land") == 1
     assert rig.backend.events.index("PRISTAL") < rig.backend.events.index("end")
+
+
+def test_projected_touchdown_uses_orbit_volume_and_object_clearance(config):
+    o = orbit.settings(config)  # center (0, 0), bounds +/-1.25, exclusion 0.37 m
+    orbit.check_touchdown(o, (0.8, 0.85, 0.0), (0.0, 0.0, 0.0), 0.05)
+    orbit.check_touchdown(o, (0.8, 0.05, 0.0), (0.2, 0.0, 0.0), 0.05)  # on the pad: no travel
+    with pytest.raises(RuntimeError, match="projected_touchdown"):
+        orbit.check_touchdown(o, (0.8, 0.85, 0.0), (0.15, 0.0, 0.0), 0.05)  # beyond X = 1.25
+    with pytest.raises(RuntimeError, match="projected_touchdown"):
+        orbit.check_touchdown(o, (0.8, 0.85, 0.0), (-0.2, 0.0, 0.0), 0.05)  # into the object clearance
+    with pytest.raises(RuntimeError, match="projected_touchdown"):
+        orbit.check_touchdown(o, (0.8, 0.85, 0.0), (math.nan, 0.0, 0.0), 0.05)

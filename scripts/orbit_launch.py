@@ -1,15 +1,23 @@
-"""Offline candidate for a coherent orbit-controller handoff after takeoff."""
+"""Takeoff supervision and measured-state handoff into the physical orbit controller."""
 
 from dataclasses import dataclass
 import math
 
 from drone_capture._optitrack_hold import _PoseHold, _continuous, _read_pose
-from drone_capture.trajectory import MotionReference
-from drone_capture.models import RC
+from drone_capture.trajectory import MotionReference, _angle_delta
 from scripts.handoff_velocity import PoseHistory
-from scripts.horizontal_hold_math import (HOLD_S, HARD_RADIUS, HoldSettings,
-                                          check_volume as check_lab_volume, horizontal_rc,
-                                          projected_touchdown_offset)
+
+# Quality gate before the approach, not a safety limit: the aircraft must hold
+# the handoff pose before it is moved. Safety comes from check_landing and the
+# owner's flight-volume checks.
+STABILIZE_MIN_S = 2.0
+STABILIZE_TIMEOUT_S = 12.0
+SETTLED_FOR_S = 1.0
+SETTLED_ERROR_M = 0.10
+SETTLED_SPEED_M_S = 0.04
+# Takeoff sag was 8-9 cm with UD = 0 on 17 Dec; heading drift is not expected.
+STABILIZE_HEIGHT_M = 0.20
+STABILIZE_YAW_DEG = 15.0
 
 
 @dataclass(frozen=True)
@@ -26,7 +34,7 @@ class OrbitTakeoffHistory:
     """Owner-thread pose polling during the SDK reply wait, with no hardware I/O.
 
     Use the orbit's existing geometry checks through validate_ascent and
-    validate_airborne. This candidate does not grant permission to dispatch RC.
+    validate_airborne. This class never dispatches RC.
     """
 
     def __init__(self, ground, *, started_at, nose_axis, validate_ascent, validate_airborne):
@@ -68,8 +76,8 @@ class OrbitTakeoffHistory:
             self.fault = str(error)
             raise
 
-    def prepare(self, snapshot, now, *, horizontal_response, rc_limit):
-        """Build the existing controller once, seeded from coherent ascent poses."""
+    def prepare(self, snapshot, now, *, horizontal_response, rc_limit, integral_gain=0.0, kp=0.5, kd=0.04):
+        """Hold the measured airborne pose with a controller seeded from coherent ascent poses."""
         pose = self.observe(snapshot, now)
         self.validate_airborne(pose.position)
         if pose.position[1] <= self.ground.position[1]:
@@ -78,79 +86,60 @@ class OrbitTakeoffHistory:
         if (estimate is None or estimate.position_xyz_m != pose.position
                 or abs(estimate.age_s - (now - pose.received)) > 1e-9):
             raise RuntimeError("No coherent takeoff velocity estimate")
-        reference = MotionReference((self.ground.position[0], pose.position[1], self.ground.position[2]), pose.yaw)
-        self.validate_airborne(reference.position)
+        # Start from where the aircraft is, never from the launch point it drifted away from.
+        reference = MotionReference(pose.position, pose.yaw)
         controller = _PoseHold(snapshot, target_position=reference.position, nose_axis=self.nose_axis,
                                horizontal_response=horizontal_response, rc_limit=rc_limit,
-                               initial_velocity_xyz_m_s=estimate.velocity_xyz_m_s)
+                               initial_velocity_xyz_m_s=estimate.velocity_xyz_m_s, integral_gain=integral_gain,
+                               kp=kp, kd=kd)
         state = OrbitHandoff(reference, pose.position, estimate.velocity_xyz_m_s,
                              pose.position[1] - self.ground.position[1], estimate.samples, estimate.span_s)
         return state, controller
 
 
-# Reuse the short launch-return experiment's gains and limits. This duration is
-# not a guarantee of convergence, and the total flight deadline still applies.
-BLEND_S = 1.0
-
-
-def check_return_segment(position, reference, center, clearance):
-    """Reject a straight horizontal return that crosses the exclusion cylinder."""
-    ax, az = position[0] - center[0], position[2] - center[1]
-    dx, dz = reference[0] - position[0], reference[2] - position[2]
-    length2 = dx * dx + dz * dz
-    u = min(1., max(0., -(ax * dx + az * dz) / length2)) if length2 else 0.
-    if math.hypot(ax + u * dx, az + u * dz) <= clearance:
-        raise RuntimeError("Launch return intersects object clearance")
-
-
 class OrbitStartup:
-    """Stationary launch reference followed by a continuous route and RC blend.
+    """Hold the handoff pose until settled, then follow the approach and the orbit.
 
-    This is pure control math. The owner checks telemetry, pose validity,
-    actual flight volume, absolute deadline, and operator commands each tick.
+    Pure control math. The owner checks telemetry, pose validity, the flight
+    volume, the absolute deadline and operator commands on every tick.
+    check_landing(position, velocity) raises if a LAND now could leave the
+    protected volume; it applies until the aircraft has settled.
     """
 
-    def __init__(self, handoff, ground, approach, orbit, *, center, clearance):
-        self.handoff, self.ground = handoff, ground
+    def __init__(self, handoff, approach, orbit, *, now, check_landing):
+        self.handoff = handoff
         self.approach, self.orbit = approach, orbit
-        self.center, self.clearance = center, clearance
         self.entry = approach.duration if approach else 0.
-        self.duration = HOLD_S + self.entry + orbit.duration
-        self.settings = HoldSettings(baseline_s=0.)
-        check_return_segment(handoff.airborne_xyz_m, handoff.reference.position, center, clearance)
-        self.guard(handoff.airborne_xyz_m, handoff.reference.yaw_deg, handoff.velocity_xyz_m_s, 0.)
+        self.duration = self.entry + orbit.duration
+        self.check_landing = check_landing
+        self.started = now
+        self.settled_since = None
+        self.stabilized = False
+        check_landing(handoff.airborne_xyz_m, handoff.velocity_xyz_m_s)
 
     def reference_at(self, phase):
-        if phase <= HOLD_S:
-            return self.handoff.reference
-        elapsed = phase - HOLD_S
-        return self.approach.at(elapsed) if elapsed < self.entry else self.orbit.at(elapsed - self.entry)
+        return self.approach.at(phase) if phase < self.entry else self.orbit.at(phase - self.entry)
 
     def phase_name(self, phase):
-        return "stabilize" if phase < HOLD_S else "approach" if phase < HOLD_S + self.entry else "orbit"
+        return "stabilize" if not self.stabilized else "approach" if phase < self.entry else "orbit"
 
-    def guard(self, xyz, yaw, velocity, phase):
-        if phase >= HOLD_S + BLEND_S:
-            return
-        check_lab_volume(xyz, self.ground.position)
-        g = self.ground.position
-        if projected_touchdown_offset((xyz[0] - g[0], xyz[2] - g[2]), (velocity[0], velocity[2]),
-                                      xyz[1] - g[1]) >= HARD_RADIUS:
-            raise RuntimeError("Projected drift reaches horizontal laboratory boundary")
-        if phase <= HOLD_S:
-            ref = self.handoff.reference
-            if abs(xyz[1] - ref.position[1]) > .20:
-                raise RuntimeError("Altitude drift exceeded laboratory bound")
-            if abs((yaw - ref.yaw_deg + 180) % 360 - 180) > 15:
-                raise RuntimeError("Yaw drift exceeded laboratory bound")
-        check_return_segment(xyz, self.reference_at(phase).position, self.center, self.clearance)
-
-    def command(self, full, pose, velocity, phase):
-        if phase >= HOLD_S + BLEND_S:
-            return full
-        self.guard(pose.position, pose.yaw, velocity, phase)
-        ref = self.reference_at(phase)
-        error = (ref.position[0] - pose.position[0], ref.position[2] - pose.position[2])
-        lr, fb = horizontal_rc(error, (velocity[0], velocity[2]), pose.yaw, self.settings)
-        weight = min(1., max(0., (phase - HOLD_S) / BLEND_S))
-        return RC(*(round(a + weight * (b - a)) for a, b in zip((lr, fb, 0, 0), full.channels)))
+    def stabilize(self, position, yaw, velocity, now):
+        """Return True once settled at the handoff pose; raise if it cannot settle in time."""
+        self.check_landing(position, velocity)
+        ref = self.handoff.reference
+        if abs(position[1] - ref.position[1]) > STABILIZE_HEIGHT_M:
+            raise RuntimeError("Altitude drift exceeded stabilization bound")
+        if abs(_angle_delta(yaw, ref.yaw_deg)) > STABILIZE_YAW_DEG:
+            raise RuntimeError("Yaw drift exceeded stabilization bound")
+        error = math.hypot(position[0] - ref.position[0], position[2] - ref.position[2])
+        if error <= SETTLED_ERROR_M and math.hypot(velocity[0], velocity[2]) <= SETTLED_SPEED_M_S:
+            self.settled_since = now if self.settled_since is None else self.settled_since
+        else:
+            self.settled_since = None
+        if (now - self.started >= STABILIZE_MIN_S and self.settled_since is not None
+                and now - self.settled_since >= SETTLED_FOR_S):
+            self.stabilized = True
+        elif now - self.started >= STABILIZE_TIMEOUT_S:
+            raise RuntimeError(f"launch_not_stabilized: {100 * error:.1f} cm from the handoff pose "
+                               f"after {STABILIZE_TIMEOUT_S:g} s")
+        return self.stabilized

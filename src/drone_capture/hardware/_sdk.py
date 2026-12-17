@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 # Requested bitrate in Mbit/s; native stream resolution remains unchanged.
 CAMERA_PROFILES = {1: 5, 2: 4, 3: 3, 4: 2, 5: 1}
 _RC_PERIOD = 0.05
+# A late slot only prolongs the previous RC packet; 0.25 s at the ±10 cap is about 3 cm.
+_MAX_RC_LATENESS = 0.25
 _RC_SEQUENCE_MAX_SAMPLES = 200
 _sdk_registry_lock = Lock()
 
@@ -410,13 +412,18 @@ class _SdkDriver:
         self._dispatch_rc(iter(samples).__next__, len(samples))
 
     def rc_feedback(self, sample: Callable[[], RC | None], *, on_dispatch=None, on_dispatch_timed=None,
-                    flight_deadline=None) -> None:
+                    flight_deadline=None, max_lateness_s=None) -> None:
         """Stop on None. A controller that never finishes must fail closed."""
         self._dispatch_rc(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed,
-                          flight_deadline=flight_deadline)
+                          flight_deadline=flight_deadline, max_lateness_s=max_lateness_s)
 
     def _dispatch_rc(self, sample, sequence_length=None, on_dispatch=None, on_dispatch_timed=None,
-                     flight_deadline=None) -> None:
+                     flight_deadline=None, max_lateness_s=None) -> None:
+        if max_lateness_s is None:
+            max_lateness_s = _RC_PERIOD / 2
+        elif (flight_deadline is None or type(max_lateness_s) not in (int, float)
+              or not _RC_PERIOD / 2 <= max_lateness_s <= _MAX_RC_LATENESS):
+            raise ValueError("Invalid RC lateness bound.")
         count = sequence_length or _RC_SEQUENCE_MAX_SAMPLES
         with self._rc_session() as backend:
             start = self._rc_clock()
@@ -429,7 +436,7 @@ class _SdkDriver:
                 if flight_deadline is not None and self._clock() >= flight_deadline:
                     raise TimeoutError("RC flight deadline reached.")
                 now = self._rc_clock()
-                if now >= scheduled + _RC_PERIOD / 2:
+                if now >= scheduled + max_lateness_s:
                     raise TimeoutError(f"Zamujen termin RC po {index}/{count} vzorcih "
                                        f"({stage}, {(now - scheduled) * 1000:.2f} ms).")
 

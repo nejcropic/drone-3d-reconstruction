@@ -10,6 +10,7 @@ import cv2
 
 from drone_capture.hardware.optitrack import OptiTrackTimeout
 from drone_capture.storage.optitrack import append_optitrack_measurement, open_optitrack_csv
+from scripts.test_horizontal_hold import SDK_STATE_KEYS
 
 TABLES = {
     "events": "time event detail",
@@ -17,6 +18,7 @@ TABLES = {
     "flight": "time elapsed phase trajectory_time_s tracking_valid pose_age x y z yaw x_ref y_ref z_ref "
     "yaw_ref position_error_m yaw_error_deg battery_percent sdk_fresh sdk_age_s optitrack_state action",
     "frames": "sequence filename observed_monotonic_seconds",
+    "sdk_state": "polled " + " ".join(SDK_STATE_KEYS),
 }
 
 
@@ -31,6 +33,7 @@ class OrbitRecording:
         self.observed = self.saved = self.queue_drops = self.write_failures = 0
         self.log_drops = self.pose_overruns = self.pose_count = 0
         self.last_saved = None
+        self.last_state = None
         self.workers = []
 
     def __enter__(self):
@@ -80,6 +83,12 @@ class OrbitRecording:
 
     def event(self, name, detail=""):
         self.log("events", monotonic(), name, detail)
+
+    def sdk_state(self, status):
+        """Log each new SDK state packet: onboard velocity and attitude against OptiTrack."""
+        if status.state is not None and status.state is not self.last_state:
+            self.last_state = status.state
+            self.log("sdk_state", monotonic(), *(status.state.get(k) for k in SDK_STATE_KEYS))
 
     def dispatched(self, command, status, started, completed):
         self.log("rc", started, completed, status, *command.channels)

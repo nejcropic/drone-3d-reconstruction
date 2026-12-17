@@ -44,14 +44,15 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
    Če imaš izmerjene absolutne meje Motive, uporabi `height_reference: absolute`
    in vnesi tudi absolutni cilj. To velja tudi za stare datoteke brez tega ključa.
    X in Z ostajata absolutna. Preveri kader na tej višini. Vzletno mesto
-   naj bo blizu kroga, nos obrnjen proti središču. Prihod do kroga je radialen.
-   V trenutni postavitvi je središče predmeta pri X = −0,7309 m, Z = −1,6242 m
-   (povprečje 295 poz telesa na mestu predmeta). Potrjeni vodoravni meji sta
-   ±1,25 m od središča po obeh oseh. Za začetek na strani −Z postavi dron pri
-   X = −0,7309 m, Z = −2,2242 m z nosom proti +Z. Ob spremembi izhodišča
+   izberi po [FIRST_ORBIT.md](../FIRST_ORBIT.md) (približno 0,85 m od središča
+   po diagonali, nos proti središču). Prihod do kroga je radialen.
+   V trenutni postavitvi je središče predmeta pri X = −0,6102 m, Z = −1,9584 m
+   (nova postavitev, flight20; prej −0,7309/−1,6242). Potrjeni vodoravni meji sta
+   ±1,25 m od središča po obeh oseh. Ob spremembi izhodišča
    Motive ali premiku predmeta ponovno preveri središče in meje.
 2. Brez `data/optitrack_calibration/mapping.json` ob konfiguraciji program
-   uporabi Janov model kot oceno. Če datoteka obstaja, preveri pripadnost
+   uporabi izmerjeni odziv FB+10 tega drona (1,29 cm/s na enoto RC) za obe
+   osi; LR ni preverjen. Če datoteka obstaja, preveri pripadnost
    dronu in telesu. Vir je v `response_source`. Pred VZLET preveri osi,
    prikazano lokacijo in prostor. Za preverjanje na tleh nastavitve kroga
    in preslikava niso potrebne.
@@ -62,10 +63,10 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
    90° ob upoštevanju prehoda čez ±180°. Vrni nos proti središču.
    Če smeri ne ustrezajo, ne vzleti. Stare nastavitve brez ključa uporabljajo +X.
 3. Vzorčni krog s polmerom 0,60 m pri 0,015 m/s in omejitvi zasuka 3°/s
-   traja približno 252,3 s. Od 300 s ostane približno 47,7 s za vzlet,
-   prihod in prekinitve. Pri načrtovanju se za vzlet odšteje 10 s.
+   traja s prekrivanjem 12° približno 261 s. Let se začne samo, če v
+   proračun poleg 10 s za vzlet in 2 s stabilizacije pride tudi prihod in cel krog.
    Z vzorčno porabo 8 odstotnih točk/min in spodnjo mejo 50 % pri
-   60 % baterije dobiš do 75 s za delni poskus. Pri 90 % je na voljo vseh
+   60 % baterije je na voljo le 75 s, zato let ne začne. Pri 90 % je na voljo vseh
    300 s. To so ocene. [Decembrski zapisi](context/MERITVE.md#sledenje-10-decembra-2026)
    ne določajo zanesljive hitrosti kroga ali porabe. Pri drugačni postavitvi
    prilagodi načrt izmerjenim odzivom in prostoru.
@@ -733,27 +734,15 @@ ne odobri ali samodejno omogoči; veljajo ločeni pogoji iz varnostnih navodil.
 Vnosi poti lahko vsebujejo presledke. Preklic vnosa ne zažene ukaza.
 Oba BAT zaganjalnika ostajata nespremenjena.
 
-### Eksperimentalna vrnitev nad vzletišče pri obletu
+### Prevzem po vzletu pri obletu
 
-Po uspešnem ločenem preizkusu regulatorja in kalibraciji je na voljo
-izbirna integracija `--launch-recovery`. Zaenkrat preveri načrt brez
-povezave:
+Prejšnji izbirni način `--launch-recovery` je nadomeščen. `physical_orbit fly`
+vedno nadzira vzlet, prevzame izmerjeno stanje in pred prihodom počaka na
+umiritev. Postopek in pogoji so v [FIRST_ORBIT.md](../FIRST_ORBIT.md).
 
 ```powershell
-uv run --locked python -m scripts.physical_orbit plan --launch-recovery
-uv run --locked pytest -q tests/test_orbit_launch.py tests/test_orbit_control_startup.py tests/test_video_takeoff_callback.py tests/test_physical_orbit.py
-uv run --locked pytest -q
+uv run --locked pytest -q tests/test_orbit_launch.py tests/test_orbit_control_startup.py tests/test_physical_orbit.py
 ```
-
-Načrt zahteva lokalno preslikavo za novi način. Zagon načrta ni
-odobritev fizičnega leta. V novem načinu se v eni RC seji izvede
-stabilizacija XZ (4 s), 1 s prepletanja ukazov med začetkom prihoda
-in nato oblet. `result.json` shrani prevzem, hitrost in trajanje
-faz, `flight.csv` pa tudi fazo stabilize. Obstoječe nastavitve YAML
-in privzeti način obleta ostanejo. Uporaba v fizičnem načinu zahteva
-predhodno celotno regresijsko preverjanje in ločeno odobritev ter
-izpolnjene [varnostne pogoje](context/VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).
-Meni ponuja samo načrt novega načina, ne samodejnega vzleta.
 
 ### Enoten offline workflow fizičnega zajema
 

@@ -12,7 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 from time import monotonic, sleep
 
-from drone_capture._optitrack_hold import _DEFAULT_HORIZONTAL_RESPONSE, _continuous, _PoseHold, _read_pose
+from drone_capture._optitrack_hold import _continuous, _read_pose
 from drone_capture.capture.video_sync import VideoFrameSampler
 from drone_capture.config import _required_section, load_drone_config, load_optitrack_config, load_wifi_config
 from drone_capture.hardware.optitrack import OptiTrackDriver
@@ -22,13 +22,37 @@ from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory, _angle_de
 from drone_capture.ui.sdk_recovery import handle_sdk_landing
 from examples.drone._optitrack_mapping import load_mapping
 from scripts.orbit_recording import OrbitRecording
-from scripts.orbit_launch import OrbitStartup, OrbitTakeoffHistory, HOLD_S, BLEND_S
-from scripts.horizontal_hold_math import check_volume as check_lab_volume
+from scripts.orbit_launch import STABILIZE_MIN_S, OrbitStartup, OrbitTakeoffHistory
+from scripts.compare_hold_controllers import FIT_GAIN
+from scripts.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
 
 ROOT = Path(__file__).resolve().parents[1]
-RC_LIMIT = 10
+# Jan's completed orbit flew LR 18-23 for most of its 19 s at 0.15-0.16 m/s (max LR 26, FB 21);
+# RC 10 left about 8 cm/s of LR against 10-18 cm/s of measured drift (FLIGHT20_2026-12-17.md).
+RC_LIMIT = 20
+# World velocity per m of error and per m/s of velocity error. 0.5/0.04 never reached the cap
+# against 18 cm/s drift; 1.5/1.0 held it and stayed stable for LR 0.6-2x FB, tau 0.65-2 s and
+# 0.15-0.45 s delay in the plant model, where 2.0/1.5 oscillated (FLIGHT20_2026-12-17.md).
+XZ_KP, XZ_KD = 1.5, 1.0
+# Only identified response of this aircraft: FB+10, 1.29 cm/s per RC (LAB_2026-12-15.md, section 4).
+# LR is assumed equal in the body frame; this is unverified (DYNAMICS_2026-12-17.md, section 2).
+MEASURED_RESPONSE = ((0.0, FIT_GAIN), (FIT_GAIN, 0.0))
+# Cancels a persistent drift without overshoot in the modelled plant (FIRST_ORBIT.md).
+INTEGRAL_GAIN = 0.1
 SEGMENTS = 120
+# The reference continues past 360 deg so a lagging aircraft still completes the measured circle.
+OVERLAP_SEGMENTS = 4
 TAKEOFF_TIMEOUT_S = 8.0
+# --accept-takeoff-drift: wait for the late takeoff ACK until the Tello's own 15 s
+# no-command auto-land, and LAND only on the actual volume, not on predicted travel.
+DRIFT_TAKEOFF_TIMEOUT_S = 15.0
+# Tracking monitor during approach and orbit. The reference waits while the
+# aircraft lags; a larger error or a long wait means insufficient authority.
+TRACKING_PAUSE_M = 0.12
+TRACKING_ABORT_M = 0.30
+TRACKING_STALL_S = 20.0
+# Bounded RC slot lateness; one late packet only prolongs the previous command.
+RC_MAX_LATENESS_S = 0.2
 
 
 def settings(config):
@@ -37,6 +61,8 @@ def settings(config):
         raise ValueError("Expected physical_orbit.nose_axis +X or -Z.")
     if options.get("height_reference", "absolute") not in ("launch", "absolute"):
         raise ValueError("Expected height_reference launch or absolute.")
+    if options.get("direction", 1) not in (1, -1):
+        raise ValueError("Expected physical_orbit.direction 1 or -1.")
     for key in ("center_xz_m", "x_bounds_m", "y_bounds_m", "z_bounds_m"):
         pair = options.get(key)
         if (
@@ -106,8 +132,8 @@ def routes(o, start, yaw):
     cx, cz = o["center_xz_m"]
     angle = math.atan2(start[2] - cz, start[0] - cx)
     points = []
-    for i in range(SEGMENTS + 1):
-        a = angle + math.tau * (i % SEGMENTS) / SEGMENTS
+    for i in range(SEGMENTS + OVERLAP_SEGMENTS + 1):
+        a = angle + o.get("direction", 1) * math.tau * i / SEGMENTS
         x, z = math.cos(a), math.sin(a)
         points.append(CaptureWaypoint(cx + o["radius_m"] * x, o["height_y_m"], cz + o["radius_m"] * z, -x, -z, False))
     limits = {"speed_m_s": o["speed_m_s"], "yaw_rate_deg_s": o["yaw_rate_deg_s"], "ramp_seconds": 1.0}
@@ -120,7 +146,31 @@ def routes(o, start, yaw):
     return approach, orbit
 
 
-def plan(config, *, physical=False, launch_recovery=False):
+def _takeoff_timeout(result):
+    return DRIFT_TAKEOFF_TIMEOUT_S if result.get("accept_takeoff_drift") else TAKEOFF_TIMEOUT_S
+
+
+def check_touchdown(o, position, velocity, ground_y):
+    """Raise if a LAND requested now could touch down outside the volume or inside the object clearance.
+
+    LAND takes T = 0.7 s + h / 0.38 m/s (DYNAMICS_2026-12-17.md, section 5). The
+    direction of travel during descent is not predictable: on the first orbit
+    attempt it reversed and missed the constant-velocity point by 62 cm. In all
+    three recorded descents the travel stayed below |v|·T + ½·a·T², so the
+    whole disc of that radius must stay protected. Not a stopping distance.
+    """
+    t = land_travel_s(position[1] - ground_y)
+    reach = math.hypot(velocity[0], velocity[2]) * t + 0.5 * LAND_DRIFT_ACCEL_M_S2 * t * t
+    x, z = position[0], position[2]
+    cx, cz = o["center_xz_m"]
+    inside = all(low + reach < value < high - reach
+                 for value, (low, high) in ((x, o["x_bounds_m"]), (z, o["z_bounds_m"])))
+    if not inside or math.hypot(x - cx, z - cz) - reach <= o["object_radius_m"] + o["clearance_m"]:
+        raise RuntimeError(f"projected_touchdown: LAND now could end up to {reach:.3f} m from X={x:.3f}, "
+                           f"Z={z:.3f} m, outside the protected orbit volume")
+
+
+def plan(config, *, physical=False):
     o = settings(config)
     drone = load_drone_config(config)
     tracker = load_optitrack_config(config)
@@ -140,7 +190,7 @@ def plan(config, *, physical=False, launch_recovery=False):
         "rc_limit": RC_LIMIT,
         "pose_basis": f"rigid body, Y up, {o.get('nose_axis', '+X')} nose",
         "camera_calibrated": False,
-        "launch_recovery": launch_recovery,
+        "integral_gain": INTEGRAL_GAIN,
     }
     try:
         if (config.parent / "data/optitrack_calibration/mapping.json").is_file():
@@ -150,10 +200,8 @@ def plan(config, *, physical=False, launch_recovery=False):
                 response = tuple((-z, x) for x, z in response)
             result["response_source"] = "local_mapping"
         else:
-            response = _DEFAULT_HORIZONTAL_RESPONSE
-            result["response_source"] = "Jan baseline, unverified on this drone"
-        if launch_recovery and result["response_source"] != "local_mapping":
-            raise ValueError("Launch recovery requires a local horizontal mapping.")
+            response = MEASURED_RESPONSE
+            result["response_source"] = "FB+10 fit of this drone; LR assumed equal, unverified"
         (lx, lz), (fx, fz) = response
         if fx <= 0 or lz <= 0 or lx * fz >= fx * lz:
             raise ValueError("Measured FB/LR directions disagree with the configured nose axis.")
@@ -243,9 +291,8 @@ def _launch(o, pose, result):
     x, _, z = pose.position
     cx, cz = o["center_xz_m"]
     distance = abs(math.hypot(x - cx, z - cz) - o["radius_m"])
-    startup = HOLD_S + BLEND_S if result.get("launch_recovery") else 0.
-    if 10 + startup + distance / o["speed_m_s"] >= result["flight_budget_s"]:
-        raise ValueError("Too little time to reach the circle. Start closer to the ring or recharge.")
+    if 10 + STABILIZE_MIN_S + distance / o["speed_m_s"] + result["orbit_seconds"] >= result["flight_budget_s"]:
+        raise ValueError("Too little time for the approach and one orbit. Start closer to the ring or recharge.")
 
 
 def _ground(drone, tracker, sampler, record, result):
@@ -284,79 +331,41 @@ def _ground(drone, tracker, sampler, record, result):
     return pose
 
 
-def _control(drone, tracker, record, result, ground, *, takeoff_history=None):
+def _control(drone, tracker, record, result, ground, takeoff_history):
+    """Measured-state handoff, settle, approach, one orbit; return to land."""
     o = result["flight_settings"]
     nose_axis = o.get("nose_axis", "+X")
+    center = o["center_xz_m"]
     start = result["takeoff_requested_at"]
     deadline = start + result["flight_budget_s"]
-    startup = None
-    if takeoff_history is not None:
-        check_operator(drone)
-        _battery(drone.telemetry_status(), result["min_battery"])
-        snapshot = tracker.latest_status
-        now = monotonic()
-        if now >= min(deadline, start + TAKEOFF_TIMEOUT_S):
-            raise TimeoutError("Takeoff supervision deadline reached")
-        state, controller = takeoff_history.prepare(
-            snapshot, now, horizontal_response=result["horizontal_response"], rc_limit=RC_LIMIT)
-        approach, orbit = routes(o, state.reference.position, state.reference.yaw_deg)
-        startup = OrbitStartup(state, ground, approach, orbit, center=o["center_xz_m"],
-                               clearance=o["object_radius_m"] + o["clearance_m"])
-        entry = startup.entry
-        total = startup.duration
-        result.update(launch_handoff=asdict(state), stabilization_seconds=HOLD_S,
-                      blend_seconds=BLEND_S, hover_xyz_m=state.airborne_xyz_m)
-        if monotonic() + HOLD_S + BLEND_S + entry >= deadline:
-            raise TimeoutError("Insufficient time for stabilization and approach.")
-    else:
-        # A blocking SDK takeoff can make the first cached telemetry age indeterminate.
-        ready_by = min(deadline, monotonic() + 0.35)
-        previous = None
-        while monotonic() < ready_by:
-            check_operator(drone)
-            status = drone.telemetry_status()
-            snapshot = tracker.latest_status
-            pose = _read_pose(snapshot, monotonic(), nose_axis=nose_axis)
-            if (
-                not pose
-                or pose.body != ground.body
-                or pose.stream != ground.stream
-                or pose.frame <= ground.frame
-                or pose.received <= ground.received
-            ):
-                raise RuntimeError("invalid_hover_pose")
-            if pose.position[1] <= ground.position[1]:
-                raise RuntimeError("No measured rise after takeoff.")
-            check_volume(o, pose.position, phase="after takeoff")
-            if previous is not None:
-                if not _continuous(previous, pose):
-                    raise RuntimeError("discontinuous_hover")
-                if status.fresh and pose.frame > previous.frame and pose.received > previous.received:
-                    _battery(status, result["min_battery"])
-                    break
-            previous = pose
-            sleep(0.05)
-        else:
-            raise TimeoutError("No fresh flight state after takeoff.")
-        approach, orbit = routes(o, pose.position, pose.yaw)
-        entry = approach.duration if approach else 0.0
-        total = entry + orbit.duration
-        result["hover_xyz_m"] = pose.position
-        if monotonic() + entry >= deadline:
-            raise TimeoutError("Insufficient time to reach the circle.")
-        controller = _PoseHold(snapshot, rc_limit=RC_LIMIT, horizontal_response=result["horizontal_response"],
-                               nose_axis=nose_axis)
-    result["approach_seconds"] = entry
+    check_operator(drone)
+    _battery(drone.telemetry_status(), result["min_battery"])
+    snapshot = tracker.latest_status
+    now = monotonic()
+    if now >= min(deadline, start + _takeoff_timeout(result)):
+        raise TimeoutError("Takeoff supervision deadline reached")
+    state, controller = takeoff_history.prepare(
+        snapshot, now, horizontal_response=result["horizontal_response"], rc_limit=RC_LIMIT,
+        integral_gain=INTEGRAL_GAIN, kp=XZ_KP, kd=XZ_KD)
+    approach, orbit = routes(o, state.reference.position, state.reference.yaw_deg)
+    startup = OrbitStartup(state, approach, orbit, now=now,
+                           check_landing=(lambda p, v: None) if result.get("accept_takeoff_drift") else
+                           lambda p, v: check_touchdown(o, p, v, ground.position[1]))
+    result.update(launch_handoff=asdict(state), hover_xyz_m=state.airborne_xyz_m, approach_seconds=startup.entry,
+                  measured_sweep_deg=0.0)
+    if now + STABILIZE_MIN_S + startup.duration >= deadline:
+        raise TimeoutError("Insufficient time for stabilization, approach and one orbit.")
     phase = 0.0
-    last = monotonic()
+    last = now
+    paused_since = previous_angle = None
     record.event("hover_valid")
-    if startup is not None:
-        record.event("launch_stabilization_started")
+    record.event("launch_stabilization_started")
 
     def sample():
-        nonlocal phase, last
+        nonlocal phase, last, paused_since, previous_angle
         check_operator(drone)
         status = drone.telemetry_status()
+        record.sdk_state(status)
         snapshot = tracker.latest_status
         now = monotonic()
         current = _read_pose(snapshot, now, nose_axis=nose_axis)
@@ -374,31 +383,50 @@ def _control(drone, tracker, record, result, ground, *, takeoff_history=None):
             check_volume(o, current.position)
         holding = controller.recovering
         dt, last = now - last, now
-        target = min(total, phase + (dt if current and not holding else 0))
-        ref = (startup.reference_at(target) if startup is not None else
-               approach.at(target) if target < entry else orbit.at(target - entry))
+        target = phase
+        ref = startup.reference_at(phase)
+        error = math.dist(current.position, ref.position) if current else None
+        action = "hold" if holding else "run"
+        if not startup.stabilized:
+            if current is None or holding:
+                raise RuntimeError("Tracking lost during launch stabilization")
+        elif current is not None and not holding:
+            if error > TRACKING_ABORT_M:
+                raise RuntimeError(f"tracking_error: {100 * error:.1f} cm from the reference")
+            # Wait only for an aircraft that lags; one that is ahead must not stop the reference.
+            ahead = sum((c - r) * v for c, r, v in zip(current.position, ref.position, ref.velocity)) > 0
+            if error <= TRACKING_PAUSE_M or ahead:
+                target = min(startup.duration, phase + dt)
+                paused_since = None
+            else:
+                action = "wait"
+                paused_since = now if paused_since is None else paused_since
+                if now - paused_since > TRACKING_STALL_S:
+                    raise RuntimeError(f"tracking_stalled: reference waited {TRACKING_STALL_S:g} s")
+            ref = startup.reference_at(target)
         command = controller.step(snapshot, now=now, reference=ref)
         if controller.recovering != holding:
             record.event("tracking_hold" if controller.recovering else "tracking_recovered")
-        if startup is not None and phase < HOLD_S + BLEND_S:
-            if current is None or controller.recovering:
-                raise RuntimeError("Tracking lost during launch stabilization")
-            command = startup.command(command, current, controller.velocity_xyz_m_s, target)
-            if phase < HOLD_S <= target:
-                record.event("launch_stabilization_finished")
+        if not startup.stabilized and startup.stabilize(current.position, current.yaw,
+                                                        controller.velocity_xyz_m_s, now):
+            record.event("launch_stabilization_finished")
+            if now + startup.duration >= deadline:
+                raise TimeoutError("Insufficient time for approach and one orbit.")
         if not controller.recovering:
             phase = target
+        name = startup.phase_name(phase)
+        if current and name == "orbit":
+            angle = math.degrees(math.atan2(current.position[2] - center[1], current.position[0] - center[0]))
+            if previous_angle is not None:
+                result["measured_sweep_deg"] += _angle_delta(angle, previous_angle)
+            previous_angle = angle
         measured = (*current.position, current.yaw) if current else (None,) * 4
-        errors = (
-            (math.dist(current.position, ref.position), abs(_angle_delta(ref.yaw_deg, current.yaw)))
-            if current
-            else (None, None)
-        )
+        errors = (error, abs(_angle_delta(ref.yaw_deg, current.yaw))) if current else (None, None)
         record.log(
             "flight",
             now,
             now - start,
-            startup.phase_name(phase) if startup is not None else "approach" if phase < entry else "orbit",
+            name,
             phase,
             bool(current),
             snapshot.age_seconds,
@@ -410,14 +438,15 @@ def _control(drone, tracker, record, result, ground, *, takeoff_history=None):
             status.fresh,
             status.age_upper_bound_seconds,
             snapshot.state,
-            "hold" if controller.recovering else "run",
+            action,
         )
-        if phase >= total:
+        if abs(result["measured_sweep_deg"]) >= 360 or phase >= startup.duration:
             result["reference_completed"] = True
             return None
         return command
 
-    drone.rc_feedback(sample, on_dispatch_timed=record.dispatched, flight_deadline=deadline)
+    drone.rc_feedback(sample, on_dispatch_timed=record.dispatched, flight_deadline=deadline,
+                      max_lateness_s=RC_MAX_LATENESS_S)
 
 
 def _save(path, value):
@@ -446,9 +475,12 @@ def _session(drone, tracker, record, result, fly):
         low, high = flight["y_bounds_m"]
         print(f"Motive Y (m): launch {ground.position[1]:.3f}, orbit {flight['height_y_m']:.3f}, "
               f"allowed {low:.3f} to {high:.3f}")
-        if result.get("launch_recovery"):
-            print("Experimental launch recovery: confirm measured LR/FB both signs, UD/yaw and braking; "
-                  "inspect the aircraft after the incident and verify protected floor and landing reserve.")
+        print(f"PHYSICAL FLIGHT: one autonomous orbit, about {result['orbit_seconds']:.0f} s plus approach. "
+              f"Horizontal response: {result['response_source']}.")
+        if result["accept_takeoff_drift"]:
+            print(f"--accept-takeoff-drift: no RC and no predicted-touchdown LAND for up to "
+                  f"{DRIFT_TAKEOFF_TIMEOUT_S:g} s; LAND only at the volume bounds. A descent then travels "
+                  "up to about 0.5 m further: keep that floor beyond every bound free and at the same level.")
         answer = input(
             f"Confirm Y up, body {flight.get('nose_axis', '+X')} nose, heading to center "
             f"(error {result['heading_error_deg']:.1f} deg), protected volume, observer, independent recovery, "
@@ -466,7 +498,7 @@ def _session(drone, tracker, record, result, fly):
         result["battery_before"] = status.battery_percent
         approved = ground
         ground = _pose(tracker, result, ground)
-        if result.get("launch_recovery") and (math.dist(ground.position, approved.position) > .02
+        if (math.dist(ground.position, approved.position) > .02
                 or abs(_angle_delta(ground.yaw, approved.yaw)) > 3):
             raise RuntimeError("Ground pose changed; repeat preflight")
         _launch(result["settings"], ground, result)
@@ -474,29 +506,30 @@ def _session(drone, tracker, record, result, fly):
             raise RuntimeError("Recording not ready at takeoff.")
         result["takeoff_requested_at"] = monotonic()
         record.event("takeoff_requested")
-        if result.get("launch_recovery"):
-            o = result["flight_settings"]
-            ascent_options = o | {"y_bounds_m": [ground.position[1] - .02, o["y_bounds_m"][1]]}
-
-            def validate_ascent(position):
-                check_volume(ascent_options, position, phase="takeoff")
-                check_lab_volume(position, ground.position, ascending=True)
-
-            takeoff_history = OrbitTakeoffHistory(
-                ground, started_at=result["takeoff_requested_at"], nose_axis=o.get("nose_axis", "+X"),
-                validate_ascent=validate_ascent,
-                validate_airborne=lambda p: check_volume(o, p, phase="after takeoff"))
+        o = result["flight_settings"]
+        ascent_options = o | {"y_bounds_m": [ground.position[1] - .02, o["y_bounds_m"][1]]}
+        takeoff_history = OrbitTakeoffHistory(
+            ground, started_at=result["takeoff_requested_at"], nose_axis=o.get("nose_axis", "+X"),
+            validate_ascent=lambda p: check_volume(ascent_options, p, phase="takeoff"),
+            validate_airborne=lambda p: check_volume(o, p, phase="after takeoff"))
 
     def during_takeoff():
         check_operator(drone)
-        _battery(drone.telemetry_status(), result["min_battery"])
+        status = drone.telemetry_status()
+        record.sdk_state(status)
+        _battery(status, result["min_battery"])
         snapshot = tracker.latest_status
         now = monotonic()
-        if now >= result["takeoff_requested_at"] + min(TAKEOFF_TIMEOUT_S, result["flight_budget_s"]):
+        if now >= result["takeoff_requested_at"] + min(_takeoff_timeout(result), result["flight_budget_s"]):
             raise TimeoutError("Takeoff supervision deadline reached")
         pose = takeoff_history.observe(snapshot, now)
         if abs(_angle_delta(pose.yaw, ground.yaw)) > 20:
             raise RuntimeError("Unexpected yaw change during takeoff")
+        # No RC is possible before the late takeoff reply: LAND as soon as the drift endangers the volume.
+        estimate = takeoff_history.history.estimate(now)
+        if estimate is not None and not result.get("accept_takeoff_drift"):
+            check_touchdown(result["flight_settings"], estimate.position_xyz_m, estimate.velocity_xyz_m_s,
+                            ground.position[1])
 
     ground = video = takeoff_history = None
     # DJITelloPy normally prints each RC packet synchronously.
@@ -504,14 +537,13 @@ def _session(drone, tracker, record, result, fly):
     level = logger.level
     logger.setLevel(logging.WARNING)
     try:
-        options = {"during_takeoff": during_takeoff} if result.get("launch_recovery") else {}
         with drone.video_flight(
             prepare_video=prepare, before_takeoff=authorize, on_frame=record.observe,
-            require_landing_confirmation=True, **options
+            require_landing_confirmation=True, during_takeoff=during_takeoff
         ):
             result["control_start"] = monotonic()
             try:
-                _control(drone, tracker, record, result, ground, takeoff_history=takeoff_history)
+                _control(drone, tracker, record, result, ground, takeoff_history)
                 result.setdefault("termination", "reference_completed")
             except BaseException as exc:
                 result["termination"] = "operator_interrupt" if isinstance(exc, KeyboardInterrupt) else str(exc)
@@ -537,12 +569,13 @@ def _session(drone, tracker, record, result, fly):
         logger.setLevel(level)
 
 
-def acquire(output, *, config, fly, launch_recovery=False):
+def acquire(output, *, config, fly, accept_takeoff_drift=False):
     drone_options = load_drone_config(config)
-    result = plan(config, physical=True, launch_recovery=launch_recovery) if fly else {
+    result = plan(config, physical=True) if fly else {
         "body": load_optitrack_config(config)["rigid_body_id"],
         "required_battery": drone_options["min_battery"],
     }
+    result["accept_takeoff_drift"] = accept_takeoff_drift
     if not fly:
         try:
             result["settings"] = settings(config)
@@ -596,19 +629,20 @@ def main(argv=None):
     parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--config", type=Path, default=ROOT / "config.yaml")
     parser.add_argument("--physical", action="store_true", help="Allow real hardware access.")
-    parser.add_argument("--launch-recovery", action="store_true",
-                        help="Experimental supervised startup; requires local calibration and validation.")
+    parser.add_argument("--accept-takeoff-drift", action="store_true",
+                        help="Wait up to 15 s for the takeoff ACK and skip the predicted-touchdown LAND. "
+                             "Requires free floor well beyond the volume bounds.")
     args = parser.parse_args(argv)
     if args.mode == "plan":
-        print(json.dumps(plan(args.config, launch_recovery=args.launch_recovery), indent=2))
+        print(json.dumps(plan(args.config), indent=2))
         return
-    if args.launch_recovery and args.mode != "fly":
-        parser.error("Launch recovery is supported for plan or experimental flight only.")
     if not args.physical:
         parser.error("Hardware access requires --physical.")
     output = args.output or ROOT / "tmp" / f"orbit-{args.mode}-{datetime.now():%Y%m%d-%H%M%S-%f}"
     print(f"Session: {output}")
-    result = acquire(output, config=args.config, fly=args.mode == "fly", launch_recovery=args.launch_recovery)
+    if args.accept_takeoff_drift and args.mode != "fly":
+        parser.error("--accept-takeoff-drift applies to fly only.")
+    result = acquire(output, config=args.config, fly=args.mode == "fly", accept_takeoff_drift=args.accept_takeoff_drift)
     print(json.dumps(result, indent=2))
     if warning := result.get("geometry_warning") or result.get("error"):
         print(warning)

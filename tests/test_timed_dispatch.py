@@ -163,3 +163,33 @@ def test_recorded_synthetic_trial_is_accepted_by_identifier(tmp_path, monkeypatc
     assert result["gain"] == pytest.approx([-.002, .0003, .005], abs=1e-8)
     assert result["delay_s"] == pytest.approx(.2)
     assert result["tau_s"] == pytest.approx(.3)
+
+
+@pytest.mark.parametrize(("stall", "bound", "late"), [(.03, None, True), (.03, .2, False), (.21, .2, True)])
+def test_long_flight_lateness_bound(stall, bound, late):
+    sdk, backend = driver()
+    samples = []
+
+    def sample():
+        samples.append(backend.clock.now)
+        if len(samples) == 3:
+            backend.clock.sleep(stall)  # e.g. a GIL or scheduler hiccup inside one tick
+        return RC(1) if len(samples) < 8 else None
+
+    options = {} if bound is None else {"max_lateness_s": bound}
+    with sdk, sdk.flight():
+        if late:
+            with pytest.raises(TimeoutError, match="Zamujen termin RC"):
+                sdk.rc_feedback(sample, flight_deadline=10., **options)
+        else:
+            sdk.rc_feedback(sample, flight_deadline=10., **options)
+            assert len(samples) == 8
+    assert "land" in backend.events
+
+
+@pytest.mark.parametrize("options", [{"max_lateness_s": .3, "flight_deadline": 10.}, {"max_lateness_s": .2}])
+def test_lateness_bound_is_limited_to_deadline_flights(options):
+    sdk, backend = driver()
+    with sdk, sdk.flight():
+        with pytest.raises(ValueError, match="lateness"):
+            sdk.rc_feedback(lambda: None, **options)

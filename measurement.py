@@ -58,8 +58,6 @@ def main(root: Path = ROOT) -> None:
         "Načrt vrnitve nad vzletišče – brez povezave": partial(
             run_measurement, "scripts.test_horizontal_hold", "--launch-return"),
         "Načrt fizičnega obleta – brez povezave": partial(run_measurement, "scripts.physical_orbit", "plan"),
-        "Načrt obleta z vrnitvijo nad vzletišče – brez povezave": partial(
-            run_measurement, "scripts.physical_orbit", "plan", "--launch-recovery"),
         "Preveri oblet – na tleh": partial(run_measurement, "scripts.physical_orbit", "preflight", "--physical"),
         "Simulirani oblet – primerjava strategij": simulate_orbit,
         "Preveri stanje Tella – na tleh": partial(run_measurement, "examples.capturing.check_drone_status"),

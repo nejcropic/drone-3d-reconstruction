@@ -85,3 +85,25 @@ def test_phases_missing_without_timing(tmp_path):
     write_trial(tmp_path)
     report = analyze(tmp_path)
     assert report["unsteered_hover_s"] is None and report["touchdown_offset_m"] is None
+
+
+def test_unsteered_drift_in_body_axes_against_onboard_estimate(tmp_path):
+    # Hover from 1 s, drift -Z at 0.1 m/s until neutral control ends at 4 s; Tello reports 0 dm/s.
+    (tmp_path / "trial.json").write_text(json.dumps({
+        "ground_xyz_m": [0, 0, 0], "airborne_height_m": 0.8, "takeoff_authorized_at": 0.0,
+        "takeoff_returned_at": 2.0, "control_ended_at": 4.0, "reference_yaw_deg": 90.0,
+        "sdk_state": [{"polled": 2.0, "vgx": 0, "vgy": 0}, {"polled": 3.0, "vgx": 0, "vgy": 1}]}))
+    with (tmp_path / "measurements.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(FIELDS)
+        for i in range(401):
+            t = i / 100
+            writer.writerow([t, 0, min(0.8 * t, 0.8), -0.1 * max(0.0, t - 1), 1, 1, 15, 1, i])
+    with (tmp_path / "commands.csv").open("w", newline="") as f:
+        csv.writer(f).writerows([["dispatch_monotonic_seconds", "rc_dispatch", "rc_lr", "rc_fb"],
+                                 [2.0, "completed", 0, 0], [3.0, "completed", 0, 0]])
+    drift = analyze(tmp_path)["unsteered_drift"]
+    assert drift["span_s"] == pytest.approx(3.05)
+    assert drift["world_speed_m_s"] == pytest.approx(0.1, abs=0.005)
+    assert drift["forward_m_s"] == pytest.approx(0.1, abs=0.005) and abs(drift["right_m_s"]) < 0.005
+    assert drift["onboard_speed_m_s"] == pytest.approx(0.05)

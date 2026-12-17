@@ -12,7 +12,10 @@ _RECOVERY_FRAMES = 3
 _MAX_POSITION_JUMP = 0.15
 _MAX_YAW_JUMP = 20.0
 # Stronger velocity feedback oscillated with delayed, high-gain horizontal response.
+_XZ_KP = 0.50
 _XZ_KD = 0.04
+# Largest integral velocity correction [m/s]; the 17 Dec takeoff drift was 8-9 cm/s.
+_XZ_INTEGRAL_LIMIT = 0.10
 
 # Jan's measured X/Z response per LR and FB command at calibration yaw zero.
 _LR_X, _LR_Z = -0.000733, 0.001878
@@ -82,7 +85,8 @@ class _PoseHold:
     def __init__(self, reference: OptiTrackSnapshot, *, rc_limit: int = 20,
                  target_position: tuple[float, float, float] | None = None,
                  horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE, nose_axis="+X",
-                 initial_velocity_xyz_m_s=(0.0, 0.0, 0.0)):
+                 initial_velocity_xyz_m_s=(0.0, 0.0, 0.0), integral_gain=0.0,
+                 kp=_XZ_KP, kd=_XZ_KD):
         if type(rc_limit) is not int or not 1 <= rc_limit <= 100:
             raise ValueError("Meja RC mora biti celo število od 1 do 100.")
         sample = reference.measurement
@@ -99,6 +103,11 @@ class _PoseHold:
         if len(initial_velocity_xyz_m_s) != 3 or not all(map(math.isfinite, initial_velocity_xyz_m_s)):
             raise ValueError("Invalid initial XYZ velocity.")
         self._velocity = (*map(float, initial_velocity_xyz_m_s), 0.0)
+        if not all(math.isfinite(gain) and gain >= 0 for gain in (integral_gain, kp, kd)):
+            raise ValueError("Invalid horizontal gain.")
+        self._integral_gain, self._kp, self._kd = integral_gain, kp, kd
+        self._integral = (0.0, 0.0)
+        self._integrated_at = target.received
         self._recovery_deadline: float | None = None
         self._candidate: _Pose | None = None
         self._candidate_count = 0
@@ -129,9 +138,11 @@ class _PoseHold:
         if pose is not None and self._recovery_deadline is None and _continuous(self._last, pose):
             if pose == self._last:
                 return self._command(pose)
+            # Windows quantises receive stamps to 15.6 ms: a newer frame may share the stamp.
             if (pose.stream == self._last.stream and pose.frame > self._last.frame
-                    and pose.received > self._last.received):
-                self._update_velocity(pose)
+                    and pose.received >= self._last.received):
+                if pose.received > self._last.received:
+                    self._update_velocity(pose)
                 self._last = pose
                 return self._command(pose)
 
@@ -189,8 +200,13 @@ class _PoseHold:
                       for p, measured, speed in zip(target.position, pose.position, (vx, vy, vz)))
         # Feed forward the reference velocity and damp the filtered velocity error.
         dx, dy, dz = target.velocity
-        world_x = dx + 0.50 * ex + _XZ_KD * (dx - vx)
-        world_z = dz + 0.50 * ez + _XZ_KD * (dz - vz)
+        # Integral velocity correction for a persistent drift; at most one RC period per call.
+        elapsed = min(0.1, self._last_tick - self._integrated_at)
+        self._integrated_at = self._last_tick
+        ix, iz = (max(-_XZ_INTEGRAL_LIMIT, min(_XZ_INTEGRAL_LIMIT, value + self._integral_gain * error * elapsed))
+                  for value, error in zip(self._integral, (ex, ez)))
+        world_x = dx + self._kp * ex + self._kd * (dx - vx) + ix
+        world_z = dz + self._kp * ez + self._kd * (dz - vz) + iz
         heading = pose.yaw + age * yaw_rate
         yaw = math.radians(heading)
         # Rotate the desired motion back to the calibration yaw before solving LR/FB.
@@ -201,6 +217,9 @@ class _PoseHold:
         fb = (z * lr_x - x * lr_z) / self._horizontal_determinant
         # Preserve horizontal direction even if one body channel saturates.
         scale = max(1.0, abs(lr) / self._rc_limit, abs(fb) / self._rc_limit)
+        if scale == 1.0:
+            # Conditional integration: no windup while the horizontal command saturates.
+            self._integral = (ix, iz)
         vertical = dy + 0.65 * ey + 0.36 * (dy - vy)
         ud = vertical * (170 if vertical >= 0 else 200)
         yaw_error = _angle_delta(target.yaw_deg, heading)
