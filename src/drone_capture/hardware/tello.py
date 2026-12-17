@@ -264,7 +264,8 @@ class TelloDriver:
         self._require_sdk_flight()
         self._sdk.rc_sequence(commands)
 
-    def rc_feedback(self, sample, *, on_dispatch=None, on_dispatch_timed=None, flight_deadline=None) -> None:
+    def rc_feedback(self, sample, *, on_dispatch=None, on_dispatch_timed=None, flight_deadline=None,
+                    max_lateness_s=None) -> None:
         """Sample fresh RC at 20 Hz until None or 200 ticks by default.
 
         An explicit absolute monotonic flight_deadline replaces the short test
@@ -275,11 +276,13 @@ class TelloDriver:
         actual SDK feedback calls using the host monotonic clock, not cleanup calls.
         A completed send is not a drone acknowledgement. Attempt RC=0 on exit
         only while flight control is still active and permitted.
+        With a flight_deadline, max_lateness_s may relax the half-period slot
+        tolerance for long flights; a later slot still stops the loop.
         """
         self._require_sdk_flight()
         if flight_deadline is not None:
             self._sdk.rc_feedback(sample, on_dispatch=on_dispatch, on_dispatch_timed=on_dispatch_timed,
-                                  flight_deadline=flight_deadline)
+                                  flight_deadline=flight_deadline, max_lateness_s=max_lateness_s)
         elif on_dispatch_timed is None:
             self._sdk.rc_feedback(sample, on_dispatch=on_dispatch)
         else:

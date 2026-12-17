@@ -55,6 +55,7 @@ physical_orbit:
   nose_axis: "-Z" # TELLO_RB estimate from the center-facing pose. Verify on the ground.
   center_xz_m: [-0.7309, -1.6242]
   radius_m: 0.60
+  direction: 1 # 1: increasing atan2(Z - Zc, X - Xc), -1: decreasing
   height_reference: launch # height_y_m and y_bounds_m relative to the tracked body on the pad
   height_y_m: 0.85
   object_radius_m: 0.15

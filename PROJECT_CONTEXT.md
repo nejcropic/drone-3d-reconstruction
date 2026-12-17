@@ -8,6 +8,11 @@ Navodila uporabe so v [README](README.md), pravila dela v [AGENTS](AGENTS.md).
 
 **[Pregled poskusov 17. 12. 2026](docs/context/LAB_2026-12-17.md):** dron je pred ACK za vzlet že 1,7 s oziroma 3,7 s lebdel na višini brez vodenja in odplaval 8–9 cm/s. RC ±4 po edini izmerjeni oceni odziva FB ne premaga tega drifta. Predznaki in transformacija so pravilni. LAND se zdaj zahteva, ko izmerjena hitrost v 2,5 s doseže mejo, tudi že med vzletom. To je preverjeno samo offline.
 
+**[Prvi oblet](FIRST_ORBIT.md):** `physical_orbit fly` nadzira vzlet s projekcijo
+dotika, prevzame izmerjeno pozo in hitrost, počaka na umiritev (PI, RC ±10,
+izmerjeni odziv FB za obe osi) in izvede en krog. Preverjeno samo offline na
+modelu odziva; fizični let ostaja odprt.
+
 ## Cilj in trenutna faza
 
 Tello + OptiTrack → zajem statičnega objekta → COLMAP/Gaussian splatting →

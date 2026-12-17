@@ -139,7 +139,8 @@ razjasni preslikavo osi na tleh. Pred vnosom VZLET preveri naslednje.
   dveh zasukih po [navodilih](../UPORABA.md#nadzorovani-fizični-oblet).
   Potrdi identiteto, predznak yaw, UD
   ter odziv in zaviranje. Lokalna LR/FB preslikava je izbirna in mora ustrezati
-  SSID, strežniku in telesu. Brez nje je odziv ocenjen z Janovim modelom.
+  SSID, strežniku in telesu. Brez nje se uporabi edini izmerjeni odziv tega
+  drona (FB+10: 1,29 cm/s na enoto RC), enak za LR; LR ni preverjen.
   Pri napačnih oseh lahko regulator poveča odmik. Preveri obvladljivo lebdenje, ročni izhod in pristanek.
   Kalibracija zamika in odmika kamere je potrebna za metrično interpretacijo slik.
 - Izmeri dovoljeni kvader za središče telesa. Meje že zmanjšaj za velikost drona,
@@ -167,7 +168,7 @@ izmerjene poze. Skripta preverja meje med vodenjem pri 20 Hz. Med blokiranim
 vzletom in pristajanjem ne more poseči v gibanje. Prezgodnji ACK ali izpad
 povezave lahko onemogoči uspešno izvedbo. Obvezno ostani pri konzoli.
 
-Krmilni ukazi ostanejo omejeni na ±10. Zamuda ukaza za 25 ms, iztek časa,
+Krmilni ukazi ostanejo omejeni na ±10. Zamuda termina RC (pri obletu 0,2 s), iztek časa,
 neustrezna baterija, zastarela telemetrija SDK (0,35 s), zamenjava telesa
 ali seje, kršitev kvadra ali odmika vodijo v postopek pristanka.
 Regulator pri neveljavni, prestari (>80 ms) ali nezvezni pozi zamrzne
@@ -183,40 +184,29 @@ SDK, sprejem in Wi-Fi na voljo za LAND, RECONNECT in ročni EMERGENCY do
 vnosa PRISTAL po fizičnem pregledu tal in mirujočih motorjev. Tudi uspešen
 ACK ne odpravi te zahteve. Tipke med blokiranim klicem niso odzivne.
 
-**Eksperimentalna integracija vrnitve nad vzletišče.** Način
-`physical_orbit --launch-recovery` je izbiren; obstoječa pot ostaja
-privzeta. Zahteva lokalno kalibracijo, ne Janove nadomestne preslikave.
-Video kontekst posreduje nadzor vzleta SDK lastniški niti. Med čakanjem
-na ACK preverja svežino poz in telemetrije, baterijo, operaterja, rok
-8 s, omejitve obleta, valj objekta in laboratorijsko omejitev vzleta.
-Ocenjevalnik potrebuje skladne meritve zadnjih 250 ms; brez njih
-preide v obstoječi postopek pristanka, brez RC.
+**Nadzor vzleta, prevzem in sledenje pri obletu.** `physical_orbit fly`
+ima eno pot ([FIRST_ORBIT.md](../../FIRST_ORBIT.md)). Med blokiranim čakanjem
+na ACK vzleta (firmware, 1,7–3,7 s lebdenja brez ukazov) lastniška nit
+preverja operaterja, baterijo, rok 8 s, zveznost poz, kvader obleta, valj
+objekta in **projekcijo dotika**: če bi LAND, zahtevan zdaj, po izmerjenem
+času spusta (0,7 s + h/0,38 m/s) in s hitrostjo zadnjih 250 ms z rezervo
+½·0,03 m/s²·T² končal zunaj kvadra ali v valju `object_radius_m + clearance_m`,
+se zahteva LAND brez RC. Isto preverjanje velja ob prevzemu in med
+stabilizacijo. Laboratorijski radij 0,5 m okoli vzletišča velja samo za
+preizkus držanja točke, ne za oblet; oblet uporablja svoj preverjeni kvader.
 
-Po ACK se ohrani prvotni XZ, višina in yaw sta izmerjena po vzletu.
-Prve 4 s uporabi laboratorijski PD (Kp 20, Kd 8, RC največ 4,
-UD in yaw 0). Obletni regulator hkrati ohranja oceno hitrosti.
-Ob začetku gibljive reference se ukazi linearno prepletejo v 1 s;
-trajektorija začne na istem referenčnem položaju. Laboratorijski radij,
-višina, projekcija drifta in geometrijski pregled povratne daljice
-veljajo tudi med prehodom. Izguba sledenja v teh prvih 5 s prekine
-zanko. Med običajnim obletom veljajo dosedanje meje in recovery.
-Čas stabilizacije ni zagotovilo konvergence; rok leta se ne podaljša.
-Projekcija drifta uporablja višinsko odvisen čas LAND do dotika
-(0,7 s + h/0,38 m/s, pri 0,75 m približno 2,7 s) in rezervo ½·0,03 m/s²·T²
-(10-12 cm) za pospešek drifta med spustom. Pravilo iz PR #2 (2,5 s, brez
-rezerve) je pričakovani dotik postavilo na mejo 0,5 m; oba izmerjena spusta
-sta od napovedi s konstantno hitrostjo odstopala za 6-10 cm.
-Horizontalni preizkus projekcijo preverja že med čakanjem na ACK za vzlet.
-[Analiza](LAB_2026-12-17.md), [dinamika](DYNAMICS_2026-12-17.md); to ni zavorna pot.
+Po ACK referenca začne v **izmerjeni** pozi in regulator dobi izmerjeno
+hitrost. Isti regulator (`_PoseHold`, RC ±10, integral 0,1 1/s² z omejitvijo
+0,10 m/s in brez navijanja v nasičenju) drži to pozo, dokler odmik ni
+≤ 10 cm in hitrost ≤ 4 cm/s 1 s (najmanj 2 s, največ 12 s), sicer LAND.
+Izguba sledenja v stabilizaciji prekine let. Med prihodom in obletom
+referenca počaka, ko dron zaostaja več kot 12 cm; več kot 30 cm odmika
+ali 20 s čakanja vodi v LAND. Let se konča, ko izmerjeni azimut preleti
+360° ali referenca (360° + 12°) poteče. Zamuda posameznega termina RC do
+0,2 s je pri obletu dovoljena (prejšnji ukaz velja dlje, pri ±10 največ
+približno 3 cm); večja zamuda vodi v LAND. Drugi preizkusi ohranijo 25 ms.
 RC ostane omejen na 10, pristanek in fizična potrditev sta nespremenjena.
 Program ne zagotavlja zavorne poti ali varnega leta.
-
-Lokalno je uspelo 22 namenskih testov: 19 čistih testov prevzema in
-regulatorja ter 3 preizkusi izvlečka dejanske kontrolne zanke s
-skriptiranimi pozami. To niso testi fizične dinamike. Celotni SDK/video
-kontekst, zaklenjeni regresijski paket in let niso bili izvedeni v
-tem okolju. Pred fizičnim poskusom so obvezni lokalna regresijska
-validacija, pregled incidenta ter pogoji iz laboratorijskih navodil.
 
 Odmik od reference, zameglitev in izgubljene slike so podatki za analizo.
 Sami po sebi ne pomenijo izgube obvladljivosti. Ne čakaj na boljši posnetek

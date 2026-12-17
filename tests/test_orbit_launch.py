@@ -35,18 +35,20 @@ def history():
     return h, p
 
 
-def test_warm_controller_retains_velocity_through_reference_change():
+def test_handoff_holds_the_measured_airborne_pose_with_seeded_velocity():
     h, p = history()
     state, controller = h.prepare(p, 1., horizontal_response=RESPONSE, rc_limit=4)
-    assert state.reference.position == pytest.approx((0., 1.7, 0.))
+    # The reference is where the aircraft is, not the launch point it drifted from.
+    assert state.reference.position == pytest.approx((.205, 1.7, 0.))
     assert state.relative_height_m == pytest.approx(.8)
     assert state.velocity_xyz_m_s == pytest.approx((.1, 0., 0.))
+    # Zero position error: only the seeded velocity damping acts, so the first command is small.
     first = controller.step(p, now=1., reference=state.reference)
-    assert first == RC(fb=-4)
+    assert first == RC(fb=-1)
     # A moving reference can begin at the stationary reference without rebuilding the controller.
     assert controller.step(p, now=1., reference=MotionReference(state.reference.position, state.reference.yaw_deg)) == first
     p2 = snapshot(122, 1.05, (.21, 1.7, 0.))
-    controller.step(p2, now=1.05, reference=MotionReference((.001, 1.7, 0.), 0., (.02, 0., 0.)))
+    controller.step(p2, now=1.05, reference=MotionReference((.206, 1.7, 0.), 0., (.02, 0., 0.)))
     assert controller._velocity[0] == pytest.approx(.1)
 
 
@@ -95,50 +97,51 @@ def test_insufficient_ascent_history_cannot_initialize():
         h.prepare(p, .01, horizontal_response=RESPONSE, rc_limit=4)
 
 
-def test_startup_pd_and_blend_preserve_reference_and_limits():
-    from dataclasses import replace
-    from scripts.orbit_launch import OrbitStartup, BLEND_S, HOLD_S
+def startup(check_landing=lambda p, v: None):
     from drone_capture.trajectory import CaptureWaypoint, TimedTrajectory
-
-    h, p = history()
-    state, controller = h.prepare(p, 1., horizontal_response=RESPONSE, rc_limit=10)
-    # 10 cm/s at 0.205 m would already project past 0.5 m from the 0.8 m hover height.
-    v = (.05, 0., 0.)
-    state = replace(state, velocity_xyz_m_s=v)
-    pose = _read_pose(p, 1.)
-    route = TimedTrajectory([CaptureWaypoint(0., 1.7, 0., 1., 0., False),
-                             CaptureWaypoint(.3, 1.7, 0., 1., 0., False)],
-                            speed_m_s=.03, yaw_rate_deg_s=3., ramp_seconds=1.)
-    startup = OrbitStartup(state, h.ground, None, route, center=(-1., 0.), clearance=.3)
-    assert startup.reference_at(0.) == startup.reference_at(HOLD_S) == state.reference
-    assert startup.reference_at(HOLD_S + 1e-8).position == pytest.approx(state.reference.position)
-    full = controller.step(p, now=1., reference=state.reference)
-    assert startup.command(full, pose, v, 0.) == RC(fb=-4)
-    assert startup.command(RC(10, -10, 10, 10), pose, v, HOLD_S) == RC(fb=-4)
-    assert startup.command(RC(10, -10, 10, 10), pose, v, HOLD_S+.5) == RC(5,-7,5,5)
-    assert startup.command(full, pose, v, HOLD_S+BLEND_S) == full
-    assert startup.phase_name(0.) == 'stabilize' and startup.phase_name(HOLD_S) == 'orbit'
-    assert startup.duration == pytest.approx(HOLD_S + route.duration)
-
-
-@pytest.mark.parametrize('pos,ref,blocked', [((1.,1.,0.), (-1.,1.,0.), True),
-    ((1.,1.,0.), (2.,1.,0.), False), ((1.,1.,.3), (-1.,1.,.3), True),
-    ((1.,1.,.31), (-1.,1.,.31), False), ((1.,1.,0.), (1.,1.,0.), False)])
-def test_return_segment(pos, ref, blocked):
-    from scripts.orbit_launch import check_return_segment
-    if blocked:
-        with pytest.raises(RuntimeError, match='object clearance'):
-            check_return_segment(pos, ref, (0.,0.), .3)
-    else:
-        check_return_segment(pos, ref, (0.,0.), .3)
-
-
-def test_startup_projected_boundary():
-    from dataclasses import replace
-    from types import SimpleNamespace
     from scripts.orbit_launch import OrbitStartup
+
     h, p = history()
     state, _ = h.prepare(p, 1., horizontal_response=RESPONSE, rc_limit=10)
-    with pytest.raises(RuntimeError, match='Projected drift'):
-        OrbitStartup(replace(state, airborne_xyz_m=(.46, 1.7, 0.), velocity_xyz_m_s=(.1,0.,0.)),
-                     h.ground, None, SimpleNamespace(duration=20.), center=(-1.,0.), clearance=.3)
+    x, y, z = state.reference.position
+    route = TimedTrajectory([CaptureWaypoint(x, y, z, 1., 0., False), CaptureWaypoint(x + .3, y, z, 1., 0., False)],
+                            speed_m_s=.03, yaw_rate_deg_s=3., ramp_seconds=1.)
+    return state, OrbitStartup(state, None, route, now=1., check_landing=check_landing)
+
+
+def test_startup_holds_until_settled_then_starts_route_at_handoff_pose():
+    from scripts.orbit_launch import SETTLED_FOR_S, STABILIZE_MIN_S
+
+    state, s = startup()
+    ref = state.reference
+    assert s.reference_at(0.).position == pytest.approx(ref.position)
+    assert s.phase_name(0.) == "stabilize" and s.duration == pytest.approx(s.orbit.duration)
+    moving = (ref.position[0] + .05, ref.position[1], ref.position[2])
+    assert not s.stabilize(moving, 0., (.06, 0., 0.), 1.5)  # too fast
+    assert not s.stabilize(moving, 0., (.0, 0., 0.), 1. + STABILIZE_MIN_S - .5)
+    assert not s.stabilize(moving, 0., (.0, 0., 0.), 1. + STABILIZE_MIN_S)  # settled only .5 s
+    assert s.stabilize(moving, 0., (.0, 0., 0.), 1. + STABILIZE_MIN_S - .5 + SETTLED_FOR_S)
+    assert s.phase_name(0.) == "orbit"
+
+
+@pytest.mark.parametrize("case", ["timeout", "height", "yaw", "landing"])
+def test_startup_aborts_when_it_cannot_settle(case):
+    from scripts.orbit_launch import STABILIZE_TIMEOUT_S
+
+    def landing(position, velocity):
+        if case == "landing" and velocity[0] > .15:
+            raise RuntimeError("projected_touchdown")
+
+    state, s = startup(landing)
+    x, y, z = state.reference.position
+    position, yaw, now = (x + .15, y, z), 0., 2.
+    if case == "timeout":
+        now = 1. + STABILIZE_TIMEOUT_S
+    if case == "height":
+        position = (x, y - .21, z)
+    if case == "yaw":
+        yaw = 16.
+    with pytest.raises(RuntimeError, match={"timeout": "launch_not_stabilized", "height": "Altitude",
+                                            "yaw": "Yaw", "landing": "projected"}[case]):
+        s.stabilize(position, yaw, (.2 if case == "landing" else 0., 0., 0.), now)
+    assert not s.stabilized
