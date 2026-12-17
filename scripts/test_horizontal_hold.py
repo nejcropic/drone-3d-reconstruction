@@ -10,14 +10,12 @@ from dataclasses import asdict, dataclass
 from time import monotonic, sleep
 
 from scripts.horizontal_hold_math import (
-    BASELINE_S, HARD_RADIUS, HOLD_S, KD, KP, NOSE_AXIS, RC_LIMIT, Y_BOUNDS,
+    BASELINE_S, HARD_RADIUS, HOLD_S, KD, KP, LAND_TRAVEL_S, NOSE_AXIS, RC_LIMIT, Y_BOUNDS,
     HoldSettings, Velocity, check_volume, horizontal_rc,
 )
 
 # Bound time without external steering, including the SDK acknowledgement wait.
 TAKEOFF_TIMEOUT_S = 8.0
-# Approximate FB delay + filter lag + one RC interval, not a stopping distance.
-LOOKAHEAD_S = 0.55
 
 
 @dataclass
@@ -148,7 +146,8 @@ def run_hold_control(drone, recorder, read_pose, telemetry, clock, anchor, setti
         if launch is not None:
             if not summary["samples"] and not 0 <= p.received - anchor.received <= 0.05:
                 raise RuntimeError("Launch velocity no longer current")
-            projected = math.hypot(*(e - LOOKAHEAD_S * speed for e, speed in zip(error, v)))
+            # Request LAND while the extrapolated touchdown point is still inside the radius.
+            projected = math.hypot(*(e - LAND_TRAVEL_S * speed for e, speed in zip(error, v)))
             if projected >= HARD_RADIUS:
                 summary["projected_offset_m"] = projected
                 raise RuntimeError("Projected drift reaches horizontal laboratory boundary")
@@ -260,6 +259,12 @@ def live(baseline_only, settings=HoldSettings(), *, handoff_shadow_height_m=None
                 check_volume(p.position, ground.position, ascending=True)
                 if abs(_angle_delta(p.yaw, ground.yaw)) > 20:
                     raise RuntimeError("Unexpected yaw change during takeoff")
+                if launch_return:
+                    # The SDK ACK can lag the end of the climb by seconds of unsteered drift.
+                    projected = handoff.projected_offset(monotonic())
+                    if projected is not None and projected >= HARD_RADIUS:
+                        summary["projected_offset_m"] = projected
+                        raise RuntimeError("Projected takeoff drift reaches horizontal laboratory boundary")
 
             def control():
                 summary["takeoff_returned_at"] = monotonic()

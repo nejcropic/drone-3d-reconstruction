@@ -6,6 +6,8 @@ Navodila uporabe so v [README](README.md), pravila dela v [AGENTS](AGENTS.md).
 
 **[Laboratorijski zapis 15. 12. 2026](docs/context/LAB_2026-12-15.md)** opisuje trk in en zaključen poskus PD od štirih. [Eksperimentalna vrnitev nad vzletišče](docs/HORIZONTAL_HOLD_TEST.md) je preverjena samo s simuliranim SDK. Pred nadaljnjim letom so odprti pregled drona, neodvisno zavarovanje prostora, odziv LR/FB v obeh smereh, zaviranje, varen pristanek in ločena odobritev. Oblet ostaja odložen.
 
+**[Pregled poskusov 17. 12. 2026](docs/context/LAB_2026-12-17.md):** dron je pred ACK za vzlet že 1,7 s oziroma 3,7 s lebdel na višini brez vodenja in odplaval 8–9 cm/s. RC ±4 po edini izmerjeni oceni odziva FB ne premaga tega drifta. Predznaki in transformacija so pravilni. LAND se zdaj zahteva, ko izmerjena hitrost v 2,5 s doseže mejo, tudi že med vzletom. To je preverjeno samo offline.
+
 ## Cilj in trenutna faza
 
 Tello + OptiTrack → zajem statičnega objekta → COLMAP/Gaussian splatting →

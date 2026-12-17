@@ -22,7 +22,8 @@ def snapshot(p):
 class FakeFlight:
     def __init__(self):
         self.ground = pose((1., .9, 2.), 0., 1)
-        self.anchor = pose((1.25, 1.65, 2.), 1., 122)
+        # 0.15 m offset at 0.1 m/s: extrapolated touchdown stays inside the 0.5 m radius.
+        self.anchor = pose((1.15, 1.65, 2.), 1., 122)
         self.now = 1.
         self.position = self.anchor.position
         self.speed = .10
@@ -132,7 +133,8 @@ def test_outward_motion_consuming_remaining_radius_stops_before_crossing():
     launch = f.launch()
     with pytest.raises(RuntimeError, match="Projected drift"):
         f.run(launch)
-    assert f.summary["projected_offset_m"] == pytest.approx(.515)
+    # 0.46 m offset + 2.5 s LAND travel at 0.1 m/s.
+    assert f.summary["projected_offset_m"] == pytest.approx(.71)
     assert not f.commands
 
 

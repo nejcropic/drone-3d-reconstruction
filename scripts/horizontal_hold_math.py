@@ -11,6 +11,10 @@ KD = 8.0   # RC / (m/s)
 BASELINE_S = 2.0
 HOLD_S = 4.0
 HARD_RADIUS = 0.50
+# LAND request to touchdown, measured 2.50 s and 2.53 s on 17 Dec 2026
+# (docs/context/LAB_2026-12-17.md). Used to extrapolate the touchdown offset at
+# constant velocity; descent sped up drift, so this is not a stopping distance.
+LAND_TRAVEL_S = 2.5
 Y_BOUNDS = (0.35, 1.50)
 
 

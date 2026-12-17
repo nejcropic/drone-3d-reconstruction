@@ -1,6 +1,7 @@
 """Exercise the CLI flight path with simulated SDK packets and a real recorder thread."""
 
 import json
+import math
 import sys
 from contextlib import contextmanager, nullcontext
 from threading import Event
@@ -58,11 +59,11 @@ def trial(peer, tmp_path, monkeypatch):
             publish(ground)
             yield recorder
 
-    def publish(xyz):
+    def publish(xyz, valid=True):
         nonlocal frame
         frame += 1
         recorded.clear()
-        tracker.push(frame, clock.now, xyz)
+        tracker.push(frame, clock.now, xyz, valid=valid)
         assert recorded.wait(1)
 
     original_sleep = clock.sleep
@@ -84,13 +85,16 @@ def trial(peer, tmp_path, monkeypatch):
         if "land" in events:
             return
         fault = mode["fault"]
+        # Simulated time since takeoff; RC has no modelled effect on the pose.
+        elapsed += dt
         if events[-1] == "takeoff":
-            elapsed += dt
             if fault == "low":
                 state["state"]["bat"] = 20
             if fault == "stale":
                 state["state"] = previous
-            if (fault == "short" and elapsed >= .09) or (elapsed >= 1 and fault != "timeout"):
+            # "late_ack" mirrors 17 Dec session 8: ACK 3.7 s after reaching height.
+            ack = {"short": .09, "timeout": math.inf, "late_ack": 5.7}.get(fault, 1.)
+            if elapsed >= ack:
                 state["responses"].append(b"ok")
         # Identity xyzw means the -Z nose points along world -Z and right is +X.
         height = min(.8, elapsed * 1.2)
@@ -99,7 +103,11 @@ def trial(peer, tmp_path, monkeypatch):
             offset = elapsed
         if fault == "short":
             height = elapsed * 5
-        publish((1. + offset, .9 + height, 2.))
+        if fault in ("late_ack", "drift"):
+            # Persistent uncommanded drift as recorded on 17 Dec (8-9 cm/s).
+            offset = .085 * elapsed
+        dropout = (fault == "takeoff_dropout" and elapsed >= .5) or (fault == "pd_dropout" and elapsed >= 2)
+        publish((1. + offset, .9 + height, 2.), valid=not dropout)
 
     def answer(prompt):
         if "VZLET" in prompt:
@@ -157,9 +165,10 @@ def test_shadow_does_not_change_airborne_hold(trial):
     assert events[-2:] == ["land", "confirmed"]
 
 
-def test_failed_land_still_requires_physical_confirmation(trial, peer):
+@pytest.mark.parametrize("reply", [b"error", None])
+def test_failed_land_still_requires_physical_confirmation(trial, peer, reply):
     _, events, output = trial
-    peer[2]["land"] = b"error"
+    peer[2]["land"] = reply  # None: no LAND reply within the SDK timeout.
     with pytest.raises(RuntimeError, match="NI potrjen"):
         hold.live(False, hold.HoldSettings(baseline_s=0), launch_return=True)
     assert events[-3:] == ["land", "land", "confirmed"]
@@ -171,6 +180,7 @@ def test_failed_land_still_requires_physical_confirmation(trial, peer):
 @pytest.mark.parametrize("fault,reason", [
     ("low", "Low battery"), ("stale", "telemetry stale"), ("timeout", "deadline"),
     ("boundary", "boundary"), ("short", "coherent"),
+    ("late_ack", "Projected takeoff drift"), ("takeoff_dropout", "pose|tracking"),
 ])
 def test_takeoff_fault_lands_and_keeps_partial_recording(trial, fault, reason):
     mode, events, output = trial
@@ -182,5 +192,34 @@ def test_takeoff_fault_lands_and_keeps_partial_recording(trial, fault, reason):
     # Only the early ACK case reached normal post-ACK landing neutralization.
     cleanup = ["rc 0 0 0 0"] if fault == "short" else []
     assert events[events.index("takeoff"):] == ["takeoff", *cleanup, "land", "confirmed"]
+    result = json.loads((session / "trial.json").read_text(encoding="utf-8"))
+    assert result["outcome"] == "failed" and result["operator_confirmed_landed"]
+
+
+def test_late_ack_drift_lands_inside_projected_radius(trial):
+    mode, _, output = trial
+    mode["fault"] = "late_ack"
+    with pytest.raises(RuntimeError, match="Projected takeoff drift"):
+        hold.live(False, hold.HoldSettings(baseline_s=0), launch_return=True)
+    session, = output.iterdir()
+    report = analyze(session)
+    result = json.loads((session / "trial.json").read_text(encoding="utf-8"))
+    assert result["projected_offset_m"] >= hold.HARD_RADIUS
+    # LAND is requested with about LAND_TRAVEL_S of the recorded drift speed in reserve.
+    assert report["recorded_max_offset_m"] < hold.HARD_RADIUS - .085 * 2
+    assert "takeoff_returned_at" not in result
+
+
+@pytest.mark.parametrize("fault,reason", [
+    ("drift", "Projected drift reaches"), ("pd_dropout", "pose|tracking"),
+])
+def test_control_fault_neutralizes_then_lands(trial, fault, reason):
+    mode, events, output = trial
+    mode["fault"] = fault
+    with pytest.raises((RuntimeError, TimeoutError), match=reason):
+        hold.live(False, hold.HoldSettings(baseline_s=0), launch_return=True)
+    session, = output.iterdir()
+    assert 0 < analyze(session)["rc_calls"] < 80
+    assert events[-3:] == ["rc 0 0 0 0", "land", "confirmed"]
     result = json.loads((session / "trial.json").read_text(encoding="utf-8"))
     assert result["outcome"] == "failed" and result["operator_confirmed_landed"]
