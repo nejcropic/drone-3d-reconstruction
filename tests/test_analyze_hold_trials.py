@@ -5,14 +5,16 @@ import pytest
 
 from scripts.analyze_hold_trials import analyze, main
 
+FIELDS = ["received_monotonic_seconds", "x_m", "y_m", "z_m", "tracking_valid", "reported_tracking_valid",
+          "rigid_body_id", "session_generation", "frame_number"]
+
 
 def write_trial(folder, *, commands=True, gap=False):
     (folder / "trial.json").write_text(json.dumps({"ground_xyz_m": [0, 0, 0],
                                                   "reference_xyz_m": [0.2, 0.8, 0], "outcome": "failed"}))
-    fields = "received_monotonic_seconds x_m y_m z_m tracking_valid reported_tracking_valid rigid_body_id session_generation frame_number".split()
     with (folder / "measurements.csv").open("w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(fields)
+        writer.writerow(FIELDS)
         for i in range(61):
             t = i / 100
             writer.writerow([t, 0.2 * t, 0.8, -0.1 * t, int(not gap or i < 38 or i > 40), 1, 15, 1, i])
@@ -53,3 +55,33 @@ def test_no_commands_preserves_failed_trial(tmp_path):
 def test_missing_session_reports_error(tmp_path, capsys):
     assert main([str(tmp_path)]) == 1
     assert "analysis_error" in json.loads(capsys.readouterr().out)[0]
+
+
+def test_unsteered_hover_and_landing_travel(tmp_path):
+    # Climb 0.8 m in 1 s, drift +X at 0.1 m/s, ACK at 2 s, control 2-3 s, 2 s descent.
+    (tmp_path / "trial.json").write_text(json.dumps({
+        "ground_xyz_m": [0, 0, 0], "airborne_height_m": 0.8, "takeoff_authorized_at": 0.0,
+        "takeoff_returned_at": 2.0, "control_ended_at": 3.0, "projected_offset_m": 0.52}))
+    with (tmp_path / "measurements.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(FIELDS)
+        for i in range(601):
+            t = i / 100
+            height = min(0.8 * t, 0.8, max(0.0, 0.8 * (5 - t) / 2))
+            writer.writerow([t, 0.1 * min(t, 5), height, 0, 1, 1, 15, 1, i])
+    with (tmp_path / "commands.csv").open("w", newline="") as f:
+        csv.writer(f).writerows([["dispatch_monotonic_seconds", "rc_dispatch"], [2.0, "completed"]])
+    report = analyze(tmp_path)
+    assert report["hover_reached_s"] == pytest.approx(0.95)
+    assert report["unsteered_hover_s"] == pytest.approx(1.05)
+    assert report["offset_at_hover_m"] == pytest.approx(0.095)
+    assert report["touchdown_after_control_s"] == pytest.approx(1.93)
+    assert report["control_end_offset_m"] == pytest.approx(0.3)
+    assert report["touchdown_offset_m"] == pytest.approx(0.493)
+    assert report["projected_offset_m"] == 0.52
+
+
+def test_phases_missing_without_timing(tmp_path):
+    write_trial(tmp_path)
+    report = analyze(tmp_path)
+    assert report["unsteered_hover_s"] is None and report["touchdown_offset_m"] is None

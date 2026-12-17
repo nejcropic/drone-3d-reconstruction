@@ -7,8 +7,8 @@ from drone_capture._optitrack_hold import _PoseHold, _continuous, _read_pose
 from drone_capture.trajectory import MotionReference
 from drone_capture.models import RC
 from scripts.handoff_velocity import PoseHistory
-from scripts.horizontal_hold_math import (HOLD_S, HARD_RADIUS, HoldSettings, check_volume as check_lab_volume,
-                                          horizontal_rc)
+from scripts.horizontal_hold_math import (HOLD_S, HARD_RADIUS, LAND_TRAVEL_S, HoldSettings,
+                                          check_volume as check_lab_volume, horizontal_rc)
 
 
 @dataclass(frozen=True)
@@ -90,7 +90,6 @@ class OrbitTakeoffHistory:
 # Reuse the short launch-return experiment's gains and limits. This duration is
 # not a guarantee of convergence, and the total flight deadline still applies.
 BLEND_S = 1.0
-LOOKAHEAD_S = 0.55
 
 
 def check_return_segment(position, reference, center, clearance):
@@ -133,8 +132,8 @@ class OrbitStartup:
         if phase >= HOLD_S + BLEND_S:
             return
         check_lab_volume(xyz, self.ground.position)
-        if math.hypot(xyz[0] - self.ground.position[0] + LOOKAHEAD_S * velocity[0],
-                      xyz[2] - self.ground.position[2] + LOOKAHEAD_S * velocity[2]) >= HARD_RADIUS:
+        if math.hypot(xyz[0] - self.ground.position[0] + LAND_TRAVEL_S * velocity[0],
+                      xyz[2] - self.ground.position[2] + LAND_TRAVEL_S * velocity[2]) >= HARD_RADIUS:
             raise RuntimeError("Projected drift reaches horizontal laboratory boundary")
         if phase <= HOLD_S:
             ref = self.handoff.reference

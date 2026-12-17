@@ -2,7 +2,8 @@
 
 **Physical testing is on hold after the [December 15 incident](context/LAB_2026-12-15.md#8-štirje-zadnji-poskusi-brez-začetnega-čakanja).**
 The software checks below use simulated inputs. No parameter sweep or
-physical stopping-distance measurement is implied.
+physical stopping-distance measurement is implied. The [December 17 review](context/LAB_2026-12-17.md)
+shows that RC ±4 cannot contain the recorded 8-9 cm/s takeoff drift.
 
 ## Choose a plan offline
 
@@ -57,10 +58,13 @@ is uncertain, do not type `VZLET`.
   and limit further drift to 0.20 m to detect loss of vertical hold.
   Yaw change beyond 20° on takeoff or 15° during control indicates unexpected
   rotation. UD and yaw remain zero because their responses are unverified.
-- During launch return, request LAND early if constant measured XZ velocity
-  would reach the radius within 0.55 s (provisional 0.29 s FB delay, 0.20 s
-  filter and one 50 ms tick, rounded up). This heuristic cannot bound
-  braking or predict LR response. Position RMSE, saturation and convergence
+- During launch return, request LAND as soon as the touchdown offset,
+  extrapolated at constant measured XZ velocity over `LAND_TRAVEL_S` = 2.5 s,
+  reaches the radius. 2.5 s is the measured time from LAND request to
+  touchdown on 17 December. The check runs during the takeoff ACK wait
+  (250 ms recorder estimate) and on every PD tick (filtered velocity).
+  Descent increased drift speed, so this is not a stopping distance and
+  cannot predict LR response. Position RMSE, saturation and convergence
   are diagnostics only.
 - After every takeoff attempt keep the session open until `PRISTAL` confirms
   ground contact and stopped motors. LAND, RECONNECT and manual EMERGENCY
@@ -97,6 +101,9 @@ horizontal displacement from launch, and a least-squares XZ velocity estimate
 using up to 0.4 s of continuous valid observations before the first RC call.
 Tracking gaps are not bridged for this estimate. Post-call displacement may
 include landing or movement after landing, not a measured stopping distance.
+Height thresholds also give the unsteered hover between reaching 95 % of
+the handoff height and the takeoff ACK, and the offsets at control end and
+at touchdown (first pose below 3 cm).
 The script does not identify a plant, modify flight settings or authorize flight.
 The December 15 incident and hardware validation requirements remain in
 [the lab handoff](context/LAB_2026-12-15.md).

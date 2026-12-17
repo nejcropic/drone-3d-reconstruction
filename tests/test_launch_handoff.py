@@ -92,3 +92,12 @@ def test_excursion_between_takeoff_checks_latches_without_stopping_recorder():
     h.observe(snapshot(pose(p.position, 232, 2.02)))
     with pytest.raises(RuntimeError, match="boundary"):
         h.check_path()
+
+
+def test_projected_offset_extrapolates_land_travel():
+    h, p = setup_handoff()
+    # Offset 0.25 m at the newest pose plus 2.5 s at 0.1 m/s.
+    assert h.projected_offset(p.received) == pytest.approx(0.5)
+    assert h.projected_offset(p.received + 0.2) is None  # stale history
+    h.observe(snapshot(pose((1.26, 1.7, 2.), 300, p.received + 0.01), valid=False))
+    assert h.projected_offset(p.received + 0.01) is None  # tracking interruption resets history

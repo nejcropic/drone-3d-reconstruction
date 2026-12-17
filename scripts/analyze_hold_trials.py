@@ -73,6 +73,33 @@ def _velocity_before(segments, event, window=0.4):
             "samples": len(points), "span_s": times[-1] - times[0]}
 
 
+def _phases(points, ground, trial):
+    """Unsteered hover before the takeoff ACK and travel from control end to touchdown."""
+    result = dict.fromkeys(("hover_reached_s", "unsteered_hover_s", "offset_at_hover_m",
+                            "touchdown_after_control_s", "control_end_offset_m", "touchdown_offset_m"))
+    if ground is None:
+        return result
+
+    def first(start, predicate):
+        return next(((t, p) for t, p, _, _ in points if t >= start and predicate(p)), (None, None))
+
+    authorized, returned = trial.get("takeoff_authorized_at"), trial.get("takeoff_returned_at")
+    height, ended = trial.get("airborne_height_m"), trial.get("control_ended_at")
+    if None not in (authorized, returned, height):
+        t, p = first(authorized, lambda p: p[1] - ground[1] >= 0.95 * height)
+        if t is not None and t <= returned:
+            result.update(hover_reached_s=t - authorized, unsteered_hover_s=returned - t,
+                          offset_at_hover_m=_xz_distance(p, ground))
+    if ended is not None:
+        _, end = first(ended, lambda p: True)
+        # 3 cm above the launch pose; recorded resting heights were within 1.1 cm.
+        t, p = first(ended, lambda p: p[1] - ground[1] < 0.03)
+        if end is not None and t is not None:
+            result.update(touchdown_after_control_s=t - ended, control_end_offset_m=_xz_distance(end, ground),
+                          touchdown_offset_m=_xz_distance(p, ground))
+    return result
+
+
 def analyze(session):
     session = Path(session)
     trial = json.loads((session / "trial.json").read_text(encoding="utf-8-sig"))
@@ -104,9 +131,12 @@ def analyze(session):
               "pre_first_rc_velocity": _velocity_before(segments, starts[0]) if starts else None,
               "post_last_rc_max_offset_m": max((_xz_distance(p, ground) for t, p, _, _ in points
                                                 if starts and t >= starts[-1]), default=None) if ground else None,
+              "projected_offset_m": trial.get("projected_offset_m"),
+              **_phases(points, ground, trial),
               "pd": trial.get("pd"), "baseline": trial.get("baseline")}
     result["limitations"] = ["RC times describe host calls, not delivery or actuation.",
                              "Recorded offsets may include landing or later movement; not stopping distance.",
+                             "Hover and touchdown use height thresholds, not SDK or motor state.",
                              "No causal inference, flight approval or controller tuning is performed."]
     return result
 
