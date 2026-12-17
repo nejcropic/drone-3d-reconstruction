@@ -27,8 +27,8 @@ je držal vzletišče z RC ±4, kar 8–9 cm/s drifta ne premaga. Oboje je nadom
   prost do tal. Valj `object_radius_m + clearance_m` (0,37 m) zajema predmet
   s stojalom.
 - **Vzletišče:** približno 0,85 m od središča predmeta po diagonali kvadra, nos
-  proti središču. Pri sedanjem središču (X −0,7309, Z −1,6242) so možne točke
-  (−1,33; −2,23), (−0,13; −2,23), (−1,33; −1,02) ali (−0,13; −1,02).
+  proti središču. Pri sedanjem središču (X −0,6102, Z −1,9584) so možne točke
+  (−1,21; −2,56), (−0,01; −2,56), (−1,21; −1,36) ali (−0,01; −1,36).
   Program zahteva LAND, ko krog možnega dotika (|v|·T + rezerva, pri 10 cm/s
   in 1 m višine približno 0,48 m) ne ostane v kvadru in zunaj valja predmeta.
 
@@ -78,6 +78,14 @@ je držal vzletišče z RC ±4, kar 8–9 cm/s drifta ne premaga. Oboje je nadom
 - **Postavitev:** vzletišče na diagonali, 0,85 m od središča, nos proti središču
   (točke zgoraj). Tam je nazaj in bočno do roba okoli 0,92 m, proti valju predmeta
   0,48 m. Največji opaženi drift do ACK je bil 0,4 m, do LAND 0,72 m.
+
+## Let `flight20` (17. 12.): prevzem uspel, prekinitev pri 30 cm
+
+Podrobna analiza je v [docs/context/FLIGHT20_2026-12-17.md](docs/context/FLIGHT20_2026-12-17.md).
+Preslikava in predznaki so pravilni (120/120 ukazov). Nekomandirano gibanje drona
+je preseglo avtoriteto RC 10. LAND brez zaviranja ga je odnesel 1,36 m čez mejo in
+z dvignjene površine. Naslednji oblet ni smiseln, dokler drift na tleh in mat
+podlagi ni izmerjen in manjši.
 
 ## 2. Nastavitve
 

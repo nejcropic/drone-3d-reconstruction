@@ -46,8 +46,8 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit plan
    X in Z ostajata absolutna. Preveri kader na tej višini. Vzletno mesto
    izberi po [FIRST_ORBIT.md](../FIRST_ORBIT.md) (približno 0,85 m od središča
    po diagonali, nos proti središču). Prihod do kroga je radialen.
-   V trenutni postavitvi je središče predmeta pri X = −0,7309 m, Z = −1,6242 m
-   (povprečje 295 poz telesa na mestu predmeta). Potrjeni vodoravni meji sta
+   V trenutni postavitvi je središče predmeta pri X = −0,6102 m, Z = −1,9584 m
+   (nova postavitev, flight20; prej −0,7309/−1,6242). Potrjeni vodoravni meji sta
    ±1,25 m od središča po obeh oseh. Ob spremembi izhodišča
    Motive ali premiku predmeta ponovno preveri središče in meje.
 2. Brez `data/optitrack_calibration/mapping.json` ob konfiguraciji program
