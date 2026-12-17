@@ -63,7 +63,7 @@ physical_orbit:
   x_bounds_m: [-1.9809, 0.5191] # confirmed +/-1.25 m around object for rigid-body center
   y_bounds_m: [0.35, 1.50]
   z_bounds_m: [-2.8742, -0.3742]
-  speed_m_s: 0.015
+  speed_m_s: 0.02 # 0.015 left no time budget after a late takeoff ACK (first-orbit-02)
   yaw_rate_deg_s: 3.0
   max_flight_seconds: 300 # takeoff request to LAND, including approach and any holds
   battery_percent_per_minute: 8 # example upper estimate, measure with this battery

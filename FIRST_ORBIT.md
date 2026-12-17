@@ -61,9 +61,9 @@ je držal vzletišče z RC ±4, kar 8–9 cm/s drifta ne premaga. Oboje je nadom
 
 - `config.yaml` → `wifi.ssid`, `drone.host`, `optitrack` (strežnik, `rigid_body_id: 15`).
 - `physical_orbit`: `center_xz_m`, `radius_m` (0,60), `direction` (1 ali −1),
-  `height_y_m` (0,85 nad vzletiščem), `speed_m_s` (0,015), meje in odmik.
-  Krog s prekrivanjem traja 261 s. Če preverjanje javi premalo časa, ostani
-  bližje krogu ali nastavi `speed_m_s: 0.02` (krog približno 196 s).
+  `height_y_m` (0,85 nad vzletiščem), `speed_m_s` (0,02), meje in odmik.
+  Krog s prekrivanjem traja približno 196 s. Pri 0,015 m/s (261 s) po poznem
+  ACK ne ostane dovolj časa.
 - Baterija **≥ 90 %** (pri 8 %/min in meji 50 % je to 300 s).
 - Motive: TELLO_RB sledeno, +Y navzgor, enote metri, NatNet unicast.
 
@@ -74,6 +74,15 @@ uv run --locked python -m scripts.physical_orbit plan
 uv run --locked python -m scripts.physical_orbit preflight --physical
 uv run --locked --with pycolmap==4.2.1 python -m scripts.physical_orbit fly tmp/first-orbit-01 --physical
 ```
+
+Pri driftu, kakršen je bil 17. 12., uporabi zadnji ukaz z `--accept-takeoff-drift`.
+Program na ACK vzleta čaka do 15 s (po tem Tello brez ukazov sam pristane) in ne
+pristane zaradi napovedanega dotika. LAND sproži šele dejanska meja kvadra ali valja.
+Po ACK regulator drži izmerjeno pozo in nato radialno prileti na najbližjo točko
+kroga, ne nazaj na vzletišče, ker to ne bi prineslo ničesar razen časa.
+Ostanejo operater, sledenje, baterija, kvader, valj, umiritev in rok leta.
+**Spust po LAND na meji lahko odnese dron še do približno 0,5 m čez mejo:**
+ta pas okoli kvadra mora biti prost in na isti višini (ne rob mize).
 
 `plan` je brez povezave: preveri `response_source`, `orbit_seconds` in
 `flight_blocked`. `preflight` preveri video, telemetrijo in poze na tleh ter
@@ -90,11 +99,11 @@ premakniti za več kot 2 cm ali 3°.
 
 | Faza | Trajanje | Kaj se zgodi |
 |---|---|---|
-| TAKEOFF | 2–6 s | SDK `takeoff`, brez RC do ACK. Nadzor poz, meja in projekcije dotika vsakih 10 ms. |
+| TAKEOFF | 2–15 s | SDK `takeoff`, brez RC do ACK. Nadzor poz, meja in projekcije dotika vsakih 10 ms. |
 | HANDOFF | 1 tik | Referenca = izmerjena poza, regulator dobi izmerjeno hitrost. Prvi ukazi so majhni. |
 | STABILIZE | 2–12 s | Drži pozo, dokler ni ≤ 10 cm in ≤ 4 cm/s 1 s. Sicer LAND. |
-| APPROACH | ~20 s | Radialno do kroga s 1,5 cm/s in rampo 1 s. |
-| ORBIT | ~261 s | En krog, nos proti predmetu. Referenca počaka pri zaostanku > 12 cm. |
+| APPROACH | ~15–30 s | Radialno do kroga z 2 cm/s in rampo 1 s. |
+| ORBIT | ~196 s | En krog, nos proti predmetu. Referenca počaka pri zaostanku > 12 cm. |
 | LAND | ~3 s | Po izmerjenih 360°. Program zahteva `PRISTAL`. |
 | SAVE | | Zapis, analiza, izbor slik in poskus redke rekonstrukcije. |
 

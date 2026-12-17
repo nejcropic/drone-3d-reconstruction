@@ -174,6 +174,17 @@ def test_drift_beyond_lr_authority_during_the_orbit_waits_then_lands(monkeypatch
     assert min(flight.radii()) > .15 + .22
 
 
+def test_accepted_takeoff_drift_skips_predicted_touchdown(monkeypatch):
+    # Close to the edge the disc rule lands at handoff; the explicit option flies the orbit.
+    flight = FakeFlight(monkeypatch, launch_r=.9)
+    with pytest.raises(RuntimeError, match='projected_touchdown'):
+        flight.run()
+    flight = FakeFlight(monkeypatch, launch_r=.9)
+    flight.result['accept_takeoff_drift'] = True
+    flight.run()
+    assert flight.result['reference_completed'] and abs(flight.result['measured_sweep_deg']) >= 360
+
+
 def test_drift_towards_the_object_lands_at_handoff(monkeypatch):
     flight = FakeFlight(monkeypatch, drift_dir=outward(180))
     with pytest.raises(RuntimeError, match='projected_touchdown'):

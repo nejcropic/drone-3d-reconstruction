@@ -38,6 +38,9 @@ SEGMENTS = 120
 # The reference continues past 360 deg so a lagging aircraft still completes the measured circle.
 OVERLAP_SEGMENTS = 4
 TAKEOFF_TIMEOUT_S = 8.0
+# --accept-takeoff-drift: wait for the late takeoff ACK until the Tello's own 15 s
+# no-command auto-land, and LAND only on the actual volume, not on predicted travel.
+DRIFT_TAKEOFF_TIMEOUT_S = 15.0
 # Tracking monitor during approach and orbit. The reference waits while the
 # aircraft lags; a larger error or a long wait means insufficient authority.
 TRACKING_PAUSE_M = 0.12
@@ -136,6 +139,10 @@ def routes(o, start, yaw):
         initial = CaptureWaypoint(*start, math.cos(heading), -math.sin(heading), False)
         approach = TimedTrajectory([initial, points[0]], **limits)
     return approach, orbit
+
+
+def _takeoff_timeout(result):
+    return DRIFT_TAKEOFF_TIMEOUT_S if result.get("accept_takeoff_drift") else TAKEOFF_TIMEOUT_S
 
 
 def check_touchdown(o, position, velocity, ground_y):
@@ -330,14 +337,15 @@ def _control(drone, tracker, record, result, ground, takeoff_history):
     _battery(drone.telemetry_status(), result["min_battery"])
     snapshot = tracker.latest_status
     now = monotonic()
-    if now >= min(deadline, start + TAKEOFF_TIMEOUT_S):
+    if now >= min(deadline, start + _takeoff_timeout(result)):
         raise TimeoutError("Takeoff supervision deadline reached")
     state, controller = takeoff_history.prepare(
         snapshot, now, horizontal_response=result["horizontal_response"], rc_limit=RC_LIMIT,
         integral_gain=INTEGRAL_GAIN)
     approach, orbit = routes(o, state.reference.position, state.reference.yaw_deg)
     startup = OrbitStartup(state, approach, orbit, now=now,
-                           check_landing=lambda p, v: check_touchdown(o, p, v, ground.position[1]))
+                           check_landing=(lambda p, v: None) if result.get("accept_takeoff_drift") else
+                           lambda p, v: check_touchdown(o, p, v, ground.position[1]))
     result.update(launch_handoff=asdict(state), hover_xyz_m=state.airborne_xyz_m, approach_seconds=startup.entry,
                   measured_sweep_deg=0.0)
     if now + STABILIZE_MIN_S + startup.duration >= deadline:
@@ -464,6 +472,10 @@ def _session(drone, tracker, record, result, fly):
               f"allowed {low:.3f} to {high:.3f}")
         print(f"PHYSICAL FLIGHT: one autonomous orbit, about {result['orbit_seconds']:.0f} s plus approach. "
               f"Horizontal response: {result['response_source']}.")
+        if result["accept_takeoff_drift"]:
+            print(f"--accept-takeoff-drift: no RC and no predicted-touchdown LAND for up to "
+                  f"{DRIFT_TAKEOFF_TIMEOUT_S:g} s; LAND only at the volume bounds. A descent then travels "
+                  "up to about 0.5 m further: keep that floor beyond every bound free and at the same level.")
         answer = input(
             f"Confirm Y up, body {flight.get('nose_axis', '+X')} nose, heading to center "
             f"(error {result['heading_error_deg']:.1f} deg), protected volume, observer, independent recovery, "
@@ -503,14 +515,14 @@ def _session(drone, tracker, record, result, fly):
         _battery(status, result["min_battery"])
         snapshot = tracker.latest_status
         now = monotonic()
-        if now >= result["takeoff_requested_at"] + min(TAKEOFF_TIMEOUT_S, result["flight_budget_s"]):
+        if now >= result["takeoff_requested_at"] + min(_takeoff_timeout(result), result["flight_budget_s"]):
             raise TimeoutError("Takeoff supervision deadline reached")
         pose = takeoff_history.observe(snapshot, now)
         if abs(_angle_delta(pose.yaw, ground.yaw)) > 20:
             raise RuntimeError("Unexpected yaw change during takeoff")
         # No RC is possible before the late takeoff reply: LAND as soon as the drift endangers the volume.
         estimate = takeoff_history.history.estimate(now)
-        if estimate is not None:
+        if estimate is not None and not result.get("accept_takeoff_drift"):
             check_touchdown(result["flight_settings"], estimate.position_xyz_m, estimate.velocity_xyz_m_s,
                             ground.position[1])
 
@@ -552,12 +564,13 @@ def _session(drone, tracker, record, result, fly):
         logger.setLevel(level)
 
 
-def acquire(output, *, config, fly):
+def acquire(output, *, config, fly, accept_takeoff_drift=False):
     drone_options = load_drone_config(config)
     result = plan(config, physical=True) if fly else {
         "body": load_optitrack_config(config)["rigid_body_id"],
         "required_battery": drone_options["min_battery"],
     }
+    result["accept_takeoff_drift"] = accept_takeoff_drift
     if not fly:
         try:
             result["settings"] = settings(config)
@@ -611,6 +624,9 @@ def main(argv=None):
     parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--config", type=Path, default=ROOT / "config.yaml")
     parser.add_argument("--physical", action="store_true", help="Allow real hardware access.")
+    parser.add_argument("--accept-takeoff-drift", action="store_true",
+                        help="Wait up to 15 s for the takeoff ACK and skip the predicted-touchdown LAND. "
+                             "Requires free floor well beyond the volume bounds.")
     args = parser.parse_args(argv)
     if args.mode == "plan":
         print(json.dumps(plan(args.config), indent=2))
@@ -619,7 +635,9 @@ def main(argv=None):
         parser.error("Hardware access requires --physical.")
     output = args.output or ROOT / "tmp" / f"orbit-{args.mode}-{datetime.now():%Y%m%d-%H%M%S-%f}"
     print(f"Session: {output}")
-    result = acquire(output, config=args.config, fly=args.mode == "fly")
+    if args.accept_takeoff_drift and args.mode != "fly":
+        parser.error("--accept-takeoff-drift applies to fly only.")
+    result = acquire(output, config=args.config, fly=args.mode == "fly", accept_takeoff_drift=args.accept_takeoff_drift)
     print(json.dumps(result, indent=2))
     if warning := result.get("geometry_warning") or result.get("error"):
         print(warning)
