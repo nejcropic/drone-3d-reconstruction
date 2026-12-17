@@ -57,6 +57,28 @@ je držal vzletišče z RC ±4, kar 8–9 cm/s drifta ne premaga. Oboje je nadom
   zabeleži vgx/vgy drona ob OptiTracku. Če je vgx/vgy ≈ 0 pri 10 cm/s
   dejanske hitrosti, gre za napako ocenjevalnika (VPS).
 
+## Poskusa `first-orbit-08` in `-09` (17. 12., `--accept-takeoff-drift`)
+
+- Oba sta vzletela blizu roba −Z, ne na diagonali: `-08` pri (−0,69; −2,45),
+  0,42 m od roba, `-09` pri (−1,20; −2,69), samo 0,18 m od roba. Nos je bil
+  obakrat proti središču, zato je drift nazaj šel naravnost proti robu.
+- `-08`: ACK po 5,2 s, prevzem 6 cm od roba pri 18 cm/s proti njemu, LAND po
+  0,5 s (`outside_flight_volume`). RC je bil pravilnega predznaka (fb +, lr +),
+  a v 0,5 s z zakasnitvijo 0,29 s in τ 1,3 s ni mogel ničesar narediti.
+- `-09`: rob dosežen že med vzletom, pred ACK. Program je zahteval LAND brez RC.
+- Drift v vseh treh letih: vedno nazaj glede na nos (0,2–0,5 m v 8 s), bočno
+  enkrat desno (0,6 m), enkrat levo (0,6 m) in enkrat malo (0,15 m).
+- `sdk_state.csv`: med 15–18 cm/s dejanske hitrosti je dron poročal vgx = vgy = 0,
+  pitch = roll = 0 in tof 83 cm. Ocenjevalnik hitrosti (VPS) gibanja ne vidi, zato
+  ga dron ne zavira. To kaže na podlago ali osvetlitev (npr. IR OptiTracka), ne
+  na nagnjen trim. Hipoteza, ni ločena.
+- **Omejitev regulatorja:** RC 10 da po meritvi FB okoli 13 cm/s. Drift 15–18 cm/s
+  je večji, zato ga regulator ob tej omejitvi ne more popolnoma ujeti. Rešitev je
+  manjši drift (podlaga), ne višja omejitev RC brez meritve.
+- **Postavitev:** vzletišče na diagonali, 0,85 m od središča, nos proti središču
+  (točke zgoraj). Tam je nazaj in bočno do roba okoli 0,92 m, proti valju predmeta
+  0,48 m. Največji opaženi drift do ACK je bil 0,4 m, do LAND 0,72 m.
+
 ## 2. Nastavitve
 
 - `config.yaml` → `wifi.ssid`, `drone.host`, `optitrack` (strežnik, `rigid_body_id: 15`).
