@@ -100,6 +100,36 @@ def _phases(points, ground, trial):
     return result
 
 
+def _unsteered_drift(segments, trial, phases, commands):
+    """Drift without horizontal RC, in world and body axes, against the Tello's own vgx/vgy."""
+    authorized, hover = trial.get("takeoff_authorized_at"), phases["hover_reached_s"]
+    if None in (authorized, hover):
+        return None
+    start = authorized + hover
+    steered = [_number(r["dispatch_monotonic_seconds"]) for r in commands
+               if _number(r.get("rc_lr") or 0) or _number(r.get("rc_fb") or 0)]
+    end = min([trial.get("control_ended_at") or math.inf, *steered])
+    if not math.isfinite(end) or end - start < 1.0:
+        return None
+    velocity = _velocity_before(segments, end, window=end - start)
+    if velocity is None:
+        return None
+    result = {"span_s": end - start, "world_speed_m_s": velocity["speed_m_s"],
+              "vx_m_s": velocity["vx_m_s"], "vz_m_s": velocity["vz_m_s"]}
+    yaw = trial.get("reference_yaw_deg")
+    if yaw is not None:
+        # Same body axes as _PoseHold: forward (cos, -sin), right (sin, cos) in world X/Z.
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        result.update(yaw_deg=yaw, forward_m_s=velocity["vx_m_s"] * c - velocity["vz_m_s"] * s,
+                      right_m_s=velocity["vx_m_s"] * s + velocity["vz_m_s"] * c)
+    states = [state for state in trial.get("sdk_state", [])
+              if start <= state["polled"] <= end and None not in (state.get("vgx"), state.get("vgy"))]
+    if states:
+        # SDK vgx/vgy are integer dm/s.
+        result["onboard_speed_m_s"] = median(0.1 * math.hypot(st["vgx"], st["vgy"]) for st in states)
+    return result
+
+
 def analyze(session):
     session = Path(session)
     trial = json.loads((session / "trial.json").read_text(encoding="utf-8-sig"))
@@ -134,6 +164,7 @@ def analyze(session):
               "projected_offset_m": trial.get("projected_offset_m"),
               **_phases(points, ground, trial),
               "pd": trial.get("pd"), "baseline": trial.get("baseline")}
+    result["unsteered_drift"] = _unsteered_drift(segments, trial, result, commands)
     result["limitations"] = ["RC times describe host calls, not delivery or actuation.",
                              "Recorded offsets may include landing or later movement; not stopping distance.",
                              "Hover and touchdown use height thresholds, not SDK or motor state.",
