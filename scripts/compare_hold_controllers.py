@@ -30,6 +30,7 @@ class Plant:
     coupling: float = 0.0
     drift: tuple = (0.0, 0.0)
     negative_scale: float = 1.0
+    deadband: int = 0  # hypothetical: |RC| <= deadband has no effect
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Controller:
     kd: float = 0.0
     ki: float = 0.0
     warm: bool = False
+    cap: int = 4
 
 
 # These are explicit sensitivity probes, not confidence intervals or measured LR parameters.
@@ -124,12 +126,13 @@ def simulate(plant, initial, controller, *, target_xz=None, duration_s=HORIZON, 
             # Same backward difference / low-pass formula as the live Velocity class.
             estimated += (p - previous - DT * estimated) / (0.2 + DT)
         previous = p.copy()
-        u, integral = command(reference - p, estimated, integral, controller)
+        u, integral = command(reference - p, estimated, integral, controller, cap=controller.cap)
         commands.append(u)
         for j in range(SUBSTEPS):
             history.append(u)
             delayed = history.pop(0)
-            effective = np.where(delayed < 0, plant.negative_scale * delayed, delayed)
+            effective = np.where(np.abs(delayed) <= plant.deadband, 0, delayed)
+            effective = np.where(effective < 0, plant.negative_scale * effective, effective)
             target = gain @ effective + drift
             # Exact zero-order-hold integration of p'=v, v'=(target-v)/tau.
             p += target * dt + (v - target) * plant.tau * (1 - a)
@@ -157,7 +160,7 @@ def simulate(plant, initial, controller, *, target_xz=None, duration_s=HORIZON, 
                 rmse_m=float(np.sqrt(np.mean(errors**2))), peak_error_m=float(max(errors)),
                 final_error_m=float(errors[-1]), max_offset_m=float(max(radius)),
                 final_speed_m_s=float(np.linalg.norm(velocities[-1])),
-                saturation_fraction=float(np.mean(np.max(np.abs(commands), axis=1) >= 4)),
+                saturation_fraction=float(np.mean(np.max(np.abs(commands), axis=1) >= controller.cap)),
                 first_boundary_crossing_s=crossing)
 
 
@@ -177,10 +180,41 @@ def study():
                 controllers=[asdict(c) for c in CONTROLLERS], summaries=summaries, results=results)
 
 
+# Persistent 9 cm/s drift (17 Dec takeoff hover) present when control starts.
+AUTHORITY_DRIFT = 0.09
+AUTHORITY_PLANTS = (
+    Plant("fb_fit_isotropic_assumption", drift=(0.0, AUTHORITY_DRIFT)),
+    Plant("lr_weak_session8", lr_gain=0.34 * FIT_GAIN, drift=(0.0, AUTHORITY_DRIFT)),
+    Plant("lr_deadband_4", deadband=4, drift=(0.0, AUTHORITY_DRIFT)),
+)
+AUTHORITY_CONTROLLERS = tuple(
+    Controller(f"{name}_cap{cap}", kp, kd, ki, cap=cap)
+    for cap in (4, 8, 12, 16)
+    for name, kp, kd, ki in (("PD20_8", 20, 8, 0), ("PD40_16", 40, 16, 0), ("PID20_8_10", 20, 8, 10)))
+
+
+def authority(duration_s=10.0):
+    """Can any structure contain the recorded drift at a given RC cap? Model only."""
+    initial = Initial("drift_at_handoff", (0.0, 0.0), (0.0, AUTHORITY_DRIFT))
+    return [simulate(p, initial, c, duration_s=duration_s)
+            for p in AUTHORITY_PLANTS for c in AUTHORITY_CONTROLLERS]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--authority", action="store_true",
+                        help="Write the RC cap / drift containment grid instead of the default study.")
     args = parser.parse_args(argv)
+    if args.authority:
+        rows = authority()
+        with args.output.open("x", encoding="utf-8") as stream:
+            json.dump(dict(flight_validated=False, drift_m_s=AUTHORITY_DRIFT, results=rows), stream,
+                      indent=2, allow_nan=False)
+        for r in rows:
+            print(f"{r['plant']:28s} {r['controller']:18s} final {100 * r['final_error_m']:5.1f} cm"
+                  f"  peak {100 * r['peak_error_m']:5.1f} cm  saturated {r['saturation_fraction']:.2f}")
+        return
     report = study()
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2, allow_nan=False)

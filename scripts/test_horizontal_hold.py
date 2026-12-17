@@ -10,12 +10,16 @@ from dataclasses import asdict, dataclass
 from time import monotonic, sleep
 
 from scripts.horizontal_hold_math import (
-    BASELINE_S, HARD_RADIUS, HOLD_S, KD, KP, LAND_TRAVEL_S, NOSE_AXIS, RC_LIMIT, Y_BOUNDS,
-    HoldSettings, Velocity, check_volume, horizontal_rc,
+    BASELINE_S, HARD_RADIUS, HOLD_S, KD, KP, NOSE_AXIS, RC_LIMIT, Y_BOUNDS,
+    HoldSettings, Velocity, check_volume, horizontal_rc, projected_touchdown_offset,
 )
 
 # Bound time without external steering, including the SDK acknowledgement wait.
 TAKEOFF_TIMEOUT_S = 8.0
+# Onboard attitude, velocity estimate, accelerometer and height per SDK state packet:
+# compares commanded RC with actuation and the Tello's own drift estimate offline.
+SDK_STATE_KEYS = ("pitch", "roll", "yaw", "vgx", "vgy", "vgz", "agx", "agy", "agz", "tof", "h", "baro")
+SDK_STATE_MAX = 600  # about a minute of 10 Hz packets
 
 
 @dataclass
@@ -120,6 +124,7 @@ def run_hold_control(drone, recorder, read_pose, telemetry, clock, anchor, setti
             raise RuntimeError("Launch return requires a coherent airborne anchor")
         # Only XZ is regulated. Preserve the observed airborne Y and yaw bounds.
         reference = (state.reference_xyz_m[0], anchor.position[1], state.reference_xyz_m[2])
+        ground_y = anchor.position[1] - state.relative_height_m
     summary["reference_xyz_m"] = reference
     summary["reference_yaw_deg"] = anchor.yaw
     start = clock()
@@ -147,7 +152,7 @@ def run_hold_control(drone, recorder, read_pose, telemetry, clock, anchor, setti
             if not summary["samples"] and not 0 <= p.received - anchor.received <= 0.05:
                 raise RuntimeError("Launch velocity no longer current")
             # Request LAND while the extrapolated touchdown point is still inside the radius.
-            projected = math.hypot(*(e - LAND_TRAVEL_S * speed for e, speed in zip(error, v)))
+            projected = projected_touchdown_offset((-error[0], -error[1]), v, p.position[1] - ground_y)
             if projected >= HARD_RADIUS:
                 summary["projected_offset_m"] = projected
                 raise RuntimeError("Projected drift reaches horizontal laboratory boundary")
@@ -220,10 +225,17 @@ def live(baseline_only, settings=HoldSettings(), *, handoff_shadow_height_m=None
             summary["handoff_shadow"] = {"status": "not_reached", "dispatched": False,
                                          "height_m": handoff_shadow_height_m}
 
+        sdk_state = summary["sdk_state"] = []
+        last_state = [None]
+
         def telemetry():
             status = drone.telemetry_status()
             if status.battery_percent is not None and status.battery_percent < dc["min_battery"]:
                 raise RuntimeError("Low battery")
+            if status.state is not None and status.state is not last_state[0] and len(sdk_state) < SDK_STATE_MAX:
+                # Poll time is an upper bound on packet arrival.
+                last_state[0] = status.state
+                sdk_state.append(dict(polled=monotonic(), **{k: status.state.get(k) for k in SDK_STATE_KEYS}))
             return status
 
         with record_calibration(tracker, output, max_commands=200,

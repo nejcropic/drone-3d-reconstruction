@@ -9,7 +9,8 @@ import math
 from threading import RLock
 
 from scripts.handoff_velocity import PoseHistory
-from scripts.horizontal_hold_math import LAND_TRAVEL_S, HoldSettings, Velocity, check_volume, horizontal_rc
+from scripts.horizontal_hold_math import (HoldSettings, Velocity, check_volume, horizontal_rc,
+                                         projected_touchdown_offset)
 
 
 @dataclass(frozen=True)
@@ -92,13 +93,13 @@ class LaunchHandoff:
                 raise RuntimeError(self._fault)
 
     def projected_offset(self, now):
-        """Launch XZ offset extrapolated over LAND_TRAVEL_S, or None without an estimate."""
+        """Projected launch XZ touchdown offset after LAND, or None without an estimate."""
         with self._lock:
             estimate = self._history.estimate(now)
         if estimate is None:
             return None
         p, v, g = estimate.position_xyz_m, estimate.velocity_xyz_m_s, self.ground.position
-        return math.hypot(p[0] + LAND_TRAVEL_S * v[0] - g[0], p[2] + LAND_TRAVEL_S * v[2] - g[2])
+        return projected_touchdown_offset((p[0] - g[0], p[2] - g[2]), (v[0], v[2]), p[1] - g[1])
 
     def prepare_control(self, clock, read_pose):
         """Freeze one persisted frame and sample the clock after acquiring the lock."""

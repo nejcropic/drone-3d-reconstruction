@@ -201,9 +201,13 @@ višina, projekcija drifta in geometrijski pregled povratne daljice
 veljajo tudi med prehodom. Izguba sledenja v teh prvih 5 s prekine
 zanko. Med običajnim obletom veljajo dosedanje meje in recovery.
 Čas stabilizacije ni zagotovilo konvergence; rok leta se ne podaljša.
-Projekcija drifta od 17. 12. uporablja izmerjen čas LAND do dotika 2,5 s
-namesto 0,55 s. Horizontalni preizkus jo preverja že med čakanjem na ACK
-za vzlet. [Analiza](LAB_2026-12-17.md) ne dokazuje zavorne poti.
+Projekcija drifta uporablja višinsko odvisen čas LAND do dotika
+(0,7 s + h/0,38 m/s, pri 0,75 m približno 2,7 s) in rezervo ½·0,03 m/s²·T²
+(10-12 cm) za pospešek drifta med spustom. Pravilo iz PR #2 (2,5 s, brez
+rezerve) je pričakovani dotik postavilo na mejo 0,5 m; oba izmerjena spusta
+sta od napovedi s konstantno hitrostjo odstopala za 6-10 cm.
+Horizontalni preizkus projekcijo preverja že med čakanjem na ACK za vzlet.
+[Analiza](LAB_2026-12-17.md), [dinamika](DYNAMICS_2026-12-17.md); to ni zavorna pot.
 RC ostane omejen na 10, pristanek in fizična potrditev sta nespremenjena.
 Program ne zagotavlja zavorne poti ali varnega leta.
 

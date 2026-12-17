@@ -7,8 +7,9 @@ from drone_capture._optitrack_hold import _PoseHold, _continuous, _read_pose
 from drone_capture.trajectory import MotionReference
 from drone_capture.models import RC
 from scripts.handoff_velocity import PoseHistory
-from scripts.horizontal_hold_math import (HOLD_S, HARD_RADIUS, LAND_TRAVEL_S, HoldSettings,
-                                          check_volume as check_lab_volume, horizontal_rc)
+from scripts.horizontal_hold_math import (HOLD_S, HARD_RADIUS, HoldSettings,
+                                          check_volume as check_lab_volume, horizontal_rc,
+                                          projected_touchdown_offset)
 
 
 @dataclass(frozen=True)
@@ -132,8 +133,9 @@ class OrbitStartup:
         if phase >= HOLD_S + BLEND_S:
             return
         check_lab_volume(xyz, self.ground.position)
-        if math.hypot(xyz[0] - self.ground.position[0] + LAND_TRAVEL_S * velocity[0],
-                      xyz[2] - self.ground.position[2] + LAND_TRAVEL_S * velocity[2]) >= HARD_RADIUS:
+        g = self.ground.position
+        if projected_touchdown_offset((xyz[0] - g[0], xyz[2] - g[2]), (velocity[0], velocity[2]),
+                                      xyz[1] - g[1]) >= HARD_RADIUS:
             raise RuntimeError("Projected drift reaches horizontal laboratory boundary")
         if phase <= HOLD_S:
             ref = self.handoff.reference
