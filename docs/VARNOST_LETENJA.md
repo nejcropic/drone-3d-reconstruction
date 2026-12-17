@@ -1,7 +1,7 @@
 # Varnost letenja, incident in dokazi
 
 Posodobljeno 15. decembra 2026. Pred spreminjanjem strojnega vodenja preberi ta dokument.
-Trenutni status je v [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
+Trenutni status je v [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 
 ## Incident 174906
 
@@ -72,10 +72,10 @@ preverjajo programsko vedenje in obliko paketov, ne zanesljivosti fizičnega pri
 
 ## Laboratorijski primeri
 
-[photo_preflight.py](../../examples/test_speed/photo_preflight.py) shrani
+[photo_preflight.py](../examples/test_speed/photo_preflight.py) shrani
 pasivni pregled native telemetrije brez vzleta in zajema slik.
 
-[native_hover_landing.py](../../examples/test_speed/native_hover_landing.py) je
+[native_hover_landing.py](../examples/test_speed/native_hover_landing.py) je
 nadzorovan preizkus pristanka brez fotografij in brez vodenja prek OptiTracka.
 Uporabi ga samo v zavarovanem laboratoriju z neodvisnim fizičnim obvladovanjem
 in po ponovnem vklopu drona. Pred vzletom preveri tla, mirujoče motorje in
@@ -85,7 +85,7 @@ tal in mirujočih motorjev. Ob prekinitvi ali koncu vhoda v potrditveni zanki
 ostane povezava odprta. Rezultate najdeš pod `data/speed_tests/native_landing_*/`.
 `flight.json` beleži zgodovino telemetrije, pošiljk in odgovorov.
 
-[photo_hover.py](../../examples/test_speed/photo_hover.py) je eksperimentalni
+[photo_hover.py](../examples/test_speed/photo_hover.py) je eksperimentalni
 foto let za zavarovan laboratorij z opazovalcem in neodvisnim obvladovanjem.
 Pred povezavo pripravi ločeni mapi `preflight/` in `capture/`. Načrt vključuje
 15 JPEG low, najmanj 1 s med začetki zahtev in 0,5 s po prejemu. Ob napaki
@@ -129,14 +129,14 @@ potrditev in pristanek ob napaki.
 
 ### Nadzor enega kroga SDK
 
-[Postopek in ukazi](../UPORABA.md#nadzorovani-fizični-oblet) veljajo izključno za
+[Postopek in ukazi](UPORABA.md#nadzorovani-fizični-oblet) veljajo izključno za
 en vodoravni krog z operaterjem. [Prvi fizični poskus](MERITVE.md#fizični-poskus-15-decembra-2026)
 je pokazal neskladje smeri nosu in izračunanega zasuka. Pred ponovitvijo
 razjasni preslikavo osi na tleh. Pred vnosom VZLET preveri naslednje.
 
 - Motive podaja metre in +Y navzgor. Za oblet `physical_orbit.nose_axis`
   določa lokalno smer nosu. Oceno −Z za TELLO_RB preveri na tleh pri
-  dveh zasukih po [navodilih](../UPORABA.md#nadzorovani-fizični-oblet).
+  dveh zasukih po [navodilih](UPORABA.md#nadzorovani-fizični-oblet).
   Potrdi identiteto, predznak yaw, UD
   ter odziv in zaviranje. Lokalna LR/FB preslikava je izbirna in mora ustrezati
   SSID, strežniku in telesu. Brez nje se uporabi edini izmerjeni odziv tega
@@ -185,7 +185,7 @@ vnosa PRISTAL po fizičnem pregledu tal in mirujočih motorjev. Tudi uspešen
 ACK ne odpravi te zahteve. Tipke med blokiranim klicem niso odzivne.
 
 **Nadzor vzleta, prevzem in sledenje pri obletu.** `physical_orbit fly`
-ima eno pot ([FIRST_ORBIT.md](../../FIRST_ORBIT.md)). Med blokiranim čakanjem
+ima eno pot ([PRVI_OBLET.md](PRVI_OBLET.md)). Med blokiranim čakanjem
 na ACK vzleta (firmware, 1,7–3,7 s lebdenja brez ukazov) lastniška nit
 preverja operaterja, baterijo, rok 8 s, zveznost poz, kvader obleta, valj
 objekta in **projekcijo dotika**: LAND brez RC se zahteva, ko krog s
@@ -208,7 +208,7 @@ ali 20 s čakanja vodi v LAND. Let se konča, ko izmerjeni azimut preleti
 0,2 s je pri obletu dovoljena (prejšnji ukaz velja dlje, pri ±20 največ
 približno 5 cm); večja zamuda vodi v LAND. Drugi preizkusi ohranijo 25 ms.
 RC je pri obletu omejen na 20 (Janov uspešni oblet je stalno letel LR 18–23, največ 26;
-`docs/context/FLIGHT20_2026-12-17.md`), pristanek in fizična potrditev sta nespremenjena.
+`docs/lab/2026-12-17_flight20.md`), pristanek in fizična potrditev sta nespremenjena.
 Program ne zagotavlja zavorne poti ali varnega leta.
 
 Odmik od reference, zameglitev in izgubljene slike so podatki za analizo.
@@ -323,7 +323,7 @@ Pred pošiljanjem ukaza z odgovorom izprazni staro vrsto, zahteva celoten
 Pozen paket, ki prispe po praznjenju vrste, ostaja dvoumen. Ob nepotrjenem
 vzletu poskusi pristati in zahteva PRISTAL tudi po prejetem `ok`.
 Privzeti `flight()` po uspešnem LAND zaključi na podlagi ACK.
-[Horizontalni preizkus](../HORIZONTAL_HOLD_TEST.md) tako kot oblet zahteva
+[Horizontalni preizkus](UPORABA.md#horizontalno-držanje-in-vrnitev-nad-vzletišče) tako kot oblet zahteva
 PRISTAL tudi po ACK. Med čakanjem na odgovor za vzlet horizontalni preizkus
 redno bere predpomnilnik telemetrije in preverja poze ter tipke. Ob prekinitvi
 nepotrjenega vzleta najprej zapusti čakanje, nato poskusi LAND brez vmesnega

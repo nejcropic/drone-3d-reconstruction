@@ -14,7 +14,7 @@ import numpy as np
 
 from drone_capture.flight.horizontal_hold_math import FIT_GAIN
 
-TAU_S, DELAY_S = 1.2966, 0.2869  # 15 Dec FB+10 fit, see docs/context/DYNAMICS_2026-12-17.md
+TAU_S, DELAY_S = 1.2966, 0.2869  # 15 Dec FB+10 fit, see docs/lab/2026-12-17_dinamika.md
 
 
 def _rows(path):

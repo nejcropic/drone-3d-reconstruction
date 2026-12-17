@@ -1,7 +1,7 @@
 # Potrjene meritve zajema
 
 Posodobljeno 15. decembra 2026. Tu so zbrani odločilni rezultati.
-Izvorni CSV/JSON/slike ostajajo v data/. Uporaba skript je v [navodilih](../UPORABA.md).
+Izvorni CSV/JSON/slike ostajajo v data/. Uporaba skript je v [navodilih](UPORABA.md).
 
 ## Fizični poskus 15. decembra 2026
 
@@ -36,7 +36,7 @@ videotoka in NatNeta. To ni potrditev časovnega obnašanja med letom.
 
 ## Celoten simuliran oblet
 
-14. decembra 2026, Windows. [Ukazi za ponovitev](../UPORABA.md#celoten-oblet-brez-strojne-opreme).
+14. decembra 2026, Windows. [Ukazi za ponovitev](UPORABA.md#načrt-poti-in-simulacija).
 Po en par za `healthy` in `recover`. V paru so enaki seme 42, šum po
 korakih, trenutki motenj, začetna poza, teksture in dinamika. Dva kroga
 polmera 1 m pri Y = 0,6 in 1,0 m, 60 načrtovanih pogledov, 18 mm/s,
@@ -103,7 +103,7 @@ uv run --locked --with trimesh --with scipy --with mujoco==3.3.7 python -m pytes
 
 ## Sočasni video in krmiljenje
 
-Po en [simulirani zagon](../UPORABA.md#sočasni-zajem-v-simulaciji) na
+Po en [simulirani zagon](UPORABA.md#načrt-poti-in-simulacija) na
 kratkem loku z osmimi pogledi. Sintetični JPEG 960 × 720 pri nominalnih
 30 Hz, OptiTrack 40 Hz, regulator 20 Hz in zapis PNG brez kompresije.
 Vsi časi v tabeli so v ms.
@@ -278,7 +278,7 @@ učinka novih ukazov iz teh datotek ne moremo določiti.
 
 ### Simulacija 13. decembra 2026
 
-[Ponovitev](../UPORABA.md#primerjava-vodenja-brez-strojne-opreme) primerja
+[Ponovitev](UPORABA.md#načrt-poti-in-simulacija) primerja
 isti PD z ničelno referenčno hitrostjo in s predkrmiljenjem (PK) na isti
 časovni poti. To je primerjava algoritmov v modelu, brez merjenja novega leta.
 Pri 20 Hz uporabimo RC ±20, 24 mm/s, do 5°/s, 1 s za pospešek in zaviranje,
@@ -403,7 +403,7 @@ končnim umirjanjem in vsemi 60 geometrijskimi zajemi. Dolga trajanja
 in neuspeh visoko ojačenega modela kažejo omejitev metode. Adaptivni
 čas ne nadomesti identifikacije dinamike, ni dokaz stabilnosti in ne
 dovoljuje podaljšanja fizičnega leta. Vsi testi ostajajo offline.
-Ponovitev: `uv run --locked python -m scripts.evaluate_adaptive_orbit`.
+Skripta te primerjave je bila odstranjena v 0.2.0; rezultat ostaja kot zapis.
 Čas reference miruje že ob prvem izpadu. Petkratnik nominalnega
 trajanja omejuje napredovanje. Dodatne 4 s so namenjene le umirjanju
 po doseženem koncu poti.

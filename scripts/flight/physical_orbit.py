@@ -37,7 +37,7 @@ XZ_KP, XZ_KD = 1.5, 1.0
 # Only identified response of this aircraft: FB+10, 1.29 cm/s per RC (LAB_2026-12-15.md, section 4).
 # LR is assumed equal in the body frame; this is unverified (DYNAMICS_2026-12-17.md, section 2).
 MEASURED_RESPONSE = ((0.0, FIT_GAIN), (FIT_GAIN, 0.0))
-# Cancels a persistent drift without overshoot in the modelled plant (FIRST_ORBIT.md).
+# Cancels a persistent drift without overshoot in the modelled plant (docs/PRVI_OBLET.md).
 INTEGRAL_GAIN = 0.1
 SEGMENTS = 120
 # The reference continues past 360 deg so a lagging aircraft still completes the measured circle.

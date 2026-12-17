@@ -1,6 +1,6 @@
 # Diagnostika drifta: izločitev vseh vzrokov razen podlage
 
-Namen: po `flight20` (`docs/context/FLIGHT20_2026-12-17.md`) z najmanj leti
+Namen: po `flight20` (`docs/lab/2026-12-17_flight20.md`) z najmanj leti
 dokazati, ali je vzrok nekomandiranega drifta podlaga. Vsak korak izloči en
 drug vzrok. Uporabljena so samo obstoječa orodja. Nobeno ne vzleti samo: vsak
 let zahteva ročni `VZLET`, opazovalca, prost prostor in ročni `PRISTAL`.

@@ -13,14 +13,14 @@ HOLD_S = 4.0
 HARD_RADIUS = 0.50
 # LAND request to touchdown on 17 Dec 2026: 2.49 s from 0.75 m and 2.52 s from
 # 0.77 m; descent began 0.6-0.7 s after LAND at 0.39-0.40 m/s mean
-# (docs/context/DYNAMICS_2026-12-17.md). Conservative linear fit in height.
+# (docs/lab/2026-12-17_dinamika.md). Conservative linear fit in height.
 LAND_ONSET_S = 0.7
 LAND_DESCENT_M_S = 0.38
 # Descent doubled the drift speed: touchdowns missed the constant-velocity
 # extrapolation by 6.2 and 9.8 cm. Margin 0.5*a*T^2 covers both; not a bound.
 LAND_DRIFT_ACCEL_M_S2 = 0.03
 Y_BOUNDS = (0.35, 1.50)
-# Provisional first-order fit of one FB+10 pulse on 15 Dec 2026 (docs/context/LAB_2026-12-15.md):
+# Provisional first-order fit of one FB+10 pulse on 15 Dec 2026 (docs/lab/2026-12-15.md):
 # gain [m/s per RC], lag [s], dead time [s].
 FIT_GAIN = 0.0129447
 FIT_TAU = 1.2966

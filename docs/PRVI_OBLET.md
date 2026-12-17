@@ -4,7 +4,7 @@ En ukaz izvede: povezavo s Tellom in OptiTrackom, preverjanje na tleh,
 vzlet, prevzem iz izmerjenega stanja, stabilizacijo, radialni prihod,
 en krog 360° z neprekinjeno povratno zanko OptiTrack, sočasen video in
 poze, pristanek, fizično potrditev in shranjevanje. Ozadje in varnostna
-pravila: [VARNOST_LETENJA.md](docs/context/VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).
+pravila: [VARNOST_LETENJA.md](VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).
 
 ## Kaj je preverjeno in kaj ne
 
@@ -13,7 +13,7 @@ pravila: [VARNOST_LETENJA.md](docs/context/VARNOST_LETENJA.md#nadzor-enega-kroga
 | Pot CLI → pristanek, odpovedi (sledenje, SDK, video, operater, baterija, meje) | pytest s simuliranim SDK/NatNet |
 | Regulator na modelu odziva tega drona (FB+10: 1,29 cm/s na RC, τ 1,3 s, zamik 0,29 s) z driftom 8,5 cm/s ob prevzemu | offline: umiritev v 7–9 s, največji odmik 16–20 cm, napaka v krogu ≤ 11 cm, krog 360° |
 | LR odziv | **ni izmerjen.** Model: LR = FB, LR mrtvo območje ±4 in LR 2× FB uspejo; LR ≤ 0,6× FB pristane brez kroga |
-| Fizični let po teh spremembah | 1 poskus, pristal pred prevzemom (glej spodaj) |
+| Fizični let | 17. 12.: štirje poskusi obleta, en prevzem (`flight20`), noben krog. Drift Tella je presegel avtoriteto RC ([zapis](lab/2026-12-17.md#poskusi-obleta-17-12-iz-operaterskega-postopka)) |
 
 Prejšnja privzeta preslikava (Janov model) je bila za ta dron približno 7,6× prešibka.
 V modelu je to povzročilo nasičeno nihanje do 7 cm z ukazi ±10. Stari način `--launch-recovery`
@@ -31,63 +31,6 @@ je držal vzletišče z RC ±4, kar 8–9 cm/s drifta ne premaga. Oboje je nadom
   (−1,21; −2,56), (−0,01; −2,56), (−1,21; −1,36) ali (−0,01; −1,36).
   Program zahteva LAND, ko krog možnega dotika (|v|·T + rezerva, pri 10 cm/s
   in 1 m višine približno 0,48 m) ne ostane v kvadru in zunaj valja predmeta.
-
-## Prvi fizični poskus 17. 12. (`first-orbit-02`)
-
-- Vzlet ob 0,676 m od središča, nos proti središču (yaw −86°), baterija 88 %.
-  **ACK vzleta ni prišel v 8 s**, zato je program zahteval LAND brez RC.
-  Regulator ni nikoli prevzel; `rc.csv` je prazen. LR/FB iz tega leta ni merljiv.
-- Dvig v 2,8 s na 0,99 m, nato posedanje na 0,70 m. Drift brez ukazov
-  10 cm/s desno in 4 cm/s nazaj glede na nos (povprečje 3–8 s), ob LAND 15,6 cm/s.
-  Odmik od vzletišča ob LAND 66 cm, ob dotiku 71 cm, 12 cm od roba −Z.
-  Nič poz ni bilo neveljavnih. Video je bil brez izgub (528 sličic), redki COLMAP je
-  registriral 9/9 izbranih slik.
-- Med spustom se je smer obrnila, zato je točka s konstantno hitrostjo zgrešena za 62 cm.
-  Pravilo je zato zdaj krožno, ne smerno. Ponovitev tega zapisa s krožnim pravilom
-  pristane pri katerem koli vzletišču ali smeri v tem kvadru v 2–4,4 s.
-- **Posledica:** pri tem driftu (≈ 1 m v 8 s brez ukazov) kvader ±1,25 m ne
-  dopušča varnega začetka. Programska oprema pred ACK ne more ukazovati.
-  Treba je zmanjšati drift. Vsi trije leti (17. 12.) so imeli zasuk −83° do −86°
-  in drift nazaj ali desno glede na nos. To ustreza pristranskosti IMU ali trima,
-  pa tudi okolju (sijajna bela miza, VPS). Ti možnosti še nista ločeni.
-- **Pred naslednjim letom:** v aplikaciji Tello izvedi kalibracijo IMU in
-  težišča, pod območje položi mat podlago z izrazito teksturo in vzleti z
-  drugačnim zasukom (npr. diagonalna točka zgoraj). Isti ukaz `fly` je hkrati
-  preizkus: let samodejno pristane, če drift ogroža prostor. Nov `sdk_state.csv`
-  zabeleži vgx/vgy drona ob OptiTracku. Če je vgx/vgy ≈ 0 pri 10 cm/s
-  dejanske hitrosti, gre za napako ocenjevalnika (VPS).
-
-## Poskusa `first-orbit-08` in `-09` (17. 12., `--accept-takeoff-drift`)
-
-- Oba sta vzletela blizu roba −Z, ne na diagonali: `-08` pri (−0,69; −2,45),
-  0,42 m od roba, `-09` pri (−1,20; −2,69), samo 0,18 m od roba. Nos je bil
-  obakrat proti središču, zato je drift nazaj šel naravnost proti robu.
-- `-08`: ACK po 5,2 s, prevzem 6 cm od roba pri 18 cm/s proti njemu, LAND po
-  0,5 s (`outside_flight_volume`). RC je bil pravilnega predznaka (fb +, lr +),
-  a v 0,5 s z zakasnitvijo 0,29 s in τ 1,3 s ni mogel ničesar narediti.
-- `-09`: rob dosežen že med vzletom, pred ACK. Program je zahteval LAND brez RC.
-- Drift v vseh treh letih: vedno nazaj glede na nos (0,2–0,5 m v 8 s), bočno
-  enkrat desno (0,6 m), enkrat levo (0,6 m) in enkrat malo (0,15 m).
-- `sdk_state.csv`: med 15–18 cm/s dejanske hitrosti je dron poročal vgx = vgy = 0,
-  pitch = roll = 0 in tof 83 cm. Ocenjevalnik hitrosti (VPS) gibanja ne vidi, zato
-  ga dron ne zavira. To kaže na podlago ali osvetlitev (npr. IR OptiTracka), ne
-  na nagnjen trim. Hipoteza, ni ločena.
-- **Omejitev regulatorja:** RC 10 da po meritvi FB okoli 13 cm/s. Drift 15–18 cm/s
-  je večji, zato ga regulator ob tej omejitvi ne more popolnoma ujeti. Rešitev je
-  manjši drift (podlaga), ne višja omejitev RC brez meritve.
-  *Posodobljeno 17. 12. zvečer:* po pregledu Janovega leta je omejitev pri obletu 20
-  (Kp 1,5, Kd 1,0). Glej `docs/context/FLIGHT20_2026-12-17.md`.
-- **Postavitev:** vzletišče na diagonali, 0,85 m od središča, nos proti središču
-  (točke zgoraj). Tam je nazaj in bočno do roba okoli 0,92 m, proti valju predmeta
-  0,48 m. Največji opaženi drift do ACK je bil 0,4 m, do LAND 0,72 m.
-
-## Let `flight20` (17. 12.): prevzem uspel, prekinitev pri 30 cm
-
-Podrobna analiza je v [docs/context/FLIGHT20_2026-12-17.md](docs/context/FLIGHT20_2026-12-17.md).
-Preslikava in predznaki so pravilni (120/120 ukazov). Nekomandirano gibanje drona
-je preseglo avtoriteto RC 10. LAND brez zaviranja ga je odnesel 1,36 m čez mejo in
-z dvignjene površine. Naslednji oblet ni smiseln, dokler drift na tleh in mat
-podlagi ni izmerjen in manjši.
 
 ## 2. Nastavitve
 
@@ -166,7 +109,7 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.analyze_
 uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_orbit tmp/first-orbit-01 tmp/first-orbit-01-model
 ```
 
-Profili `visual`, `metric` in `full` so opisani v [UPORABA.md](docs/UPORABA.md#enoten-offline-workflow-fizičnega-zajema).
+Profili `visual`, `metric` in `full` so opisani v [UPORABA.md](UPORABA.md#offline-rekonstrukcija).
 
 ## 9. Odprto za fizično validacijo
 
@@ -176,7 +119,7 @@ Profili `visual`, `metric` in `full` so opisani v [UPORABA.md](docs/UPORABA.md#e
    `tracking_*`, primerjaj v `rc.csv` in `poses.csv` LR ukaze s hitrostjo v
    desno. Šele z izmerjenim razmerjem LR/FB popravi stolpec LR v odzivu
    (lokalna preslikava), ne meje RC.
-2. **Drift med vzletom** (zgoraj) je trenutna blokada. Projekcija dotika temelji na treh spustih.
+2. **Drift med vzletom** ([zapis 17. 12.](lab/2026-12-17.md#poskusi-obleta-17-12-iz-operaterskega-postopka), [diagnostika](DIAGNOSTIKA_DRIFTA.md)) je trenutna blokada. Projekcija dotika temelji na treh spustih.
 3. Časovni zamik kamere in odmik kamere nista izmerjena (metrična poravnava).
 4. Zamuda RC pri videu v 260 s letu: dovoljeno 0,2 s; preveri `rc.csv` po letu.
 5. ACK vzleta: 4,0 s, 5,7 s in več kot 8 s. Rok 8 s je ostal nespremenjen.

@@ -1,71 +1,93 @@
-# Tello za 3D-rekonstrukcijo
+# drone-3d-reconstruction
 
-Projekt združuje zajem slik z dronom Tello, zajem poz z OptiTrackom in
-analizo podatkov za 3D-rekonstrukcijo. Zajem na tleh in pasivni sprejem
-OptiTracka sta preizkušena. [Nadzorovani oblet SDK](docs/UPORABA.md#nadzorovani-fizični-oblet)
-je eksperimentalen. Prvi fizični poskus se je končal med prihodom na krog.
-[Stanje projekta](PROJECT_CONTEXT.md)
+![version](https://img.shields.io/badge/version-0.2.0-blue)
+![python](https://img.shields.io/badge/python-3.12%2B-blue)
+![tests](https://img.shields.io/badge/tests-pytest%20(simulated)-informational)
 
-Po končanem zajemu zaženi [offline rekonstrukcijo](docs/UPORABA.md#offline-rekonstrukcija)
-z `python -m scripts.reconstruction.reconstruct`. Posamezne faze lahko izvedeš ločeno.
+Avtonomen zajem statičnega objekta z dronom **DJI Tello**, vodenim po pozah sistema
+**OptiTrack**, in offline 3D-rekonstrukcija v vizualni model (Gaussian splatting) ter
+metrično trkovno geometrijo za **MuJoCo**. Seminar iz inteligentnega vodenja 2026/27.
+
+```mermaid
+flowchart LR
+    A[OptiTrack NatNet<br/>poze 120 Hz] --> B[Regulator 20 Hz<br/>drone_capture.flight]
+    B -->|RC prek SDK| C[Tello]
+    C -->|video| D[Zapis leta<br/>poze, RC, sličice]
+    A --> D
+    D --> E[Izbor slik + COLMAP]
+    E --> F[Splatfacto<br/>vizualni model]
+    E --> G[Sim3 v OptiTrack<br/>mreža za MuJoCo]
+```
+
+## Stanje (0.2.0)
+
+| Del | Stanje |
+|---|---|
+| Gonilnik Tello (SDK in native JPEG), Wi-Fi, OptiTrack NatNet | strojno preverjeno |
+| Nadzorovan let: vzlet, prevzem, meje prostora, LAND, ročna obnova | simulacija in prvi laboratorijski poskusi |
+| En krog okoli objekta | odprto: 17. 12. je lastni drift Tella presegel avtoriteto RC |
+| Offline rekonstrukcija (COLMAP, dataset, Splatfacto, MuJoCo) | redki model preverjen na arhivskih slikah, ostalo sintetično |
+
+Podrobnosti in naslednji koraki so v [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 
 ## Hiter zagon
 
-Namesti Python 3.11 ali novejši in uv. Pred povezavo z Wi-Fi drona iz korena
-repozitorija namesti odvisnosti.
+Potrebuješ [uv](https://docs.astral.sh/uv/). Za let potrebuješ Windows (Wi-Fi Tella,
+tipke v konzoli) in Motive z NatNet streamingom.
 
 ```powershell
-uv sync --locked --python 3.11
+git clone https://github.com/nejcropic/drone-3d-reconstruction.git
+cd drone-3d-reconstruction
+uv sync --locked
+uv run --locked pytest -q          # simulirani testi, brez strojne opreme
 ```
 
-Za [celoten simuliran oblet](docs/UPORABA.md#celoten-oblet-brez-strojne-opreme)
-izberi novo mapo in zaženi `uv run --locked python -m scripts.simulation.acquire_orbit tmp/oblet`.
-Dodaj `--compare` za primerjavo fiksnega in prilagodljivega napredovanja.
+V [config.yaml](config.yaml) nastavi `wifi.ssid`, `optitrack` in `physical_orbit`, nato:
 
-Za pregled enega laboratorijskega kroga brez povezave zaženi
-`uv run --locked python -m scripts.flight.physical_orbit plan`. Z dvoklikom na
-[run_physical_orbit.bat](run_physical_orbit.bat) izberi 1 za načrt, 2 za preverjanje
-na tleh ali 3 za nadzorovan oblet. Lastna kalibracija je izbirna. Vzorčna
-geometrija in ocena porabe v `physical_orbit` zahtevata meritve pred vzletom.
-
-Na Windows dvoklikni ustrezno datoteko ali iz korena zaženi program z uv.
-
-| Meni | Windows | Zagon z uv |
+| Namen | Windows | Ukaz |
 |---|---|---|
-| **Meritve** | [run_measurement.bat](run_measurement.bat) | `uv run --locked python measurement.py` |
-| **Analiza** | [run_analysis.bat](run_analysis.bat) | `uv run --locked python analysis.py` |
+| Meritve in zajem | `run_measurement.bat` | `uv run --locked python measurement.py` |
+| Analiza in rekonstrukcija | `run_analysis.bat` | `uv run --locked python analysis.py` |
+| Fizični oblet (načrt, tla, let) | `run_physical_orbit.bat` | `uv run --locked python -m scripts.flight.physical_orbit plan` |
 
-V meniju **Meritve** lahko pripraviš CSV načrt poti brez povezave, preveriš
-ali snemaš OptiTrack, preveriš stanje Tella ali zajameš serijo slik na tleh.
-**Analiza** prikaže statistiko zajema, primerja posnetke in oblete ter
-predvaja referenčni oblet iz arhiva.
+> [!WARNING]
+> `fly --physical`, `--fly` in menijske možnosti **(SDK LET)** dejansko vzletijo.
+> Pred letom preberi [VARNOST_LETENJA.md](docs/VARNOST_LETENJA.md) in
+> [PRVI_OBLET.md](docs/PRVI_OBLET.md). Testi se nikoli ne povežejo s strojno opremo.
 
-## Nastavitve in rezultati
+## Struktura
 
-- V [config.yaml](config.yaml) nastavi `wifi.ssid`, način in velikost serije
-  (`capture`), geometrijo poti (`trajectory`) in povezavo z Motive (`optitrack`).
-- `photo` shrani originalni JPEG prek native protokola. `video_frame` shrani
-  PNG iz SDK videotoka. Pred menjavo med SDK in native končaj program in
-  ponovno vklopi Tello. Pred dejanskim vzletom preberi [varnost letenja](docs/context/VARNOST_LETENJA.md).
-- Terminal privzeto prikazuje pomembne korake, opozorila in napake (`INFO`).
-  Privzeto vrednost določa `logging.console_level`. V meniju **Meritve**
-  lahko do izhoda preklopiš na **Nivo logiranja v terminalu → DEBUG**.
-  Podrobni dnevniki z ukazi in odgovori Tella se zapisujejo v `data/logs/`.
+```text
+src/drone_capture/      knjižnica; uvoz se nikoli ne poveže z dronom
+  hardware/             TelloDriver, OptiTrackDriver, Wi-Fi
+  flight/               OptiTrack hold, horizontalni PD, prevzem po vzletu, zapis leta
+  capture/  storage/    zajem slik in videa, CSV, seje
+  analysis/  ui/        statistika, primerjave, meniji
+scripts/                vstopne točke: python -m scripts.<mapa>.<modul>
+  flight/               physical_orbit, horizontal_hold
+  diagnostics/          analiza poskusov, meje odziva RC, identifikacija dinamike
+  simulation/           offline oblet, obnova povezav, predvajanje
+  reconstruction/       COLMAP, Nerfstudio, Sim(3), izvoz MuJoCo
+examples/               kratki primeri: dron, zajem, OptiTrack, hitrost JPEG
+docs/                   uporaba, arhitektura, varnost, meritve, laboratorijski zapisi
+tests/                  pytest s simuliranim SDK in NatNet
+```
 
-| Rezultat | Mapa |
+Meritve se pišejo v `data/`, leti, simulacije in modeli v `tmp/`. Obe mapi sta izključeni
+iz gita.
+
+## Dokumentacija
+
+| Dokument | Vsebina |
 |---|---|
-| Načrti poti | `data/trajectory/` |
-| Zajete slike in CSV | `data/photos/` |
-| Meritve OptiTrack | `data/optitrack/` |
-| Primerjave slik in predvajanje obleta | `data/analysis/` in `data/orbit_replay/` |
+| [docs/UPORABA.md](docs/UPORABA.md) | vsi ukazi: OptiTrack, let, diagnostika, zajem, simulacija, rekonstrukcija |
+| [docs/PRVI_OBLET.md](docs/PRVI_OBLET.md) | operaterski postopek za nadzorovan oblet |
+| [docs/VARNOST_LETENJA.md](docs/VARNOST_LETENJA.md) | varnostna pravila, incidenti, obnova SDK |
+| [docs/DIAGNOSTIKA_DRIFTA.md](docs/DIAGNOSTIKA_DRIFTA.md) | protokol naslednjih fizičnih testov |
+| [docs/ARHITEKTURA.md](docs/ARHITEKTURA.md) | moduli, protokoli, časovni model |
+| [docs/MERITVE.md](docs/MERITVE.md) | potrjene meritve zajema, sledenja in simulacij |
+| [docs/lab/](docs/lab/) | laboratorijski zapisi in analize letov |
+| [CHANGELOG.md](CHANGELOG.md) | spremembe po verzijah |
 
-## Nadaljnja navodila
-
-- [Priročnik za uporabo](docs/UPORABA.md) opisuje zagon posameznih skript, Wi-Fi,
-  načrtovanje poti, OptiTrack, analizo in namenske meritve JPEG.
-- [Arhitektura in API](docs/context/ARHITEKTURA.md) opisuje module,
-  protokole, časovne meritve in diagnostiko.
-- [Laboratorijski rezultati](docs/context/MERITVE.md) vsebujejo meritve zajema
-  in preverjeno nastavitev OptiTracka.
-
-Simulirane teste poženeš z `uv run --locked pytest -q`.
+Pravila za razvoj in agente so v [AGENTS.md](AGENTS.md). Naloga seminarja in izhodiščna
+navodila (predhodno delo Jana Titana) sta v [docs/reference/](docs/reference/).

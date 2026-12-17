@@ -1,7 +1,7 @@
 # Arhitektura in tehnične omejitve
 
-Posodobljeno 15. decembra 2026. Za uporabo in ukaze glej [navodila](../UPORABA.md),
-za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
+Posodobljeno 17. decembra 2026 (0.2.0). Za uporabo in ukaze glej [navodila](UPORABA.md),
+za trenutno prioriteto [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 
 ## Razdelitev kode
 
@@ -16,10 +16,20 @@ za trenutno prioriteto [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md).
 - `storage/`: CSV, združljivost starih metapodatkov, seje, slike in zapis analiz.
 - `analysis/`: statistika in SIFT/RANSAC poravnava, strukturirani rezultati.
 - `ui/`: questionary, Rich, izbira ROI in prikaz rezultatov.
-- `examples/drone`, `examples/capturing`, `examples/test_speed`: zagonski primeri.
+- `flight/`: letalna logika brez strojnih uvozov ob nalaganju. `optitrack_hold.py`
+  (omejena povratna zanka OptiTrack in preslikava LR/FB), `horizontal_hold_math.py`
+  (PD, meje, projekcija dotika, identificiran odziv FB), `handoff_velocity.py` in
+  `launch_handoff.py` (hitrost in prevzem po vzletu), `orbit_launch.py` (nadzor
+  vzleta in umiritve), `orbit_recording.py` (neprekinjen zapis leta).
+- `examples/drone`, `examples/capturing`, `examples/optitrack`, `examples/test_speed`:
+  zagonski primeri brez argumentov ukazne vrstice.
+- `scripts/`: vstopne točke CLI, razdeljene po namenu: `flight/` (fizični oblet,
+  horizontalno držanje), `diagnostics/` (analiza poskusov, identifikacija odziva),
+  `simulation/` (offline oblet, obnova povezav, predvajanje), `reconstruction/`
+  (COLMAP, Nerfstudio, Sim(3), MuJoCo). Zaganjaj jih z `python -m scripts.<mapa>.<modul>`.
 - `hardware/optitrack.py:OptiTrackDriver`: ločen pasivni NatNet sprejemnik; nima
   Tello odvisnosti ali regulatorja. Podrobni izvor, koordinate, callback in
-  odprti laboratorijski pregledi so v [Pregledu izhodišča](../PREGLED_IZHODISCA.md).
+  odprti laboratorijski pregledi so v [meritvah](MERITVE.md).
 - `logging_config.py`: eksplicitna nastavitev standardnega logging ob zagonu primera;
   datotečni handler sprejema `DEBUG`, terminalski handler pa upošteva
   `logging.console_level` iz YAML ali izbiro iz menija meritev.
@@ -109,7 +119,7 @@ negativni tretji stolpec iste matrike. Surove poze ostanejo nespremenjene.
 Lokalni stolpec LR ali FB v okviru markerjev se preslika iz (x, z) v (−z, x).
 Janov nadomestni model je že v okviru nosu. Za zasuk θ okoli +Y uporabimo inverzno vodoravno rotacijo
 `(cos θ vx − sin θ vz, sin θ vx + cos θ vz)` in nato rešimo sistem z
-[empiričnima stolpcema LR in FB](../PREGLED_IZHODISCA.md). Skupno skaliranje
+empiričnima stolpcema LR in FB (`flight/optitrack_hold.py`). Skupno skaliranje
 LR/FB pred zaokroževanjem pri nasičenju ohrani smer. Višino in zasuk omejimo
 ločeno. Predpostavki sta vodoravno krmiljenje in ujemanje osi TELLO_RB z
 umeritvijo. Nagiba ne preslikujemo v vertikalni kanal.
@@ -197,12 +207,12 @@ Najdaljši neveljavni interval se meri od prvega neveljavnega vzorca do
 prvega naslednjega veljavnega oziroma do konca zapisa. Delež veljavnih
 poz temelji na številu vzorcev. Največji razmik med vzorci je ločena
 metrika. Starost poze in razlog zavrnitve ostaneta v izvozu zajemov.
-[Oblika vhodnih datotek in izvoz](../UPORABA.md#primerjava-obletov)
+[Oblika vhodnih datotek in izvoz](UPORABA.md#meniji)
 
 
 ## Nadzorovani fizični oblet
 
-[`scripts.flight.physical_orbit`](../UPORABA.md#nadzorovani-fizični-oblet) poveže
+[`scripts.flight.physical_orbit`](UPORABA.md#nadzorovani-fizični-oblet) poveže
 `video_flight`, `TimedTrajectory` in `_PoseHold`. SDK ostaja v lasti glavne
 niti. Nov `prepare_video` teče pred baterijskim preverjanjem in potrditvijo
 zadnje poze. `require_landing_confirmation` zadrži povezavo tudi po ACK.
@@ -248,7 +258,7 @@ reprojekcije. Brez kalibracije ne izvažamo domnevno metričnih poz kamere.
 
 ## Offline integracija obleta in zajema
 
-Glavna [vstopna točka](../UPORABA.md#celoten-oblet-brez-strojne-opreme)
+Glavna [vstopna točka](UPORABA.md#načrt-poti-in-simulacija)
 `scripts.simulation.acquire_orbit` uporabi obstoječe bralnike YAML in preveri še
 `offline_orbit`, čas za pot z umirjanjem, simulirano baterijo in zaporedje
 faz rekonstrukcije. Izhodna mapa mora biti nova. Zapisovalnik pred krmiljenjem
@@ -272,7 +282,7 @@ Os kamere desno kaže v +Z, navzdol v −Y. Poza za regulacijo in izbor ima
 šum. Kamera in OptiTrack imata isti trenutek meritve brez zakasnitve.
 `VideoSession` obdela sličico v zapisovalni niti. Ura napreduje šele po
 dokončanju delovnih nalog koraka. To zagotovi enake pogoje ne glede na
-razporejanje niti. Za meritve s pravo uro ostaja `scripts.benchmark_video`.
+razporejanje niti. Ločen benchmark s pravo uro je bil odstranjen v 0.2.0 (zgodovina gita).
 
 Izhod iz konteksta watchdoga zahteva LAND pred zapiranjem kamere in
 zapisovalnika, tudi ob izjemi. Po zaprtju `compare_orbits` prebere
