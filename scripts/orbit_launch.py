@@ -76,7 +76,7 @@ class OrbitTakeoffHistory:
             self.fault = str(error)
             raise
 
-    def prepare(self, snapshot, now, *, horizontal_response, rc_limit, integral_gain=0.0):
+    def prepare(self, snapshot, now, *, horizontal_response, rc_limit, integral_gain=0.0, kp=0.5, kd=0.04):
         """Hold the measured airborne pose with a controller seeded from coherent ascent poses."""
         pose = self.observe(snapshot, now)
         self.validate_airborne(pose.position)
@@ -90,7 +90,8 @@ class OrbitTakeoffHistory:
         reference = MotionReference(pose.position, pose.yaw)
         controller = _PoseHold(snapshot, target_position=reference.position, nose_axis=self.nose_axis,
                                horizontal_response=horizontal_response, rc_limit=rc_limit,
-                               initial_velocity_xyz_m_s=estimate.velocity_xyz_m_s, integral_gain=integral_gain)
+                               initial_velocity_xyz_m_s=estimate.velocity_xyz_m_s, integral_gain=integral_gain,
+                               kp=kp, kd=kd)
         state = OrbitHandoff(reference, pose.position, estimate.velocity_xyz_m_s,
                              pose.position[1] - self.ground.position[1], estimate.samples, estimate.span_s)
         return state, controller

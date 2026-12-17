@@ -6,6 +6,7 @@ commanded RC to explain the OptiTrack motion: bias = v + tau*dv/dt - K*RC(t - de
 
 import argparse
 import csv
+import json
 import math
 from pathlib import Path
 
@@ -21,8 +22,11 @@ def _rows(path):
         return list(csv.DictReader(stream))
 
 
-def analyze(folder, *, step_s=0.5, window_s=0.25, rc_limit=10):
+def analyze(folder, *, step_s=0.5, window_s=0.25, rc_limit=None):
     folder = Path(folder)
+    if rc_limit is None:
+        result = folder / "result.json"
+        rc_limit = json.loads(result.read_text(encoding="utf-8")).get("rc_limit", 10) if result.is_file() else 10
     poses = [r for r in _rows(folder / "poses.csv") if r["tracking_valid"] == "1"]
     t = np.array([float(r["received_monotonic_seconds"]) for r in poses])
     x, z = (np.array([float(r[k]) for r in poses]) for k in ("x_m", "z_m"))

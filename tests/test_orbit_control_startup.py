@@ -144,7 +144,8 @@ def test_handoff_settles_and_completes_one_orbit(monkeypatch, plant):
     # The reference begins at the measured drifted pose with the measured velocity.
     assert handoff['reference']['position'] == pytest.approx(handoff['airborne_xyz_m'])
     assert math.hypot(handoff['velocity_xyz_m_s'][0], handoff['velocity_xyz_m_s'][2]) == pytest.approx(DRIFT, rel=.02)
-    assert max(max(abs(c.lr), abs(c.fb)) for c in flight.commands[:5]) <= 2
+    # The handoff brakes the measured drift without a saturated step.
+    assert max(max(abs(c.lr), abs(c.fb)) for c in flight.commands[:5]) < orbit.RC_LIMIT / 2
     assert all(max(map(abs, c.channels)) <= orbit.RC_LIMIT for c in flight.commands)
     assert flight.result['reference_completed'] and abs(flight.result['measured_sweep_deg']) >= 360
     assert ('launch_stabilization_finished',) in flight.events
@@ -155,8 +156,8 @@ def test_handoff_settles_and_completes_one_orbit(monkeypatch, plant):
 
 
 def test_drift_beyond_lr_authority_lands_before_the_orbit(monkeypatch):
-    # session_8 bound: LR at most 0.34 of the FB fit; 6 cm/s tangential drift exceeds LR at the RC cap.
-    flight = FakeFlight(monkeypatch, lr_gain=.34 * FIT_GAIN, drift_dir=outward(45))
+    # LR at 0.2 of the FB fit gives 5 cm/s at the RC cap, below the 6 cm/s tangential drift.
+    flight = FakeFlight(monkeypatch, lr_gain=.2 * FIT_GAIN, drift_dir=outward(45))
     with pytest.raises(RuntimeError, match='launch_not_stabilized|projected_touchdown|tracking'):
         flight.run()
     assert not flight.result['reference_completed']
@@ -166,7 +167,8 @@ def test_drift_beyond_lr_authority_lands_before_the_orbit(monkeypatch):
 
 def test_drift_beyond_lr_authority_during_the_orbit_waits_then_lands(monkeypatch):
     # FB holds the radial takeoff drift; once the orbit turns it tangential, LR at the cap is too weak.
-    flight = FakeFlight(monkeypatch, lr_gain=.6 * FIT_GAIN, drift_dir=outward(0))
+    # LR at 0.3 of the FB fit gives 7.8 cm/s at the RC cap, below the 8.5 cm/s drift.
+    flight = FakeFlight(monkeypatch, lr_gain=.3 * FIT_GAIN, drift_dir=outward(0))
     with pytest.raises(RuntimeError, match='tracking_stalled|tracking_error'):
         flight.run()
     assert 'wait' in {row[-1] for row in flight.rows} and 'orbit' in {row[3] for row in flight.rows}
@@ -176,10 +178,10 @@ def test_drift_beyond_lr_authority_during_the_orbit_waits_then_lands(monkeypatch
 
 def test_accepted_takeoff_drift_skips_predicted_touchdown(monkeypatch):
     # Close to the edge the disc rule lands at handoff; the explicit option flies the orbit.
-    flight = FakeFlight(monkeypatch, launch_r=.9)
+    flight = FakeFlight(monkeypatch, launch_r=1.)
     with pytest.raises(RuntimeError, match='projected_touchdown'):
         flight.run()
-    flight = FakeFlight(monkeypatch, launch_r=.9)
+    flight = FakeFlight(monkeypatch, launch_r=1.)
     flight.result['accept_takeoff_drift'] = True
     flight.run()
     assert flight.result['reference_completed'] and abs(flight.result['measured_sweep_deg']) >= 360

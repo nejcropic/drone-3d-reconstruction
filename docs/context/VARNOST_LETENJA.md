@@ -168,7 +168,7 @@ izmerjene poze. Skripta preverja meje med vodenjem pri 20 Hz. Med blokiranim
 vzletom in pristajanjem ne more poseči v gibanje. Prezgodnji ACK ali izpad
 povezave lahko onemogoči uspešno izvedbo. Obvezno ostani pri konzoli.
 
-Krmilni ukazi ostanejo omejeni na ±10. Zamuda termina RC (pri obletu 0,2 s), iztek časa,
+Krmilni ukazi so omejeni na ±10, pri obletu na ±20. Zamuda termina RC (pri obletu 0,2 s), iztek časa,
 neustrezna baterija, zastarela telemetrija SDK (0,35 s), zamenjava telesa
 ali seje, kršitev kvadra ali odmika vodijo v postopek pristanka.
 Regulator pri neveljavni, prestari (>80 ms) ali nezvezni pozi zamrzne
@@ -198,16 +198,17 @@ stabilizacijo. Laboratorijski radij 0,5 m okoli vzletišča velja samo za
 preizkus držanja točke, ne za oblet; oblet uporablja svoj preverjeni kvader.
 
 Po ACK referenca začne v **izmerjeni** pozi in regulator dobi izmerjeno
-hitrost. Isti regulator (`_PoseHold`, RC ±10, integral 0,1 1/s² z omejitvijo
+hitrost. Isti regulator (`_PoseHold`, RC ±20, Kp 1,5 1/s, Kd 1,0, integral 0,1 1/s² z omejitvijo
 0,10 m/s in brez navijanja v nasičenju) drži to pozo, dokler odmik ni
 ≤ 10 cm in hitrost ≤ 4 cm/s 1 s (najmanj 2 s, največ 12 s), sicer LAND.
 Izguba sledenja v stabilizaciji prekine let. Med prihodom in obletom
 referenca počaka, ko dron zaostaja več kot 12 cm; več kot 30 cm odmika
 ali 20 s čakanja vodi v LAND. Let se konča, ko izmerjeni azimut preleti
 360° ali referenca (360° + 12°) poteče. Zamuda posameznega termina RC do
-0,2 s je pri obletu dovoljena (prejšnji ukaz velja dlje, pri ±10 največ
-približno 3 cm); večja zamuda vodi v LAND. Drugi preizkusi ohranijo 25 ms.
-RC ostane omejen na 10, pristanek in fizična potrditev sta nespremenjena.
+0,2 s je pri obletu dovoljena (prejšnji ukaz velja dlje, pri ±20 največ
+približno 5 cm); večja zamuda vodi v LAND. Drugi preizkusi ohranijo 25 ms.
+RC je pri obletu omejen na 20 (Janov uspešni oblet je stalno letel LR 18–23, največ 26;
+`docs/context/FLIGHT20_2026-12-17.md`), pristanek in fizična potrditev sta nespremenjena.
 Program ne zagotavlja zavorne poti ali varnega leta.
 
 Odmik od reference, zameglitev in izgubljene slike so podatki za analizo.

@@ -13,7 +13,7 @@ Kaj je že izločeno brez leta (`flight20`):
 
 Kaj še ni izločeno: propelerji ali ohišje po padcu, kalibracija IMU in
 težišča, trim (drift vezan na dron), okolje (prepih, vezan na prostor), IR
-osvetlitev OptiTracka, odziv LR in avtoriteta RC 10.
+osvetlitev OptiTracka, odziv LR in avtoriteta RC (pri obletu zdaj 20).
 
 ## Splošni pogoji za vse lete
 
@@ -84,8 +84,8 @@ Za vsak let preberi `unsteered_drift`: `world_speed_m_s`, `vx_m_s/vz_m_s`
 | Smer drifta ostane v prostoru (enak `vx/vz` pri 0° in 90°) na obeh podlagah | Vzrok je okolje (prepih, klima). Izklopi ali premakni, ponovi. |
 | Tudi na M drift > 3 cm/s, brez zgornjih vzorcev | Dodatni let na M z zmanjšano jakostjo IR bliskavic kamer v Motive (sledenje mora ostati veljavno). Če drift izgine, je vzrok IR osvetlitev. |
 
-Meja 3 cm/s je izbrana kot četrtina avtoritete RC 10 (12,9 cm/s), ne kot
-lastnost drona. Pri tem driftu regulator ostane daleč od nasičenja.
+Meja 3 cm/s je izbrana kot četrtina avtoritete RC 10 (12,9 cm/s) oziroma
+pribl. petina pri RC 20 in LR ≈ 0,6 × FB. Ni lastnost drona. Pri tem driftu regulator ostane daleč od nasičenja.
 
 ## T2 – Odziv LR in FB pri RC 10 (izloči: LR ≠ FB, mrtvo cono)
 
@@ -110,7 +110,7 @@ namesto predpostavke LR = FB.
 
 ## T3 – Avtoriteta in pristanek (iz podatkov T1 in T2, brez novih letov)
 
-- Avtoriteta: z izmerjenim K iz T2 mora veljati drift(M) ≤ 0,25 · K · 10.
+- Avtoriteta: z izmerjenim K iz T2 mora veljati drift(M) ≤ 0,25 · K · 20 (omejitev RC pri obletu).
 - Pristanek: pot med pristankom na M naj bo ≤ 0,3 m. V `flight20` je bila
   1,36 m pri 0,27 m/s². Če je na M ≤ 0,3 m, ostane model v `check_touchdown`
   (0,03 m/s²) veljaven tudi za to podlago.

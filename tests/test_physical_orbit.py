@@ -58,7 +58,7 @@ def test_plan_and_hardware_gates(config, monkeypatch, tmp_path):
         ("clearance_m", 0.5),
         ("max_flight_seconds", 10),
         ("battery_percent_per_minute", 301),
-        ("speed_m_s", 0.1),
+        ("speed_m_s", 0.3),
         ("yaw_rate_deg_s", float("nan")),
     ):
         config.write_text(yaml.safe_dump(settings | {"physical_orbit": settings["physical_orbit"] | {key: value}}))
@@ -166,7 +166,7 @@ def rig(tmp_path, clock, monkeypatch, config):
             sleep(0.01)
 
     driver = TelloDriver()
-    driver._sdk = _SdkDriver(rc_limit=10, backend_factory=lambda host: backend, clock=clock.monotonic, sleep=advance)
+    driver._sdk = _SdkDriver(rc_limit=orbit.RC_LIMIT, backend_factory=lambda host: backend, clock=clock.monotonic, sleep=advance)
     answers = ["VZLET", "PRISTAL"]
 
     def reply(prompt):
@@ -291,7 +291,7 @@ def test_supervised_circle_with_tracking_errors_and_short_hold(rig):
     with (rig.folder / "rc.csv").open() as stream:
         calls = list(csv.DictReader(stream))
     assert len(calls) > 200 and all(row["status"] == "completed" for row in calls)
-    assert all(max(map(abs, event)) <= 10 for event in events if type(event) is tuple and len(event) == 4)
+    assert all(max(map(abs, event)) <= orbit.RC_LIMIT for event in events if type(event) is tuple and len(event) == 4)
     log = (rig.folder / "events.csv").read_text()
     assert "tracking_hold" in log and "tracking_recovered" in log
     with (rig.folder / "sdk_state.csv").open() as stream:

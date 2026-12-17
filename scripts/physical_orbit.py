@@ -27,8 +27,13 @@ from scripts.compare_hold_controllers import FIT_GAIN
 from scripts.horizontal_hold_math import LAND_DRIFT_ACCEL_M_S2, land_travel_s
 
 ROOT = Path(__file__).resolve().parents[1]
-# FB+10 was identified at this amplitude; it gives about 13 cm/s against the 8-9 cm/s drift.
-RC_LIMIT = 10
+# Jan's completed orbit flew LR 18-23 for most of its 19 s at 0.15-0.16 m/s (max LR 26, FB 21);
+# RC 10 left about 8 cm/s of LR against 10-18 cm/s of measured drift (FLIGHT20_2026-12-17.md).
+RC_LIMIT = 20
+# World velocity per m of error and per m/s of velocity error. 0.5/0.04 never reached the cap
+# against 18 cm/s drift; 1.5/1.0 held it and stayed stable for LR 0.6-2x FB, tau 0.65-2 s and
+# 0.15-0.45 s delay in the plant model, where 2.0/1.5 oscillated (FLIGHT20_2026-12-17.md).
+XZ_KP, XZ_KD = 1.5, 1.0
 # Only identified response of this aircraft: FB+10, 1.29 cm/s per RC (LAB_2026-12-15.md, section 4).
 # LR is assumed equal in the body frame; this is unverified (DYNAMICS_2026-12-17.md, section 2).
 MEASURED_RESPONSE = ((0.0, FIT_GAIN), (FIT_GAIN, 0.0))
@@ -341,7 +346,7 @@ def _control(drone, tracker, record, result, ground, takeoff_history):
         raise TimeoutError("Takeoff supervision deadline reached")
     state, controller = takeoff_history.prepare(
         snapshot, now, horizontal_response=result["horizontal_response"], rc_limit=RC_LIMIT,
-        integral_gain=INTEGRAL_GAIN)
+        integral_gain=INTEGRAL_GAIN, kp=XZ_KP, kd=XZ_KD)
     approach, orbit = routes(o, state.reference.position, state.reference.yaw_deg)
     startup = OrbitStartup(state, approach, orbit, now=now,
                            check_landing=(lambda p, v: None) if result.get("accept_takeoff_drift") else

@@ -242,5 +242,5 @@ def test_integral_removes_steady_error_and_does_not_wind_up_in_saturation():
     for i in range(1, 201):
         saturated.step(pose(x=-1.0, frame=i + 1, received=i / 20), now=i / 20, reference=target)
     assert saturated._integral == (0.0, 0.0)
-    with pytest.raises(ValueError, match="integral"):
+    with pytest.raises(ValueError, match="gain"):
         _PoseHold(pose(), integral_gain=-1.0)

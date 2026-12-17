@@ -75,6 +75,8 @@ je držal vzletišče z RC ±4, kar 8–9 cm/s drifta ne premaga. Oboje je nadom
 - **Omejitev regulatorja:** RC 10 da po meritvi FB okoli 13 cm/s. Drift 15–18 cm/s
   je večji, zato ga regulator ob tej omejitvi ne more popolnoma ujeti. Rešitev je
   manjši drift (podlaga), ne višja omejitev RC brez meritve.
+  *Posodobljeno 17. 12. zvečer:* po pregledu Janovega leta je omejitev pri obletu 20
+  (Kp 1,5, Kd 1,0). Glej `docs/context/FLIGHT20_2026-12-17.md`.
 - **Postavitev:** vzletišče na diagonali, 0,85 m od središča, nos proti središču
   (točke zgoraj). Tam je nazaj in bočno do roba okoli 0,92 m, proti valju predmeta
   0,48 m. Največji opaženi drift do ACK je bil 0,4 m, do LAND 0,72 m.

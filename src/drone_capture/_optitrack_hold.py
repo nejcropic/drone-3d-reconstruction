@@ -12,6 +12,7 @@ _RECOVERY_FRAMES = 3
 _MAX_POSITION_JUMP = 0.15
 _MAX_YAW_JUMP = 20.0
 # Stronger velocity feedback oscillated with delayed, high-gain horizontal response.
+_XZ_KP = 0.50
 _XZ_KD = 0.04
 # Largest integral velocity correction [m/s]; the 17 Dec takeoff drift was 8-9 cm/s.
 _XZ_INTEGRAL_LIMIT = 0.10
@@ -84,7 +85,8 @@ class _PoseHold:
     def __init__(self, reference: OptiTrackSnapshot, *, rc_limit: int = 20,
                  target_position: tuple[float, float, float] | None = None,
                  horizontal_response=_DEFAULT_HORIZONTAL_RESPONSE, nose_axis="+X",
-                 initial_velocity_xyz_m_s=(0.0, 0.0, 0.0), integral_gain=0.0):
+                 initial_velocity_xyz_m_s=(0.0, 0.0, 0.0), integral_gain=0.0,
+                 kp=_XZ_KP, kd=_XZ_KD):
         if type(rc_limit) is not int or not 1 <= rc_limit <= 100:
             raise ValueError("Meja RC mora biti celo število od 1 do 100.")
         sample = reference.measurement
@@ -101,9 +103,9 @@ class _PoseHold:
         if len(initial_velocity_xyz_m_s) != 3 or not all(map(math.isfinite, initial_velocity_xyz_m_s)):
             raise ValueError("Invalid initial XYZ velocity.")
         self._velocity = (*map(float, initial_velocity_xyz_m_s), 0.0)
-        if not math.isfinite(integral_gain) or integral_gain < 0:
-            raise ValueError("Invalid horizontal integral gain.")
-        self._integral_gain = integral_gain
+        if not all(math.isfinite(gain) and gain >= 0 for gain in (integral_gain, kp, kd)):
+            raise ValueError("Invalid horizontal gain.")
+        self._integral_gain, self._kp, self._kd = integral_gain, kp, kd
         self._integral = (0.0, 0.0)
         self._integrated_at = target.received
         self._recovery_deadline: float | None = None
@@ -203,8 +205,8 @@ class _PoseHold:
         self._integrated_at = self._last_tick
         ix, iz = (max(-_XZ_INTEGRAL_LIMIT, min(_XZ_INTEGRAL_LIMIT, value + self._integral_gain * error * elapsed))
                   for value, error in zip(self._integral, (ex, ez)))
-        world_x = dx + 0.50 * ex + _XZ_KD * (dx - vx) + ix
-        world_z = dz + 0.50 * ez + _XZ_KD * (dz - vz) + iz
+        world_x = dx + self._kp * ex + self._kd * (dx - vx) + ix
+        world_z = dz + self._kp * ez + self._kd * (dz - vz) + iz
         heading = pose.yaw + age * yaw_rate
         yaw = math.radians(heading)
         # Rotate the desired motion back to the calibration yaw before solving LR/FB.
