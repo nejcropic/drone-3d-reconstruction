@@ -81,7 +81,7 @@ def test_abort(tmp_path, scenario, reason):
 def test_failed_capture_or_interruption(tmp_path, monkeypatch, failure):
     folder = tmp_path / "session"
 
-    def fail(*args):
+    def fail(*args, **_):
         if failure == "interrupt":
             raise KeyboardInterrupt
         raise OSError("disk")
@@ -131,7 +131,7 @@ def test_recovery_does_not_extend_deadline(tmp_path, short_path):
 def test_reconstruction_failure_preserves_acquisition(tmp_path, short_path, monkeypatch):
     folder = tmp_path / "session"
 
-    def fail(*args):
+    def fail(*args, **_):
         raise ValueError("No model")
 
     monkeypatch.setattr(orbit.reconstruct.offline_colmap, "sparse", fail)
@@ -152,7 +152,7 @@ def test_sparse_can_use_incomplete_view_set(tmp_path, monkeypatch):
         return len(self.saved) < 3 and capture(self, *args)
 
     monkeypatch.setattr(orbit.VideoSession, "_capture", stop_after_three)
-    monkeypatch.setattr(orbit.reconstruct.offline_colmap, "sparse", lambda *args: {"input": 3})
+    monkeypatch.setattr(orbit.reconstruct.offline_colmap, "sparse", lambda *args, **_: {"input": 3})
     result = orbit.acquire(tmp_path / "session", stages=["sparse"])
     assert result["saved"] == 3 and result["planned"] == 4
     assert not result["acquired"] and result["reconstructed"] == ["sparse"]

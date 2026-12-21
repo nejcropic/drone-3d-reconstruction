@@ -26,6 +26,16 @@ def read_poses(path):
             )
 
 
+def pose_timeline(path, *, source_clock=True):
+    """Pose timeline and its clock: the smooth source clock, or receive times without source stamps."""
+    samples = list(read_poses(path))
+    if source_clock and samples and all(m.source_timestamp_seconds is not None for m in samples):
+        offset = median(m.received_monotonic_seconds - m.source_timestamp_seconds for m in samples)
+        return PoseTimeline(samples, source_to_host_offset_seconds=offset), "source"
+    # Coalescing preserves invalid or ambiguous duplicate groups as barriers.
+    return PoseTimeline(list(coalesce(samples))), "receive"
+
+
 def synchronize(pose_csv, frame_csv, output_csv, *, relative_delay_seconds, source_clock=False,
                 max_gap_seconds=0.05, translation_body_m=None, quaternion_body_from_camera_xyzw=None,
                 coalesce_receive_times=False):

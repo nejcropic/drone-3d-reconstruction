@@ -134,7 +134,7 @@ class Tracker:
         try:
             return self.samples.get(timeout=timeout)
         except Empty:
-            raise OptiTrackTimeout("empty", None)
+            raise OptiTrackTimeout("empty", OptiTrackSnapshot(OptiTrackSampleState.NO_DATA, None, None, 0))
 
 
 @pytest.fixture
@@ -226,7 +226,7 @@ def test_budget_without_one_orbit_prevents_takeoff(rig, tmp_path):
     assert "unverified" in result["response_source"]
     assert result["horizontal_response"] == orbit.MEASURED_RESPONSE
     assert result["flight_budget_s"] == 75
-    assert "one orbit" in result["termination"]
+    assert "Too little time" in result["termination"]
     assert "takeoff" not in rig.backend.events and not result["landing_confirmed"]
     assert not result["reference_completed"]
 
@@ -490,3 +490,32 @@ def test_projected_touchdown_uses_orbit_volume_and_object_clearance(config):
         orbit.check_touchdown(o, (0.8, 0.85, 0.0), (-0.2, 0.0, 0.0), 0.05)  # into the object clearance
     with pytest.raises(RuntimeError, match="projected_touchdown"):
         orbit.check_touchdown(o, (0.8, 0.85, 0.0), (math.nan, 0.0, 0.0), 0.05)
+
+
+def test_ground_recording_sends_no_flight_commands(rig, config, monkeypatch):
+    advance = orbit.sleep
+    # Nothing polls the tracker while recording; its stream continues.
+    monkeypatch.setattr(orbit, "sleep", lambda dt: (advance(dt), rig.tracker.latest_status))
+    result = orbit.acquire(rig.folder, config=config, fly=False, record_seconds=5)
+    assert result["termination"] == "recording_finished" and result["mode"] == "record", result
+    assert "takeoff" not in rig.backend.events and "land" not in rig.backend.events
+    assert not any(type(event) is tuple and len(event) == 4 for event in rig.backend.events)
+    assert result["saved_frames"] and result["raw_poses"]
+
+
+@pytest.mark.parametrize("arguments", [
+    ["record", "--physical", "--seconds", "600"], ["preflight", "--physical", "--strategy", "improved"],
+    ["record", "--physical", "--heights", "0.6"], ["record"]])
+def test_invalid_mode_options_never_reach_hardware(arguments, monkeypatch):
+    monkeypatch.setattr(orbit, "acquire", lambda *_, **__: pytest.fail("unexpected hardware"))
+    with pytest.raises(SystemExit):
+        orbit.main(arguments)
+
+
+def test_improved_flight_logs_its_speed(rig, config):
+    result = orbit.acquire(rig.folder, config=config, fly=True, strategy="improved")
+    assert result["strategy"] == "improved", result
+    with (rig.folder / "flight.csv").open() as stream:
+        scales = [float(row["speed_scale"]) for row in csv.DictReader(stream)]
+    # The fake aircraft keeps a 90 mm and 7 degree error.
+    assert min(scales) < 0.95 and max(scales) == 1

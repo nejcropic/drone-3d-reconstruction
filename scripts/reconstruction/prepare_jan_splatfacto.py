@@ -54,17 +54,20 @@ def main():
     write_dataset(output, capture, captures, expected_names, transforms)
 
 
-def write_dataset(output, capture, captures, expected_names, transforms):
-    splits = {"train": [], "val": [], "test": []}
+def write_dataset(output, capture, captures, expected_names, transforms, *, splits=None, folders=None):
+    """Copy images and write transforms.json with explicit splits. folders overrides the source per image."""
+    if splits is None:
+        # Jan's 150 stills are about 2.4 deg apart, so single neighbours are distinct views.
+        splits = [{2: "val", 7: "test"}.get(index % 10, "train") for index in range(len(captures))]
+    assigned, splits = splits, {"train": [], "val": [], "test": []}
     mapping = []
-    for index, (name, frame_path) in enumerate(zip(captures, expected_names, strict=True)):
-        split = {2: "val", 7: "test"}.get(index % 10, "train")
+    for name, frame_path, split in zip(captures, expected_names, assigned, strict=True):
         splits[split].append(frame_path)
         mapping.append((name, frame_path, split))
     transforms.update({f"{split}_filenames": paths for split, paths in splits.items()})
     (output / "images").mkdir()
     for name, frame_path, _ in mapping:
-        copyfile(capture / name, output / frame_path)
+        copyfile(Path((folders or {}).get(name, capture)) / name, output / frame_path)
     (output / "transforms.json").write_text(json.dumps(transforms, indent=2) + "\n", encoding="utf-8")
     with (output / "image_mapping.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)

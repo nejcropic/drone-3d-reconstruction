@@ -1,12 +1,14 @@
 """Continuous physical recording. Only enqueue immutable observations during control."""
 
 import csv
+from collections import deque
 from contextlib import ExitStack
 from queue import Empty, Full, Queue
 from threading import Event, Thread
 from time import monotonic
 
 import cv2
+import numpy as np
 
 from drone_capture.hardware.optitrack import OptiTrackTimeout
 from drone_capture.storage.optitrack import append_optitrack_measurement, open_optitrack_csv
@@ -16,7 +18,7 @@ TABLES = {
     "events": "time event detail",
     "rc": "started completed status lr fb ud yaw",
     "flight": "time elapsed phase trajectory_time_s tracking_valid pose_age x y z yaw x_ref y_ref z_ref "
-    "yaw_ref position_error_m yaw_error_deg battery_percent sdk_fresh sdk_age_s optitrack_state action",
+    "yaw_ref position_error_m yaw_error_deg battery_percent sdk_fresh sdk_age_s optitrack_state speed_scale action",
     "frames": "sequence filename observed_monotonic_seconds",
     "sdk_state": "polled " + " ".join(SDK_STATE_KEYS),
 }
@@ -34,6 +36,7 @@ class OrbitRecording:
         self.log_drops = self.pose_overruns = self.pose_count = 0
         self.last_saved = None
         self.last_state = None
+        self.sharpness = deque(maxlen=90)  # last 3 s, judged against the same scene
         self.workers = []
 
     def __enter__(self):
@@ -100,6 +103,12 @@ class OrbitRecording:
         except Full:
             self.queue_drops += 1
 
+    @property
+    def relative_sharpness(self):
+        """Sharpness of the newest frames against the best recent ones, or None without enough frames."""
+        values = list(self.sharpness)
+        return None if len(values) < 30 else float(np.median(values[-5:]) / max(np.percentile(values, 75), 1e-9))
+
     def _drain(self, queue):
         while not self.done.is_set() or not queue.empty():
             try:
@@ -139,6 +148,8 @@ class OrbitRecording:
                 self.tables["frames"].writerow((frame.sequence, name, frame.observed_at))
                 self.saved += 1
                 self.last_saved = frame.observed_at
+                gray = cv2.cvtColor(frame.pixels, cv2.COLOR_RGB2GRAY)
+                self.sharpness.append(float(cv2.Laplacian(gray, cv2.CV_32F).var()))
             except (OSError, cv2.error, csv.Error) as exc:
                 self.write_failures += 1
                 self.errors["frame"] = repr(exc)

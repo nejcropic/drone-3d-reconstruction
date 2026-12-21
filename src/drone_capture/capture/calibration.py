@@ -102,11 +102,51 @@ class HandEye:
     translation_condition: float
 
 
+def _skew(v):
+    zero = np.zeros(len(v))
+    return np.stack([zero, -v[:, 2], v[:, 1], v[:, 2], zero, -v[:, 0], -v[:, 1], v[:, 0], zero], axis=1).reshape(-1, 3, 3)
+
+
+def _fit_positions(a, p, b, c, *, solve_offset):
+    """Gauss-Newton on p_i + A_i t = s Z c_i + o using camera centres only.
+
+    Tello video is electronically stabilized, so image rotation does not follow the body
+    exactly (docs/lab/2026-12-21_kalibracija_na_letih.md). A stabilized crop changes the
+    apparent rotation but not the camera centre, so rotations only initialize Z here.
+    """
+    z = solve_rotations(a, b)[1]
+    t, scale, origin = np.zeros(3), 1.0, np.zeros(3)
+    n = len(a)
+    for _ in range(20):
+        turned = c @ z.T
+        design = np.zeros((3 * n, 10))
+        design[:, 0] = turned.ravel()
+        design[:, 1:4] = np.tile(np.eye(3), (n, 1))
+        # Left perturbation Z <- exp(w) Z, linearized with the current scale.
+        design[:, 4:7] = (-scale * _skew(turned)).reshape(-1, 3)
+        if solve_offset:
+            design[:, 7:] = -a.reshape(-1, 3)
+        size = np.linalg.norm(design, axis=0)
+        size[size == 0] = 1
+        solution = np.linalg.lstsq(design / size, p.ravel(), rcond=1e-9)[0] / size
+        scale, origin, t = solution[0], solution[1:4], solution[7:]
+        angle = np.linalg.norm(solution[4:7])
+        if angle < 1e-7:
+            break
+        step = solution[4:7] * min(1.0, 0.5 / angle)
+        k = _skew(step[None])[0]
+        angle = np.linalg.norm(step)
+        z = (np.eye(3) + math.sin(angle) / angle * k + (1 - math.cos(angle)) / angle ** 2 * k @ k) @ z
+    residual = np.linalg.norm(p + a @ t - scale * c @ z.T - origin, axis=1)
+    active = design[:, :10 if solve_offset else 7] / size[:10 if solve_offset else 7]
+    return z, t, float(scale), origin, residual, float(np.linalg.cond(active))
+
+
 def hand_eye(world_from_body_r, world_from_body_t, target_from_camera_r, target_from_camera_t):
     """Solve camera extrinsics with a free target scale.
 
     A board with the declared square size must return scale 1. For an SfM model the
-    scale is unknown and is recovered in the same linear solve.
+    scale is unknown and is recovered in the same solve.
     """
     a, p = np.asarray(world_from_body_r, dtype=float), np.asarray(world_from_body_t, dtype=float)
     b, c = np.asarray(target_from_camera_r, dtype=float), np.asarray(target_from_camera_t, dtype=float)
@@ -117,20 +157,12 @@ def hand_eye(world_from_body_r, world_from_body_t, target_from_camera_r, target_
     if spread < MIN_AXIS_SPREAD_DEG:
         raise ValueError(f"Degenerate calibration motion: rotation about a second axis is {spread:.1f} deg, "
                          f"need {MIN_AXIS_SPREAD_DEG:g} deg. Tilt the drone in pitch and roll, not only yaw.")
-    x, z, residual = solve_rotations(a, b)
-    # p_i + A_i t = s Z c_i + o  ->  unknown t, s, o.
-    n = len(a)
-    design = np.zeros((3 * n, 7))
-    design[:, :3] = a.reshape(-1, 3)
-    design[:, 3] = -(c @ z.T).ravel()
-    design[:, 4:] = -np.tile(np.eye(3), (n, 1))
-    solution, _, rank, _ = np.linalg.lstsq(design, -p.ravel(), rcond=None)
-    scaled = design / np.maximum(np.linalg.norm(design, axis=0), 1e-12)
-    condition = float(np.linalg.cond(scaled))
-    if rank < 7 or condition > 1e3 or solution[3] <= 0:
+    z, t, scale, origin, errors, condition = _fit_positions(a, p, b, c, solve_offset=True)
+    if condition > 1e3 or scale <= 0:
         raise ValueError("Degenerate calibration motion: camera offset and scale are not observable.")
-    errors = np.linalg.norm((design @ solution + p.ravel()).reshape(-1, 3), axis=1)
-    return HandEye(x, solution[:3], z, solution[4:], float(solution[3]), residual, errors, spread, condition)
+    x = _nearest_rotation((a.transpose(0, 2, 1) @ z @ b).sum(axis=0))
+    residual = _angles_deg((a @ x).transpose(0, 2, 1) @ (z @ b))
+    return HandEye(x, t, z, origin, scale, residual, errors, spread, condition)
 
 
 def _match(timeline, times, delay):
@@ -144,20 +176,27 @@ def _match(timeline, times, delay):
     return np.array(keep, dtype=int), np.array(rotations), np.array(positions)
 
 
-def estimate_delay(timeline, times, target_from_camera_r, *, low=-0.1, high=0.6, step=0.02):
-    """Delay that makes camera and body rotation agree best, with a 95 % interval.
+def estimate_delay(timeline, times, target_from_camera_r, target_from_camera_t, *, solve_offset=True,
+                   low=-0.1, high=0.6, step=0.02):
+    """Delay that makes camera centres and body positions agree best, with a 95 % half-width.
 
-    Rotation is independent of the camera offset and of scale. The interval comes from the
-    curvature of the residual, so a motion without rotation yields a wide one and is rejected.
+    Return (delay, half-width, position RMS in metres). solve_offset=False treats the camera
+    offset as constant in the world; use it for a flight, whose tilt cannot reveal the offset.
     """
-    b = np.asarray(target_from_camera_r, dtype=float)
+    b, c = np.asarray(target_from_camera_r, dtype=float), np.asarray(target_from_camera_t, dtype=float)
     times = np.asarray(times, dtype=float)
 
     def cost(delay):
-        keep, a, _ = _match(timeline, times, delay)
+        keep, a, p = _match(timeline, times, delay)
         if len(keep) < max(MIN_POSES, 0.5 * len(times)):
             return math.inf
-        return float(np.mean(solve_rotations(a, b[keep])[2] ** 2))
+        errors = _fit_positions(a, p, b[keep], c[keep], solve_offset=solve_offset)[4]
+        # Refit without isolated wrong detections.
+        good = errors <= 5 * np.median(errors)
+        if good.sum() >= MIN_POSES and not good.all():
+            errors[good] = _fit_positions(a[good], p[good], b[keep][good], c[keep][good], solve_offset=solve_offset)[4]
+            errors[~good] = 0
+        return float(np.sum(errors ** 2) / good.sum())
 
     grid = np.arange(low, high + step / 2, step)
     costs = np.array([cost(d) for d in grid])
@@ -165,7 +204,7 @@ def estimate_delay(timeline, times, target_from_camera_r, *, low=-0.1, high=0.6,
     if not np.isfinite(costs[k]):
         raise ValueError("Too few images have matching OptiTrack poses.")
     if k in (0, len(grid) - 1):
-        raise ValueError(f"Delay optimum on the search boundary {grid[k]:.2f} s.")
+        raise ValueError(f"Delay is not observable: optimum on the search boundary {grid[k]:.2f} s.")
     # Golden-section refinement inside the bracketing cells.
     a, d = grid[k - 1], grid[k + 1]
     ratio = (math.sqrt(5) - 1) / 2
@@ -182,13 +221,10 @@ def estimate_delay(timeline, times, target_from_camera_r, *, low=-0.1, high=0.6,
             f_right = cost(right)
     best = (a + d) / 2
     minimum = cost(best)
-    # chi^2 growth: SSE/var increases by 3.84 at the 95 % bound; residuals have ~2 effective components.
+    # Least-squares interval: the sum of squares grows by 3.84 residual variances at the 95 % bound.
     curvature = (cost(best - step) + cost(best + step) - 2 * minimum) / step ** 2
-    if not math.isfinite(curvature) or curvature <= 0:
-        half = math.inf
-    else:
-        variance = max(minimum, 1e-12) / 2
-        half = math.sqrt(3.84 * variance / (len(times) * curvature / 2))
+    variance = max(minimum, 1e-12) / 3
+    half = math.sqrt(3.84 * variance / (len(times) * curvature / 2)) if 0 < curvature < math.inf else math.inf
     return best, half, math.sqrt(minimum)
 
 
@@ -196,9 +232,9 @@ def calibrate_extrinsics(timeline, times, target_from_camera_r, target_from_came
     """Estimate delay, then extrinsics, and reject results the recording does not support."""
     times = np.asarray(times, dtype=float)
     b, c = np.asarray(target_from_camera_r, dtype=float), np.asarray(target_from_camera_t, dtype=float)
-    delay, half, _ = estimate_delay(timeline, times, b)
+    delay, half, _ = estimate_delay(timeline, times, b, c)
     if half > MAX_DELAY_INTERVAL_S:
-        raise ValueError(f"Delay is not observable: 95 % interval is +-{half:.3f} s. Rotate the drone faster.")
+        raise ValueError(f"Delay is not observable: 95 % interval is +-{half:.3f} s. Move the drone faster.")
     keep, a, p = _match(timeline, times, delay)
     result = hand_eye(a, p, b[keep], c[keep])
     # One robust pass against isolated bad detections, then the final fit on the inliers.

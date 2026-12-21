@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
+from drone_capture.capture.calibration import load_calibration
 from scripts.reconstruction import offline_colmap
 
 STAGES = ("sparse", "dataset", "train", "gaussian", "evaluate", "dense", "sync", "align", "export", "validate")
@@ -55,7 +56,9 @@ def run(stage, args, report, out):
     work = out.parent
     if stage == "sparse":
         require(images=args.images)
-        return offline_colmap.sparse(args.images.resolve(), out, args.stride)
+        intrinsics = load_calibration(args.calibration)["intrinsics"] if args.calibration else None
+        return offline_colmap.sparse(args.images.resolve(), out, args.stride, intrinsics=intrinsics,
+                                     holdout=args.holdout.resolve() if args.holdout else None)
     if stage == "sync":
         from scripts.reconstruction.synchronize_video import synchronize
 
@@ -68,7 +71,8 @@ def run(stage, args, report, out):
         }
         require(**params)
         count, matched, _ = synchronize(**params, output_csv=out / "camera.csv",
-                                       coalesce_receive_times=args.coalesce_receive_times)
+                                       coalesce_receive_times=args.coalesce_receive_times,
+                                       source_clock=args.source_clock)
         return {"frames": count, "matched": matched}
     if stage in ("dense", "dataset"):
         info = report["sparse"]
@@ -76,7 +80,7 @@ def run(stage, args, report, out):
         source = Path(info["source"])
         if stage == "dense":
             return offline_colmap.dense(source, model, out, args.colmap)
-        return offline_colmap.dataset(source, model, out)
+        return offline_colmap.dataset(source, model, out, holdout=info.get("holdout"))
     if stage == "train":
         require(dataset=report.get("dataset"))
         counts = validate_visual_dataset(work / "dataset")
@@ -131,7 +135,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("stages", nargs="+", choices=STAGES)
-    for option in ("images", "camera-csv", "pose-csv", "frame-csv", "mesh"):
+    for option in ("images", "calibration", "holdout", "camera-csv", "pose-csv", "frame-csv", "mesh"):
         parser.add_argument("--" + option, type=Path)
     parser.add_argument("--stride", type=int, default=1)
     parser.add_argument("--train-iterations", type=int)
@@ -139,7 +143,9 @@ def main(argv=None):
     parser.add_argument("--session", type=Path, help="Use recorded images, frame times, poses and calibration.")
     parser.add_argument("--colmap", default="colmap")
     parser.add_argument("--relative-delay-seconds", type=float)
-    parser.add_argument("--coalesce-receive-times", action="store_true")
+    clock = parser.add_mutually_exclusive_group()
+    clock.add_argument("--coalesce-receive-times", action="store_true")
+    clock.add_argument("--source-clock", action="store_true", help="The delay was measured on the source clock.")
     parser.add_argument("--translation-body-m", type=float, nargs=3)
     parser.add_argument("--quaternion-body-from-camera-xyzw", type=float, nargs=4)
     parser.add_argument("--threshold-m", type=float, default=0.03)
@@ -157,6 +163,9 @@ def main(argv=None):
         for key in ("relative_delay_seconds", "translation_body_m", "quaternion_body_from_camera_xyzw"):
             if getattr(args, key) is None:
                 setattr(args, key, calibration[key])
+        args.source_clock = calibration.get("pose_clock") == "source"
+        if args.calibration is None and "intrinsics" in calibration:
+            args.calibration = args.session / "calibration.json"
     work = args.work.resolve()
     for path in (Path("_old"), Path("data"), args.images):
         if path and work.is_relative_to(path.resolve()):

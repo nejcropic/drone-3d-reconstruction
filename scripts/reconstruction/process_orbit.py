@@ -5,8 +5,11 @@ import csv
 import hashlib
 import json
 import math
+import shutil
 from pathlib import Path
 from uuid import uuid4
+
+from drone_capture.capture.calibration import EXTRINSIC_KEYS, load_calibration
 
 
 PROFILES = {
@@ -16,7 +19,6 @@ PROFILES = {
     "full": ("sparse", "dataset", "train", "gaussian", "evaluate", "sync", "align", "dense", "export", "validate"),
 }
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
-CALIBRATION_KEYS = ("relative_delay_seconds", "translation_body_m", "quaternion_body_from_camera_xyzw")
 
 
 def load(path):
@@ -63,29 +65,36 @@ def selected_frames(analysis, output):
     return len(rows)
 
 
-def calibration_args(path):
-    data = load(path)
-    delay, translation, rotation = (data[key] for key in CALIBRATION_KEYS)
-    if (not math.isfinite(delay) or len(translation) != 3 or len(rotation) != 4
-            or not all(map(math.isfinite, (*translation, *rotation)))
-            or not 1e-9 <= math.hypot(*rotation) < math.inf):
-        raise ValueError("Invalid explicit camera calibration.")
+def session_body(session):
+    with (session / "poses.csv").open(encoding="utf-8-sig", newline="") as stream:
+        row = next(csv.DictReader(stream), None)
+    return int(row["rigid_body_id"]) if row and row.get("rigid_body_id") else None
+
+
+def calibration_args(path, body=None):
+    data = load_calibration(path, require_extrinsics=True, body=body)
+    delay, translation, rotation = (data[key] for key in EXTRINSIC_KEYS)
     return ["--relative-delay-seconds", str(delay), "--translation-body-m", *map(str, translation),
-            "--quaternion-body-from-camera-xyzw", *map(str, rotation)]
+            "--quaternion-body-from-camera-xyzw", *map(str, rotation),
+            # The delay is valid only on the clock it was measured with.
+            "--source-clock" if data.get("pose_clock") == "source" else "--coalesce-receive-times"]
 
 
-def prepare(source, work, *, images_only, delay, stride):
+def prepare(source, work, *, images_only, delay, stride, strategy="views", calibration=None):
     if images_only:
         return {"images": str(source), "image_names": image_names(source), "analysis": None}
     # Reuse the physical runner's selection and sparse model when compatible.
     analysis = source / "analysis"
     summary_path = analysis / "summary.json"
-    if (not summary_path.is_file() or load(summary_path).get("assumed_delay_seconds") != delay
+    summary = load(summary_path) if summary_path.is_file() else {}
+    digest = fingerprint(calibration) if calibration else None
+    if (summary.get("assumed_delay_seconds") != delay or summary.get("selection_strategy", "views") != strategy
+            or summary.get("calibration_sha256") != digest
             or not (analysis / "images").is_dir() or not (analysis / "views.csv").is_file()):
         from scripts.reconstruction.analyze_physical_orbit import analyze
 
         analysis = work / "selection"
-        analyze(source, analysis, delay=delay, select_only=True)
+        analyze(source, analysis, delay=delay, select_only=True, strategy=strategy, calibration=calibration)
     images = analysis / "images"
     names = image_names(images)
     count = selected_frames(analysis, work / "selected_frames.csv")
@@ -101,14 +110,20 @@ def prepare(source, work, *, images_only, delay, stride):
             "timestamped_images": count, "reused_sparse": reused}
 
 
-def process(source, work, *, profile="basic", images_only=False, selection_delay=0., stride=1,
+def process(source, work, *, profile="basic", images_only=False, selection_delay=None, stride=1,
             calibration=None, camera_csv=None, mesh=None, bounds=None, size_m=None, colmap="colmap",
-            train_iterations=None, nerfstudio_bin=None):
+            train_iterations=None, nerfstudio_bin=None, strategy="views", holdout=None, dense_cpu=False):
     from scripts.reconstruction import reconstruct
 
     source, work = Path(source).resolve(), Path(work).resolve()
+    calibration = Path(calibration).resolve() if calibration else None
+    holdout = Path(holdout).resolve() if holdout else None
+    if selection_delay is None:
+        selection_delay = load(calibration).get("relative_delay_seconds", 0.) if calibration and not images_only else 0.
     if not source.is_dir() or not math.isfinite(selection_delay) or stride < 1:
         raise ValueError("Invalid source, selection delay or stride.")
+    if holdout and not holdout.is_dir():
+        raise ValueError("Missing folder with shared test images.")
     if work.is_relative_to(source) or any(work.is_relative_to(Path(p).resolve()) for p in ("data", "_old", ".git", ".venv", ".uv-cache")):
         raise ValueError("Choose a separate unprotected work directory.")
     if train_iterations is not None and (type(train_iterations) is not int or train_iterations <= 0):
@@ -131,8 +146,11 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
                    or any(a >= b for a, b in zip(bounds[:3], bounds[3:]))
                    or len(size_m) != 3 or not all(math.isfinite(v) and v > 0 for v in size_m)):
         raise ValueError("Invalid metric crop or reference size.")
-    cal_args = calibration_args(Path(calibration)) if metric and calibration else []
-    config = {"source": str(source), "images_only": images_only, "selection_delay_seconds": selection_delay, "stride": stride}
+    cal_args = calibration_args(calibration, session_body(source)) if metric and calibration else []
+    config = {"source": str(source), "images_only": images_only, "selection_delay_seconds": selection_delay,
+              "stride": stride, "strategy": strategy,
+              "calibration_sha256": fingerprint(calibration) if calibration else None,
+              "holdout_sha256": {n: fingerprint(holdout / n) for n in image_names(holdout)} if holdout else None}
     work.mkdir(parents=True, exist_ok=True)
     manifest_path = work / "workflow.json"
     if manifest_path.exists():
@@ -142,7 +160,14 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
     else:
         if any(work.iterdir()):
             raise ValueError("Expected an empty workflow directory.")
-        prepared = prepare(source, work, images_only=images_only, delay=selection_delay, stride=stride)
+        try:
+            prepared = prepare(source, work, images_only=images_only, delay=selection_delay, stride=stride,
+                               strategy=strategy, calibration=calibration)
+        except BaseException:
+            # Leave the folder empty as found, so the corrected command can run again.
+            shutil.rmtree(work / "selection", ignore_errors=True)
+            (work / "selected_frames.csv").unlink(missing_ok=True)
+            raise
         prepared["image_sha256"] = {name: fingerprint(Path(prepared["images"]) / name)
                                     for name in prepared["image_names"]}
         manifest = {"input": config, "prepared": prepared}
@@ -156,7 +181,7 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
         raise ValueError("Need at least three prepared input images.")
     reconstruction = work / "reconstruction"
     quality = reconstruction / "quality.json"
-    if not quality.exists() and prepared.get("reused_sparse"):
+    if not quality.exists() and prepared.get("reused_sparse") and not holdout:
         reconstruction.mkdir(exist_ok=False)
         save(quality, {"sparse": prepared["reused_sparse"]})
     if visual:
@@ -192,13 +217,17 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
             args += ["--nerfstudio-bin", str(Path(nerfstudio_bin).resolve())]
         if stage == "train" and train_iterations is not None:
             args += ["--train-iterations", str(train_iterations)]
+        if stage == "sparse" and calibration and "intrinsics" in load(calibration):
+            args += ["--calibration", str(calibration)]
+        if stage == "sparse" and holdout:
+            args += ["--holdout", str(holdout)]
         if stage == "sync":
             args += ["--pose-csv", str(source / "poses.csv"), "--frame-csv", str(work / "selected_frames.csv"),
-                     "--coalesce-receive-times", *cal_args]
+                     *cal_args]
         if stage == "align" and camera_csv:
             args += ["--camera-csv", str(Path(camera_csv).resolve())]
         if stage == "dense":
-            args += ["--colmap", colmap]
+            args += ["--dense-cpu", "--bounds", *map(str, bounds)] if dense_cpu else ["--colmap", colmap]
         if stage == "export":
             args += ["--bounds", *map(str, bounds)]
             if mesh:
@@ -215,10 +244,14 @@ def main(argv=None):
     parser.add_argument("work", type=Path)
     parser.add_argument("--profile", choices=PROFILES, default="basic")
     parser.add_argument("--images-only", action="store_true")
-    parser.add_argument("--selection-delay", type=float, default=0.)
+    parser.add_argument("--strategy", choices=("views", "interval"), default="views",
+                        help="views: improved image selection; interval: evenly spaced baseline.")
+    parser.add_argument("--selection-delay", type=float, help="Default: measured delay from --calibration, else 0.")
     parser.add_argument("--stride", type=int, default=1)
     parser.add_argument("--train-iterations", type=int)
     parser.add_argument("--nerfstudio-bin", type=Path)
+    parser.add_argument("--holdout", type=Path, help="Folder with test images shared by all compared workflows.")
+    parser.add_argument("--dense-cpu", action="store_true", help="Stereo depth on the CPU instead of CUDA COLMAP.")
     for name in ("calibration", "camera-csv", "mesh"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--bounds", type=float, nargs=6)

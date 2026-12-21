@@ -91,6 +91,17 @@ def test_extrinsics_and_delay_recovered_with_noise():
     np.testing.assert_allclose(out.position_m, body_t + body_r @ OFFSET, atol=0.003)
 
 
+def test_image_stabilization_does_not_bias_the_delay():
+    # A stabilized crop follows a smoothed attitude: the image rotates less and later than the body.
+    times = np.arange(0.5, 19, 0.25)
+    poses = [(true_camera(t)[0] @ rotation([1, 0, 0], 2 * math.sin(1.7 * t)), true_camera(t)[1]) for t in times]
+    r, c = (np.array(v) for v in zip(*poses))
+    result, quality = cal.calibrate_extrinsics(timeline(), times + DELAY, r, c)
+    assert result["relative_delay_seconds"] == pytest.approx(DELAY, abs=0.002)
+    np.testing.assert_allclose(result["translation_body_m"], OFFSET, atol=1e-3)
+    assert 1 < quality["rotation_rms_deg"] < 2
+
+
 def test_unknown_target_scale_is_recovered_for_sfm():
     times = np.arange(0.5, 19, 0.25)
     poses = [true_camera(t) for t in times]

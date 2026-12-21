@@ -3,6 +3,7 @@
 board    write a printable board
 run      intrinsics, camera-to-body transform and video delay from a recorded session
 check    apply a finished calibration to a second, independent recording
+flight   delay and metric agreement of a flight, from its COLMAP model; no board needed
 """
 
 import argparse
@@ -10,17 +11,14 @@ import csv
 import json
 import math
 from pathlib import Path
-from statistics import median
 
 import cv2
 import numpy as np
 
-from drone_capture.capture.calibration import (_angles_deg, _match, _nearest_rotation, calibrate_extrinsics,
-                                               load_calibration, rotation_matrix, validate_intrinsics)
-from drone_capture.capture.video_sync import PoseTimeline
-from scripts.reconstruction.pose_timestamps import coalesce
-from scripts.reconstruction.process_orbit import fingerprint, save
-from scripts.reconstruction.synchronize_video import read_poses
+from drone_capture.capture.calibration import (_angles_deg, _fit_positions, _match, _nearest_rotation, calibrate_extrinsics,
+                                               estimate_delay, load_calibration, rotation_matrix, validate_intrinsics)
+from scripts.reconstruction.process_orbit import fingerprint, save, session_body
+from scripts.reconstruction.synchronize_video import pose_timeline
 
 SQUARES = (8, 6)  # columns, rows; an A3 print at 45 mm
 MARKER_RATIO = 0.75
@@ -127,20 +125,6 @@ def board_poses(found, values):
     return np.array(times), np.array(rotations), np.array(positions)
 
 
-def pose_timeline(session, *, source_clock=True):
-    """Pose timeline on the smooth source clock, or on receive times if it is unavailable."""
-    samples = list(read_poses(session / "poses.csv"))
-    if source_clock and samples and all(m.source_timestamp_seconds is not None for m in samples):
-        offset = median(m.received_monotonic_seconds - m.source_timestamp_seconds for m in samples)
-        return PoseTimeline(samples, source_to_host_offset_seconds=offset), "source"
-    return PoseTimeline(list(coalesce(samples))), "receive"
-
-
-def session_body(session):
-    with (session / "poses.csv").open(encoding="utf-8-sig", newline="") as stream:
-        return int(next(csv.DictReader(stream))["rigid_body_id"])
-
-
 def calibrate(session, output, *, square_mm, squares=SQUARES, intrinsics_only=False, limit=80):
     session, output = Path(session).resolve(), Path(output).resolve()
     if output.exists():
@@ -155,7 +139,7 @@ def calibrate(session, output, *, square_mm, squares=SQUARES, intrinsics_only=Fa
         "quality": {"recorded_images": count, "intrinsics": quality},
     }
     if not intrinsics_only:
-        timeline, clock = pose_timeline(session)
+        timeline, clock = pose_timeline(session / "poses.csv")
         times, rotations, positions = board_poses(found, values)
         extrinsics, quality = calibrate_extrinsics(timeline, times, rotations, positions)
         result.update(extrinsics, pose_clock=clock, rigid_body_id=session_body(session))
@@ -175,7 +159,7 @@ def check(calibration, session, *, limit=80):
         raise ValueError("Use a recording that was not used for the calibration.")
     found, _, _ = detect(session, board(spec["square_mm"] / 1000, tuple(spec["squares"])), limit=limit)
     times, b, c = board_poses(found, data["intrinsics"])
-    timeline, _ = pose_timeline(session, source_clock=data["pose_clock"] == "source")
+    timeline, _ = pose_timeline(session / "poses.csv", source_clock=data["pose_clock"] == "source")
     keep, a, p = _match(timeline, times, data["relative_delay_seconds"])
     if len(keep) < 10:
         raise ValueError(f"Only {len(keep)} images have a board and an OptiTrack pose, need 10.")
@@ -190,6 +174,36 @@ def check(calibration, session, *, limit=80):
     angles = _angles_deg(z @ mean.T)
     return {"images": len(keep), "position_rms_m": float(np.sqrt(np.mean(spread ** 2))),
             "position_max_m": float(spread.max()), "rotation_rms_deg": float(np.sqrt(np.mean(angles ** 2)))}
+
+
+def flight(session, model):
+    """Compare COLMAP camera centres with OptiTrack. Diagnostic only: a flight cannot fix the offset.
+
+    The camera offset is reported because it absorbs a real effect, but hover tilts too
+    little to determine it. Use a board recording for metric extrinsics.
+    """
+    import pycolmap
+
+    session = Path(session)
+    with (session / "frames.csv").open(encoding="utf-8-sig", newline="") as stream:
+        stamps = {r["filename"]: float(r["observed_monotonic_seconds"]) for r in csv.DictReader(stream)
+                  if None not in r.values()}
+    images = sorted((stamps[image.name], image.cam_from_world().inverse().matrix())
+                    for image in pycolmap.Reconstruction(model).images.values() if image.name in stamps)
+    times = np.array([t for t, _ in images])
+    poses = np.array([m for _, m in images])
+    timeline, clock = pose_timeline(session / "poses.csv")
+    delay, half, rms = estimate_delay(timeline, times, poses[:, :, :3], poses[:, :, 3])
+    keep, a, p = _match(timeline, times, delay)
+    z, offset, scale, _, errors, condition = _fit_positions(a, p, poses[keep, :, :3], poses[keep, :, 3],
+                                                            solve_offset=True)
+    x = _nearest_rotation((a.transpose(0, 2, 1) @ z @ poses[keep, :, :3]).sum(axis=0))
+    angles = _angles_deg((a @ x).transpose(0, 2, 1) @ (z @ poses[keep, :, :3]))
+    return {"images": len(keep), "pose_clock": clock, "relative_delay_seconds": delay, "delay_95_half_width_s": half,
+            "position_rms_m": rms, "position_max_m": float(errors.max()), "scale_m": scale,
+            "rotation_rms_deg": float(np.sqrt(np.mean(angles ** 2))),
+            "camera_axis_in_body": x[:, 2].tolist(), "weak_offset_body_m": offset.tolist(),
+            "offset_condition": condition}
 
 
 def main(argv=None):
@@ -208,8 +222,11 @@ def main(argv=None):
     verify = commands.add_parser("check")
     verify.add_argument("calibration", type=Path)
     verify.add_argument("session", type=Path)
+    recorded = commands.add_parser("flight")
+    recorded.add_argument("session", type=Path)
+    recorded.add_argument("model", type=Path, help="COLMAP model folder with images.bin.")
     args = parser.parse_args(argv)
-    if args.command != "check" and not (math.isfinite(args.square_mm) and args.square_mm > 0):
+    if args.command in ("board", "run") and not (math.isfinite(args.square_mm) and args.square_mm > 0):
         parser.error("--square-mm must be positive.")
     if args.command == "board":
         if args.output.exists():
@@ -219,6 +236,8 @@ def main(argv=None):
     elif args.command == "run":
         print(json.dumps(calibrate(args.session, args.output, square_mm=args.square_mm, squares=tuple(args.squares),
                                    intrinsics_only=args.intrinsics_only), indent=2))
+    elif args.command == "flight":
+        print(json.dumps(flight(args.session, args.model), indent=2))
     else:
         print(json.dumps(check(args.calibration, args.session), indent=2))
 

@@ -29,11 +29,11 @@ def write(path, data):
 def fake_stages(monkeypatch):
     calls = []
 
-    def sparse(source, out, stride):
+    def sparse(source, out, stride, *, intrinsics=None, holdout=None):
         calls.append("sparse")
         return {"source": str(source), "model": 0, "input": len(process_orbit.image_names(source)[::stride])}
 
-    def dataset(source, model, out):
+    def dataset(source, model, out, *, holdout=None):
         calls.append("dataset")
         (out / "images").mkdir()
         for name in ("00.jpg", "02.jpg", "07.jpg"):
@@ -132,8 +132,8 @@ def test_selection_regenerated_without_sparse(tmp_path, monkeypatch):
     work = tmp_path / "work"
     calls = fake_stages(monkeypatch)
 
-    def analyze(src, out, *, delay, select_only):
-        assert src == source and select_only and delay == .1
+    def analyze(src, out, *, delay, select_only, strategy, calibration):
+        assert src == source and select_only and delay == .1 and strategy == "views" and calibration is None
         # Construct a selection as the real analyzer would.
         fixture = physical(tmp_path / "fixture") / "analysis"
         fixture.rename(out)
@@ -154,12 +154,16 @@ def test_metric_preflight_and_exact_inputs(tmp_path, monkeypatch):
     cal = tmp_path / "cal.json"
     write(cal, {"relative_delay_seconds": .04, "translation_body_m": [0., 0., .01],
                 "quaternion_body_from_camera_xyzw": [0., 0., 0., 1.]})
+    # The runner analyzed this session with the same calibration, so its selection is reused.
+    summary = source / "analysis/summary.json"
+    write(summary, json.loads(summary.read_text()) | {
+        "assumed_delay_seconds": .04, "calibration_sha256": process_orbit.fingerprint(cal)})
     calls = []
 
     def run(stage, args, report, out):
         calls.append(stage)
         if stage == "sync":
-            assert args.coalesce_receive_times and args.relative_delay_seconds == .04
+            assert args.coalesce_receive_times and not args.source_clock and args.relative_delay_seconds == .04
             assert args.frame_csv == work / "selected_frames.csv"
             assert args.pose_csv == source / "poses.csv"
         if stage == "export":
@@ -280,3 +284,51 @@ def test_explicit_nerfstudio_directory(tmp_path, monkeypatch):
     monkeypatch.setattr(reconstruct.shutil, "which", lambda _: None)
     with pytest.raises(FileNotFoundError, match="ns-eval"):
         reconstruct.nerfstudio_command("ns-eval", tmp_path)
+
+
+def test_calibration_strategy_and_holdout_reach_the_sparse_stage(tmp_path, monkeypatch):
+    source = images(tmp_path / "photos")
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "test.jpg").write_bytes(b"shared")
+    cal = tmp_path / "cal.json"
+    camera = dict(width=960, height=720, fx=920., fy=920., cx=480., cy=360., k1=0., k2=0., p1=0., p2=0.)
+    write(cal, {"intrinsics": camera})
+    fake_stages(monkeypatch)
+    seen = {}
+
+    def sparse(src, out, stride, *, intrinsics, holdout):
+        seen.update(intrinsics=intrinsics, holdout=holdout)
+        return {"source": str(src), "model": 0, "holdout": {"registered": ["test.jpg"]}}
+
+    dataset = offline_colmap.dataset
+    monkeypatch.setattr(offline_colmap, "sparse", sparse)
+    monkeypatch.setattr(offline_colmap, "dataset", lambda s, m, o, *, holdout: seen.update(info=holdout) or dataset(s, m, o))
+    work = tmp_path / "work"
+    process_orbit.process(source, work, images_only=True, calibration=cal, holdout=shared)
+    assert seen == {"intrinsics": camera, "holdout": shared, "info": {"registered": ["test.jpg"]}}
+    (shared / "test.jpg").write_bytes(b"other")
+    with pytest.raises(ValueError, match="selection changed"):
+        process_orbit.process(source, work, images_only=True, calibration=cal, holdout=shared)
+
+
+def test_calibration_of_another_body_or_clock(tmp_path):
+    cal = tmp_path / "cal.json"
+    values = {"relative_delay_seconds": .1, "translation_body_m": [0., 0., .01], "rigid_body_id": 15,
+              "quaternion_body_from_camera_xyzw": [0., 0., 0., 1.], "pose_clock": "source"}
+    write(cal, values)
+    assert process_orbit.calibration_args(cal, 15)[-1] == "--source-clock"
+    with pytest.raises(ValueError, match="rigid body 15"):
+        process_orbit.calibration_args(cal, 3)
+    write(cal, {k: v for k, v in values.items() if k != "translation_body_m"})
+    with pytest.raises(ValueError, match="lacks translation_body_m"):
+        process_orbit.calibration_args(cal, 15)
+
+
+def test_failed_preparation_can_be_repeated_in_the_same_folder(tmp_path, monkeypatch):
+    source = tmp_path / "raw"
+    source.mkdir()
+    work = tmp_path / "work"
+    with pytest.raises(FileNotFoundError):
+        process_orbit.process(source, work)
+    assert not any(work.iterdir())
