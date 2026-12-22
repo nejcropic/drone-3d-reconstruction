@@ -16,7 +16,8 @@ flowchart LR
     A --> D
     D --> E[Izbor slik + COLMAP]
     E --> F[Splatfacto<br/>vizualni model]
-    E --> G[Sim3 v OptiTrack<br/>mreža za MuJoCo]
+    E --> G[Sim3 v OptiTrack<br/>mreža: stereo, 2DGS, SuGaR, COLMAP]
+    G --> H[MuJoCo<br/>in primerjava 3 + 3]
 ```
 
 ## Stanje (0.2.0)
@@ -26,9 +27,12 @@ flowchart LR
 | Gonilnik Tello (SDK in native JPEG), Wi-Fi, OptiTrack NatNet | strojno preverjeno |
 | Nadzorovan let: vzlet, prevzem, meje prostora, LAND, ročna obnova | simulacija in prvi laboratorijski poskusi |
 | En krog okoli objekta | odprto: 17. 12. je lastni drift Tella presegel avtoriteto RC |
-| Offline rekonstrukcija (COLMAP, dataset, Splatfacto, MuJoCo) | redki model preverjen na arhivskih slikah, ostalo sintetično |
+| Izboljšan zajem (prilagodljiva hitrost, višine, ponovni zajem) | testi in simulacija, brez leta |
+| Kalibracija kamere, izbor slik, COLMAP | na posnetih letih in sintetičnih podatkih |
+| Mreža (`stereo`, `2dgs`, `sugar`, `colmap`), tekstura, MuJoCo, primerjava strategij | sintetični predmet z znano obliko; učenje na GPU še ni zagnano |
 
-Podrobnosti in naslednji koraki so v [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+Kaj je preverjeno in s čim, je v [PROJECT_READINESS.md](docs/PROJECT_READINESS.md), delo v laboratoriju po korakih v
+[LABORATORIJ.md](docs/LABORATORIJ.md), trenutna prioriteta v [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 
 ## Hiter zagon
 
@@ -66,8 +70,8 @@ src/drone_capture/      knjižnica; uvoz se nikoli ne poveže z dronom
 scripts/                vstopne točke: python -m scripts.<mapa>.<modul>
   flight/               physical_orbit, horizontal_hold
   diagnostics/          analiza poskusov, meje odziva RC, identifikacija dinamike
-  simulation/           offline oblet, obnova povezav, predvajanje
-  reconstruction/       COLMAP, Nerfstudio, Sim(3), izvoz MuJoCo
+  simulation/           oblet na modelu drona, trajektorije, obnova povezav
+  reconstruction/       kalibracija, COLMAP, Nerfstudio, Sim(3), mreža, MuJoCo, primerjave
 examples/               kratki primeri: dron, zajem, OptiTrack, hitrost JPEG
 docs/                   uporaba, arhitektura, varnost, meritve, laboratorijski zapisi
 tests/                  pytest s simuliranim SDK in NatNet
@@ -81,6 +85,9 @@ iz gita.
 | Dokument | Vsebina |
 |---|---|
 | [docs/UPORABA.md](docs/UPORABA.md) | vsi ukazi: OptiTrack, let, diagnostika, zajem, simulacija, rekonstrukcija |
+| [docs/LABORATORIJ.md](docs/LABORATORIJ.md) | celoten laboratorijski postopek, ukazi, merila, odpravljanje napak |
+| [docs/PROJECT_READINESS.md](docs/PROJECT_READINESS.md) | revizija, dokazi in sledljivost zahtev seminarja |
+| [docs/PREDLOGE.md](docs/PREDLOGE.md) | predloge tabel, slik, članka, predstavitve in videa |
 | [docs/PRVI_OBLET.md](docs/PRVI_OBLET.md) | operaterski postopek za nadzorovan oblet |
 | [docs/VARNOST_LETENJA.md](docs/VARNOST_LETENJA.md) | varnostna pravila, incidenti, obnova SDK |
 | [docs/DIAGNOSTIKA_DRIFTA.md](docs/DIAGNOSTIKA_DRIFTA.md) | protokol naslednjih fizičnih testov |

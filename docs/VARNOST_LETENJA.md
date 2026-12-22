@@ -130,7 +130,7 @@ potrditev in pristanek ob napaki.
 ### Nadzor enega kroga SDK
 
 [Postopek in ukazi](UPORABA.md#nadzorovani-fizični-oblet) veljajo izključno za
-en vodoravni krog z operaterjem. [Prvi fizični poskus](MERITVE.md#fizični-poskus-15-decembra-2026)
+en ali več vodoravnih krogov z operaterjem. [Prvi fizični poskus](MERITVE.md#fizični-poskus-15-decembra-2026)
 je pokazal neskladje smeri nosu in izračunanega zasuka. Pred ponovitvijo
 razjasni preslikavo osi na tleh. Pred vnosom VZLET preveri naslednje.
 
@@ -207,6 +207,15 @@ ali 20 s čakanja vodi v LAND. Let se konča, ko izmerjeni azimut preleti
 360° ali referenca (360° + 12°) poteče. Zamuda posameznega termina RC do
 0,2 s je pri obletu dovoljena (prejšnji ukaz velja dlje, pri ±20 največ
 približno 5 cm); večja zamuda vodi v LAND. Drugi preizkusi ohranijo 25 ms.
+**Možnosti leta** ne razširijo nobene meje. `--strategy improved` množi hitrost reference s faktorjem
+0,4 do 1,0 glede na napako položaja, zasuk in ostrino; nikoli ne preseže `speed_m_s`, meja 30 cm, čakanje in rok
+leta ostanejo. `--heights` in `heights_y_m` zahtevajo, da so vse višine v `y_bounds_m`; menjava višine poteka
+navpično na krogu, nikoli čez predmet. Pot, ki ne gre v `max_flight_seconds`, je zavrnjena pred vzletom.
+`--recapture` leti po krogu do manjkajočih odsekov in velja za isti predmet, središče in višine. Navpični odziv pri
+menjavi višine **ni izmerjen**, zato prve lete opravi z eno višino na let. `physical_orbit record`
+odpre video in OptiTrack, ne pošlje vzleta ali RC in traja največ 120 s, ker se Tello na tleh brez pretoka zraka segreva.
+Pri kalibraciji z dronom v roki snemi propelerje.
+
 RC je pri obletu omejen na 20 (Janov uspešni oblet je stalno letel LR 18–23, največ 26;
 `docs/lab/2026-12-17_flight20.md`), pristanek in fizična potrditev sta nespremenjena.
 Program ne zagotavlja zavorne poti ali varnega leta.

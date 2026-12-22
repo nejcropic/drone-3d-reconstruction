@@ -43,6 +43,7 @@ physical_orbit:
   direction: 1                # 1: naraščajoč atan2(Z - Zc, X - Xc), -1: padajoč
   height_reference: launch    # launch: height_y_m in y_bounds_m merjeno od telesa na vzletišču
   height_y_m: 0.85
+  # heights_y_m: [0.75, 0.95] # neobvezno: krog na vsaki višini v enem letu, če gre v max_flight_seconds
   nose_axis: "-Z"             # os telesa TELLO_RB v smeri nosu; preveri na tleh (heading_error_deg)
 
   # Prostor leta. Kvader za središče drona in valj okoli predmeta.

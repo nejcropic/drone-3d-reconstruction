@@ -168,3 +168,18 @@ def comparison_menu(root, *, hold=False):
         print(str(error), file=sys.stderr)
         return
     subprocess.run([sys.executable, *args], cwd=root, check=True)
+
+
+def session_tool_menu(root, module, groups, output_label, output_name):
+    """groups maps command options to prompts; an empty option passes the folders as positional arguments."""
+    try:
+        args = []
+        for option, prompt in groups.items():
+            args += [*([option] if option else []), *session_paths(root, prompt)]
+        output = path_from(root, text(output_label, new_output(root, output_name)))
+    except Cancelled:
+        return
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return
+    subprocess.run([sys.executable, "-m", module, *args, "--output", str(output)], cwd=root, check=True)

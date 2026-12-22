@@ -47,6 +47,9 @@ def main(root: Path = ROOT) -> None:
     def simulate_orbit() -> None:
         run_measurement("scripts.simulation.acquire_orbit", str(new_output(root, "simulation")), "--compare")
 
+    def compare_trajectories() -> None:
+        run_measurement("scripts.simulation.compare_trajectories", str(new_output(root, "trajectories")))
+
     run_menu("Meritve in zajem", {
         "Načrt poti v CSV – brez povezave": partial(save_trajectory, root),
         "Preveri OptiTrack – pasivni sprejem": partial(run_measurement, "examples.optitrack.check_optitrack"),
@@ -59,6 +62,9 @@ def main(root: Path = ROOT) -> None:
             run_measurement, "scripts.flight.horizontal_hold", "--launch-return"),
         "Načrt fizičnega obleta – brez povezave": partial(run_measurement, "scripts.flight.physical_orbit", "plan"),
         "Preveri oblet – na tleh": partial(run_measurement, "scripts.flight.physical_orbit", "preflight", "--physical"),
+        "Posnemi video in poze za kalibracijo kamere – na tleh, brez vzleta": partial(
+            run_measurement, "scripts.flight.physical_orbit", "record", "--physical"),
+        "Primerjaj trajektorije zajema – brez povezave": compare_trajectories,
         "Simulirani oblet – primerjava strategij": simulate_orbit,
         "Preveri stanje Tella – na tleh": partial(run_measurement, "examples.capturing.check_drone_status"),
         "Zajemi serijo slik s Tellom – na tleh": partial(run_measurement, "examples.capturing.automate_capture"),

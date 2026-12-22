@@ -14,6 +14,7 @@ pravila: [VARNOST_LETENJA.md](VARNOST_LETENJA.md#nadzor-enega-kroga-sdk).
 | Regulator na modelu odziva tega drona (FB+10: 1,29 cm/s na RC, τ 1,3 s, zamik 0,29 s) z driftom 8,5 cm/s ob prevzemu | offline: umiritev v 7–9 s, največji odmik 16–20 cm, napaka v krogu ≤ 11 cm, krog 360° |
 | LR odziv | **ni izmerjen.** Model: LR = FB, LR mrtvo območje ±4 in LR 2× FB uspejo; LR ≤ 0,6× FB pristane brez kroga |
 | Fizični let | 17. 12.: štirje poskusi obleta, en prevzem (`flight20`), noben krog. Drift Tella je presegel avtoriteto RC ([zapis](lab/2026-12-17.md#poskusi-obleta-17-12-iz-operaterskega-postopka)) |
+| Izboljšana strategija, višine, ponovni zajem | pytest in simulacija na modelu tega drona; brez leta |
 
 Prejšnja privzeta preslikava (Janov model) je bila za ta dron približno 7,6× prešibka.
 V modelu je to povzročilo nasičeno nihanje do 7 cm z ukazi ±10. Stari način `--launch-recovery`
@@ -26,7 +27,9 @@ je držal vzletišče z RC ±4, kar 8–9 cm/s drifta ne premaga. Oboje je nadom
 - Kvader `x_bounds_m`, `z_bounds_m` (zdaj ±1,25 m okoli predmeta) mora biti
   prost do tal. Valj `object_radius_m + clearance_m` (0,37 m) zajema predmet
   s stojalom.
-- **Vzletišče:** približno 0,85 m od središča predmeta po diagonali kvadra, nos
+- **Podstavek:** kamera gleda 14° navzdol. Pri višini 0,85 m vidi na mestu predmeta samo pas 0,43 do 0,93 m nad telesom
+  na vzletišču (`visible_object_y_m` v načrtu). Predmet mora stati v tem pasu ([izmera](lab/2026-12-21_kalibracija_na_letih.md)).
+- **Vzletišče:** približno 0,8 do 0,85 m od središča predmeta po diagonali kvadra, nos
   proti središču. Pri sedanjem središču (X −0,6102, Z −1,9584) so možne točke
   (−1,21; −2,56), (−0,01; −2,56), (−1,21; −1,36) ali (−0,01; −1,36).
   Program zahteva LAND, ko krog možnega dotika (|v|·T + rezerva, pri 10 cm/s
@@ -53,7 +56,8 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.flight.physical_orbit f
 
 Pri driftu, kakršen je bil 17. 12., uporabi zadnji ukaz z `--accept-takeoff-drift`.
 Program na ACK vzleta čaka do 15 s (po tem Tello brez ukazov sam pristane) in ne
-pristane zaradi napovedanega dotika. LAND sproži šele dejanska meja kvadra ali valja.
+pristane zaradi napovedanega dotika. V simulaciji osmih smeri drifta uspe brez zastavice 8/8 prevzemov pri 5 cm/s, 5/8 pri 8,5 cm/s in nobeden pri 12 cm/s, z
+zastavico pa vsaj 7/8 do 16 cm/s ([simulacija](lab/2026-12-22_simulacije_in_rekonstrukcija.md)). LAND sproži šele dejanska meja kvadra ali valja.
 Po ACK regulator drži izmerjeno pozo in nato radialno prileti na najbližjo točko
 kroga, ne nazaj na vzletišče, ker to ne bi prineslo ničesar razen časa.
 Ostanejo operater, sledenje, baterija, kvader, valj, umiritev in rok leta.
@@ -110,6 +114,7 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.analyze_
 uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_orbit tmp/first-orbit-01 tmp/first-orbit-01-model
 ```
 
+Izboljšana strategija, dve višini in ponovni zajem so v [LABORATORIJ.md](LABORATORIJ.md#6-primerjalni-poskus-3-osnovne-in-3-izboljšane-ponovitve-let).
 Profili `visual`, `metric` in `full` so opisani v [UPORABA.md](UPORABA.md#offline-rekonstrukcija).
 
 ## 9. Odprto za fizično validacijo
@@ -121,6 +126,7 @@ Profili `visual`, `metric` in `full` so opisani v [UPORABA.md](UPORABA.md#offlin
    desno. Šele z izmerjenim razmerjem LR/FB popravi stolpec LR v odzivu
    (lokalna preslikava), ne meje RC.
 2. **Drift med vzletom** ([zapis 17. 12.](lab/2026-12-17.md#poskusi-obleta-17-12-iz-operaterskega-postopka), [diagnostika](DIAGNOSTIKA_DRIFTA.md)) je trenutna blokada. Projekcija dotika temelji na treh spustih.
-3. Časovni zamik kamere in odmik kamere nista izmerjena (metrična poravnava).
+3. Zamik videa je iz dveh letov ocenjen na 0,10 s. Odmik kamere od telesa še ni izmerjen; postopek s tablo je v
+   [LABORATORIJ.md](LABORATORIJ.md#3-kalibracija-kamere-dron-v-roki-brez-vzleta).
 4. Zamuda RC pri videu v 260 s letu: dovoljeno 0,2 s; preveri `rc.csv` po letu.
 5. ACK vzleta: 4,0 s, 5,7 s in več kot 8 s. Rok 8 s je ostal nespremenjen.

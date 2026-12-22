@@ -1,6 +1,6 @@
 # Trenutno stanje projekta
 
-Posodobljeno 17. decembra 2026 (verzija 0.2.0). Kratek vstopni dokument za nadaljevanje
+Posodobljeno 22. decembra 2026. Kratek vstopni dokument za nadaljevanje
 dela. Uporaba je v [README](README.md) in [docs/UPORABA.md](docs/UPORABA.md), pravila
 dela v [AGENTS.md](AGENTS.md).
 
@@ -28,7 +28,9 @@ nato oblet. **Blokada je lastni drift Tella**, ne regulator:
 - Oblet uporablja RC ±20, Kp 1,5, Kd 1,0 (`physical_orbit.controller` v `config.yaml`; izbrano na modelu, ne izmerjeno).
 - **Naslednji fizični korak:** [diagnostika drifta](docs/DIAGNOSTIKA_DRIFTA.md) T0–T3
   na tleh in mat podlagi po kalibraciji IMU. Oblet je smiseln šele, ko drift brez RC
-  ostane pod ~8 cm/s.
+  ostane pod ~8 cm/s. Celoten vrstni red je v [LABORATORIJ.md](docs/LABORATORIJ.md).
+- **Programska oprema za ostale korake je pripravljena:** kalibracija kamere, izboljšana strategija, izbor slik,
+  rekonstrukcija, MuJoCo in primerjava 3 + 3. Dokazi in omejitve: [PROJECT_READINESS.md](docs/PROJECT_READINESS.md).
 
 ## Kaj je preverjeno
 
@@ -39,24 +41,28 @@ nato oblet. **Blokada je lastni drift Tella**, ne regulator:
 | Fizični oblet: nadzor vzleta, prevzem, umiritev, meje, LAND, PRISTAL | pytest s simuliranim SDK/NatNet; 4 fizični poskusi brez kroga |
 | Projekcija dotika LAND (0,7 s + h/0,38 m/s) | dva izmerjena spusta |
 | Odziv FB: K 0,0129 m/s/RC, τ 1,30 s, zamik 0,29 s | en impulz FB+10 (15. 12.); LR ni identificiran |
-| Offline oblet, watchdog povezav, adaptivno napredovanje | samo simulacija |
-| COLMAP na Janovih slikah (30/30, 0,53 px), priprava dataseta | offline na realnih slikah |
-| Sim(3) poravnava, izvoz in trki MuJoCo | samo sintetični podatki |
+| Zamik videa 0,10 s, nagib kamere 14° navzdol | dva posneta leta ([analiza](docs/lab/2026-12-21_kalibracija_na_letih.md)) |
+| Regulator, izboljšana strategija, vzletišče, watchdog povezav | samo simulacija ([rezultati](docs/lab/2026-12-22_simulacije_in_rekonstrukcija.md)) |
+| Izbor slik in COLMAP (Janove slike 150/150, naši leti 100 %) | offline na posnetih letih |
+| Poravnava, mreža, tekstura, trki MuJoCo (odstopanje 0,8 mm) | sintetični predmet z znano obliko |
+| Učenje 2DGS | samo procesor v majhni ločljivosti; GPU ni bil na voljo |
 
 ## Odprto
 
 1. Vzrok drifta (podlaga, IMU, osvetlitev) in drift pod ~8 cm/s.
 2. Odziv LR in FB v obeh smereh pri |RC| 4–20 ter mrtvo območje.
 3. En celoten fizični krog z zapisom videa in poz.
-4. Časovni zamik kamere in odmik kamere od telesa (pogoj za metrično poravnavo).
-5. Učenje Splatfacto in gosta rekonstrukcija na lastnem zajemu.
-6. Native foto timeout med letom (vzrok neznan); video zajem je trenutna pot.
+4. Kalibracija kamere s tablo ChArUco (odmik od telesa in notranji parametri).
+5. Učenje Splatfacto in 2DGS na GPU; SuGaR in COLMAP s CUDA nista bila zagnana.
+6. Predmet s teksturo na podstavku v vidnem pasu kamere; v dosedanjih letih predmeta ni v kadru.
+7. Native foto timeout med letom (vzrok neznan); video zajem je trenutna pot.
 
 ## Kje je kaj
 
 | Naloga | Dokument |
 |---|---|
 | Ukazi in meniji | [docs/UPORABA.md](docs/UPORABA.md) |
+| Delo v laboratoriju po korakih | [docs/LABORATORIJ.md](docs/LABORATORIJ.md) |
 | Operaterski postopek obleta | [docs/PRVI_OBLET.md](docs/PRVI_OBLET.md) |
 | Spremembe leta, pristanka, watchdoga ali cleanupa | **[docs/VARNOST_LETENJA.md](docs/VARNOST_LETENJA.md)** |
 | Moduli, API, protokoli, časovni model | [docs/ARHITEKTURA.md](docs/ARHITEKTURA.md) |

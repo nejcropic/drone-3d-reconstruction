@@ -1,5 +1,39 @@
 # Changelog
 
+## Neizdano
+
+### Dodano
+- Kalibracija kamere `calibrate_camera` (`board`, `run`, `check`, `flight`): notranji parametri,
+  lega kamere na telesu in zamik videa iz enega posnetka table ChArUco. Način `physical_orbit record`
+  posname video in poze na tleh, brez vzleta.
+- Izboljšana strategija zajema (`fly --strategy improved`): hitrost reference se zmanjša pri slabem
+  sledenju, zasuku ali ostrini, nikoli ne preseže načrtovane. `--heights` izbere višine leta,
+  `--recapture` posname samo manjkajoče odseke. Privzeto obnašanje leta je nespremenjeno.
+- `merge_sessions` združi lete istega predmeta (višine, ponovni zajem) v eno sejo.
+- Izbor slik z enim razlogom na sličico (`views.csv`), območjem predmeta, osvetlitvijo, ostrino in
+  seznamom manjkajočih pogledov. Enakomeren izbor ostane kot osnovna strategija (`--strategy interval`).
+- Metoda za mrežo je nastavljiva v `config.yaml` (`reconstruction.mesh_method`): `stereo`, `2dgs`,
+  `sugar`, `colmap`. Ista delovna mapa lahko primerja več metod.
+- Izvoz za MuJoCo: izločen in zaprt predmet, tekstura iz fotografij, več konveksnih trkovnih delov,
+  preizkus stika. `evaluate_mesh` primerja mrežo s CAD.
+- `compare_strategies` za ponovljene poskuse z vnaprej določenimi merili; metrike leta v `summary.json`.
+- Skupne testne slike (`--holdout`) in delitev slik brez skoraj enakih sosedov med učnim in testnim naborom.
+- Simulacija `physical_orbit_sim` poganja pravi krmilni klic na modelu tega drona; `compare_trajectories`
+  primerja poti s 3D prikazom; `render_orbit` izriše zapis z znanim predmetom.
+- Dokumenti [LABORATORIJ](docs/LABORATORIJ.md), [PREDLOGE](docs/PREDLOGE.md) in [PROJECT_READINESS](docs/PROJECT_READINESS.md).
+
+### Spremenjeno
+- **`run_physical_orbit.bat` ima nove številke:** 3 je zdaj posnetek na tleh, 4 osnovni let, 5 izboljšani let.
+- `flight.csv` ima stolpec `speed_scale`.
+- `plan` izpiše vidni pas predmeta (`visible_object_y_m`) in zavrne pot, ki ne gre v čas leta.
+- Poravnava uporablja gladko izvorno uro OptiTracka, kadar je z njo izmerjena kalibracija.
+
+### Popravljeno
+- `identify_dynamics` je iskal časovno konstanto samo do 1,0 s, izmerjena je 1,3 s.
+- `analyze_orbit_drift` ne odpove več pri vrsticah brez sledenja.
+- Neuspela priprava rekonstrukcije pusti delovno mapo prazno, da ukaz lahko ponoviš.
+- Napačna globinska slika ne ustvari več polne prostornine; izločanje predmeta iz šumne mreže ne porabi več vsega pomnilnika.
+
 ## 0.2.0 – 2026-12-17
 
 Prva stabilna verzija po laboratorijskih poskusih 15. in 17. decembra.

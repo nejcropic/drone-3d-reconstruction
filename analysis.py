@@ -12,7 +12,7 @@ from rich.text import Text
 from drone_capture.analysis._trajectory_chart import write_trajectory
 from drone_capture.analysis.orbits import compare_orbits as export_orbit_comparison, discover_orbits
 from drone_capture.ui._launcher import run_menu, run_python
-from drone_capture.ui.workflow_menu import comparison_menu, reconstruction_menu
+from drone_capture.ui.workflow_menu import comparison_menu, reconstruction_menu, session_tool_menu
 
 
 ROOT = Path(__file__).resolve().parent
@@ -82,7 +82,14 @@ def main(root: Path = ROOT) -> None:
         "Primerjava posnetkov": "examples.capturing.compare_captures",
         "Primerjava obletov": partial(compare_orbits, root),
         "3D-rekonstrukcija – nov ali obstoječ workflow": partial(reconstruction_menu, root),
+        "Združi lete istega objekta v eno sejo": partial(
+            session_tool_menu, root, "scripts.reconstruction.merge_sessions",
+            {"": "Mape letov (loči s podpičjem)"}, "Nova mapa seje", "merged"),
         "Primerjava rekonstrukcijskih workflowov": partial(comparison_menu, root),
+        "Primerjava osnovne in izboljšane strategije": partial(
+            session_tool_menu, root, "scripts.reconstruction.compare_strategies",
+            {"--baseline": "Workflowi osnovne strategije (loči s podpičjem)",
+             "--improved": "Workflowi izboljšane strategije (loči s podpičjem)"}, "Nova mapa primerjave", "strategies"),
         "Analiza kratkih preizkusov regulatorja": partial(comparison_menu, root, hold=True),
         "Predvajaj arhivski zapis obleta": partial(replay_archive, root),
     }, root)

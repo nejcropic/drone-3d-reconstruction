@@ -93,3 +93,18 @@ def test_visual_menu_configures_quick_training(tmp_path, monkeypatch):
             selections=["Mapa fotografij", "Vizualni – Gaussian splatting"])
     command = menu.reconstruction_command(tmp_path)
     assert command[-2:] == ["--train-iterations", "1000"]
+
+
+def test_strategy_menu_passes_both_groups_and_stops_on_a_missing_folder(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda command, **k: calls.append(command[1:]))
+    for name in ("b1", "b2", "i1"):
+        (tmp_path / name).mkdir()
+    groups = {"--baseline": "baseline", "--improved": "improved"}
+    prompts(monkeypatch, texts=["b1; b2", "i1", "tmp/out"])
+    menu.session_tool_menu(tmp_path, "tool", groups, "output", "strategies")
+    assert calls == [["-m", "tool", "--baseline", str(tmp_path / "b1"), str(tmp_path / "b2"),
+                      "--improved", str(tmp_path / "i1"), "--output", str(tmp_path / "tmp/out")]]
+    prompts(monkeypatch, texts=["b1; missing"])
+    menu.session_tool_menu(tmp_path, "tool", groups, "output", "strategies")
+    assert len(calls) == 1

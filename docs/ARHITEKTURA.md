@@ -1,6 +1,6 @@
 # Arhitektura in tehnične omejitve
 
-Posodobljeno 17. decembra 2026 (0.2.0). Za uporabo in ukaze glej [navodila](UPORABA.md),
+Posodobljeno 22. decembra 2026. Za uporabo in ukaze glej [navodila](UPORABA.md),
 za trenutno prioriteto [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 
 ## Razdelitev kode
@@ -13,15 +13,18 @@ za trenutno prioriteto [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
   YAML in konstruktor `OptiTrackDriver` uporabljata ista pravila iz `validation.py`.
   YAML `drone.min_battery_percent` se preslika v argument `min_battery`. Neobvezni
   `drone.camera_quality` (privzeto 1) firmware ignorira.
-- `capture/`: fotografije, serije, background zajem in merilni postopki.
+- `capture/`: fotografije, serije, background zajem, merilni postopki in `calibration.py`
+  (lega kamere na telesu in zamik videa, branje `calibration.json`).
 - `storage/`: CSV, združljivost starih metapodatkov, seje, slike in zapis analiz.
-- `analysis/`: statistika in SIFT/RANSAC poravnava, strukturirani rezultati.
+- `analysis/`: statistika in SIFT/RANSAC poravnava, strukturirani rezultati, `selection.py` (izbor slik
+  z razlogi) in `flight_metrics.py` (sledenje, nasičenje, perioda zanke).
 - `ui/`: questionary, Rich, izbira ROI in prikaz rezultatov.
 - `flight/`: letalna logika brez strojnih uvozov ob nalaganju. `optitrack_hold.py`
   (omejena povratna zanka OptiTrack in preslikava LR/FB), `horizontal_hold_math.py`
   (PD, meje, projekcija dotika, identificiran odziv FB), `handoff_velocity.py` in
   `launch_handoff.py` (hitrost in prevzem po vzletu), `orbit_launch.py` (nadzor
-  vzleta in umiritve), `orbit_recording.py` (neprekinjen zapis leta).
+  vzleta in umiritve), `orbit_path.py` (krogi po višinah, manjkajoči odseki, vidni pas kamere,
+  prilagodljiva hitrost), `orbit_recording.py` (neprekinjen zapis leta).
 - `examples/drone`, `examples/capturing`, `examples/optitrack`, `examples/test_speed`:
   zagonski primeri brez argumentov ukazne vrstice.
 - `scripts/`: vstopne točke CLI, razdeljene po namenu: `flight/` (fizični oblet,
@@ -228,7 +231,9 @@ Operator potrdi pristanek znotraj kontekstov gonilnika in Wi-Fi.
 | Polna vrsta | V primerjalni simulaciji prekine poskus. Pri fizičnem zajemu štejemo izpuščene zapise in ohranimo druge tokove. |
 | Vsi pogledi in vse poze | Merilo popolnosti simulacije. Redka rekonstrukcija potrebuje vsaj tri slike in lahko uporabi tudi slike brez poze. |
 
-Prvi del je radialni prihod, drugi 120 tetiv z usklajenim zasukom navznoter.
+Prvi del je radialni prihod, drugi tetive po 3° z usklajenim zasukom navznoter, po en krog na višino
+(`orbit_path.ring_waypoints`). `AdaptiveSpeed` pri izboljšani strategiji množi hitrost reference z najslabšo od treh
+mehkih pripadnosti (napaka položaja 4–10 cm, zasuk 3–8°, relativna ostrina), z dolnjo mejo, ki še pusti dovolj časa do roka.
 Hitrost je omejena tudi z zasukom. Vodoravno hitrost preverimo z rešitvijo
 lokalne matrike ali Janovega modela za tangento vzdolž osi Z telesa pri RC ±10.
 Vir zapišemo v `response_source`. Omejitev ne
@@ -250,12 +255,30 @@ izmerjeno pozo, napake, telemetrijo in stanje ob vsakem koraku. Surov zapis
 `orbit_completed` pomeni najmanj 360° neto izmerjenega zasuka položaja okoli
 objekta v načrtovani smeri. `reference_completed` meri samo konec reference.
 Pri enakih časih prejema ohrani zadnjo pozo ali neveljavno oviro za interpolacijo.
-Izloči poškodovane datoteke in identične kopije. V vsakem sektorju po 5°
-izbere največjo pozitivno varianco Laplaceovega odziva. Slike brez ujemanja
-tekmujejo ločeno v do 36 skupinah po vrstnem redu. Pokritost je 360° minus
+Vsaka sličica dobi natanko eno odločitev v `views.csv`: poškodovana, dvojnik, zunaj vodenja, predmet zunaj kadra,
+slaba osvetlitev, premalo značilk, neostra glede na sosede, odvečna ali izbrana. Ostrina je Laplaceov odziv, deljen s kontrastom v
+območju predmeta, zato svetloba nanjo ne vpliva. Na vsak korak 5° in višino 10 cm ostane najostrejša; pri kratkem loku se korak
+zmanjša, da ima COLMAP dovolj prekrivanja. `missing_views` našteje azimute za ponovni zajem. Pokritost je 360° minus
 največja vrzel med izbranimi azimuti. Ostrina in število slik ne zagotavljata
 uspešne registracije. COLMAP posebej vrne registrirane slike, točke in napako
 reprojekcije. Brez kalibracije ne izvažamo domnevno metričnih poz kamere.
+
+## Rekonstrukcija
+
+`process_orbit` vodi faze in njihovo ponovno uporabo, `reconstruct` izvede eno fazo. Vsi rezultati so v `reconstruction/quality.json`.
+
+- **Kalibracija** (`calibration.json`): notranji parametri OPENCV, `translation_body_m`, `quaternion_body_from_camera_xyzw`,
+  `relative_delay_seconds` in ura (`pose_clock`), na kateri zamik velja. Faza `sync` uporabi isto uro. Druga identiteta telesa je zavrnjena.
+- **COLMAP** uporablja samo slike in izmerjene notranje parametre; do 120 slik primerja vse pare, nad tem sosede po krogu. Poze OptiTracka
+  vstopijo šele v `align` (Sim(3)), zato je ostanek poravnave neodvisna kontrola ([primerjava](lab/2026-12-22_simulacije_in_rekonstrukcija.md)).
+- **Združene seje** (`merge_sessions`) imajo skupno časovno os s premorom 1 s, prek katerega se poze ne interpolirajo. Razlika med uro
+  sprejema in izvorno uro je v vseh delih enaka, zato velja ista kalibracija.
+- **Mreža:** `mesh_methods` izbere postopek; vsi zapišejo `mesh.ply` v koordinatah COLMAP. `stereo_dense` (rektificirani pari, SGBM, preverjanje med
+  pogledi) in `gaussian_2dgs` (globina iz izrisanih Gaussov) uporabljata isto zlivanje `surface_fusion` (TSDF v izrezu). Voksel je poln brez meritve samo,
+  če ga zakrivata vsaj dva pogleda in ga noben ne vidi praznega.
+- **Izvoz** (`offline_mesh`, `texture`): izrez, največja povezana površina, zaprtje lukenj, poenostavitev, tekstura iz fotografij, CoACD konveksni deli, MJCF
+  statičnega telesa brez izmišljene mase. `validate` preveri mere, položaj in stik kroglice.
+- **Maske** predmeta za COLMAP niso uporabljene: ozadje s teksturo pomaga registraciji, predmet pa se loči z metričnim izrezom.
 
 ## Offline integracija obleta in zajema
 

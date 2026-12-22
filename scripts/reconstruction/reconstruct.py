@@ -120,7 +120,7 @@ def run(stage, args, report, out):
             raise ValueError("No held-out test images in dataset.")
         path = out / "metrics.json"
         subprocess.run([nerfstudio_command("ns-eval", args.nerfstudio_bin), "--load-config", work / report["train"]["config"],
-                        "--output-path", path], check=True)
+                        "--render-output-path", out / "renders", "--output-path", path], check=True)
         metrics = json.loads(path.read_text(encoding="utf-8"))["results"]
         if not all(isinstance(metrics.get(k), (int, float)) and math.isfinite(metrics[k])
                    for k in ("psnr", "ssim", "lpips")):

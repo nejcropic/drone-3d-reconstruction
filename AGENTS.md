@@ -29,6 +29,11 @@ uv run --locked --with pycolmap==4.2.1 python -m scripts.reconstruction.process_
 | Horizontal PD, flight volume, LAND projection, FB response fit | `src/drone_capture/flight/horizontal_hold_math.py` |
 | OptiTrack feedback and LR/FB response matrix | `src/drone_capture/flight/optitrack_hold.py` |
 | Tello SDK/native driver | `src/drone_capture/hardware/tello.py`, `_sdk.py`, `_photo.py` |
+| Orbit path, missing arcs, visible band, adaptive speed | `src/drone_capture/flight/orbit_path.py` |
+| Simulation of this aircraft with the real control callback | `scripts/simulation/physical_orbit_sim.py` |
+| Camera calibration, image selection | `src/drone_capture/capture/calibration.py`, `src/drone_capture/analysis/selection.py` |
+| Mesh methods and MuJoCo export | `scripts/reconstruction/mesh_methods.py`, `offline_mesh.py` |
+| Evidence per requirement, lab procedure | `docs/PROJECT_READINESS.md`, `docs/LABORATORIJ.md` |
 | Flight recording (CSV schema) | `src/drone_capture/flight/orbit_recording.py` |
 | Test doubles for Tello and NatNet | `tests/test_tello.py` (`FakeTello`), `tests/conftest.py` |
 | Latest physical evidence | `docs/lab/` (newest date first) |
