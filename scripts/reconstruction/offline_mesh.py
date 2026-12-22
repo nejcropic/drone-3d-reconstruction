@@ -23,6 +23,9 @@ def world_vertices(model, data, geom):
 
 def isolate(mesh, bounds):
     """Crop to the metric box and keep the largest connected component."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
     if bounds is not None:
         low, high = np.reshape(bounds, (2, 3))
         if not np.isfinite(bounds).all() or np.any(low >= high):
@@ -32,12 +35,17 @@ def isolate(mesh, bounds):
     mesh.remove_unreferenced_vertices()
     if not len(mesh.faces) or np.linalg.matrix_rank(mesh.vertices - mesh.centroid) < 3:
         raise ValueError("Empty or flat mesh after cropping.")
-    parts = mesh.split(only_watertight=False)
-    if len(parts) > 1:
-        largest = max(parts, key=lambda p: p.area)
-        dropped = sum(len(p.faces) for p in parts) - len(largest.faces)
-        return largest, {"components": len(parts), "dropped_face_fraction": dropped / len(mesh.faces)}
-    return mesh, {"components": 1, "dropped_face_fraction": 0.0}
+    # mesh.split() copies every component; a noisy surface with thousands of them exhausted 14 GB.
+    edges = mesh.edges_unique
+    graph = coo_matrix((np.ones(len(edges), bool), edges.T), shape=(len(mesh.vertices),) * 2)
+    components, label = connected_components(graph, directed=False)
+    if components == 1:
+        return mesh, {"components": 1, "dropped_face_fraction": 0.0}
+    face_label = label[mesh.faces[:, 0]]
+    keep = face_label == np.bincount(face_label, mesh.area_faces).argmax()
+    mesh.update_faces(keep)
+    mesh.remove_unreferenced_vertices()
+    return mesh, {"components": int(components), "dropped_face_fraction": float(1 - keep.mean())}
 
 
 def close_holes(mesh):

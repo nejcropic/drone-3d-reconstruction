@@ -10,6 +10,7 @@ import pytest
 
 from drone_capture.config import load_reconstruction_config
 from scripts.reconstruction import mesh_methods, process_orbit, reconstruct
+from scripts.reconstruction.offline_mesh import isolate
 from scripts.reconstruction.surface_fusion import View, fuse, metric_views, to_colmap
 
 ALIGNMENT = {"scale_m": 0.4, "rotation": [[0, 0, 1], [1, 0, 0], [0, 1, 0]], "translation_m": [1.0, 2.0, 3.0],
@@ -53,8 +54,23 @@ def test_fusion_recovers_a_sphere_from_depth():
     vertices, faces, info = fuse(views, depth, [*(target - 0.13), *(target + 0.13)], grid=52)
     distance = np.linalg.norm(vertices - target, axis=1)
     assert abs(distance.mean() - radius) < 0.001 and distance.std() < info["voxel_m"] / 2
+    # One wrong depth map hides free space that a single other view sees; that is no solid volume.
+    few = [views[0], views[4], views[8]]
+    noisy, _, _ = fuse(few, lambda view: np.full(view.size[::-1], 0.4) if view is few[0] else depth(view),
+                       [*(target - 0.13), *(target + 0.13)], grid=52)
+    assert np.median(np.abs(np.linalg.norm(noisy - target, axis=1) - radius)) < info["voxel_m"]
     with pytest.raises(ValueError, match="No surface"):
         fuse(views, lambda view: np.zeros(view.size[::-1]), [*(target - 0.13), *(target + 0.13)], grid=20)
+
+
+def test_isolation_keeps_the_largest_surface_not_the_most_faces():
+    trimesh = pytest.importorskip("trimesh")
+    pytest.importorskip("scipy")
+    table = trimesh.creation.box((1, 1, 0.1))
+    speck = trimesh.creation.icosphere(3, 0.01).apply_translation((0, 0, 1))
+    mesh, info = isolate(trimesh.util.concatenate([speck, table, speck.copy().apply_translation((0, 1, 0))]), None)
+    assert info["components"] == 3 and len(mesh.faces) == 12
+    assert mesh.extents == pytest.approx((1, 1, 0.1))
 
 
 def test_comparison_registers_rigidly_and_keeps_scale_error():

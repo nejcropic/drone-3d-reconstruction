@@ -51,7 +51,7 @@ def fuse(views, depth_of, bounds, *, grid=GRID, min_views=MIN_VIEWS):
     axes = [low[i] + voxel * np.arange(shape[i]) for i in range(3)]
     points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3).astype(np.float32)
     total, weight = np.zeros(len(points), np.float32), np.zeros(len(points), np.uint16)
-    hidden = np.zeros(len(points), bool)  # behind a measured surface
+    hidden = np.zeros(len(points), np.uint16)  # views that measured a surface in front
     truncation = TRUNCATION_VOXELS * voxel
     chunks = [slice(i, i + CHUNK) for i in range(0, len(points), CHUNK)]
 
@@ -66,7 +66,7 @@ def fuse(views, depth_of, bounds, *, grid=GRID, min_views=MIN_VIEWS):
         measured = depth[v[index].astype(np.int32), u[index].astype(np.int32)]
         distance = measured - z[index]
         known = (measured > 0) & (distance > -truncation)
-        hidden[chunk][index[(measured > 0) & ~known]] = True
+        hidden[chunk][index[(measured > 0) & ~known]] += 1
         index = index[known]
         total[chunk][index] += np.minimum(1.0, distance[known] / truncation)
         weight[chunk][index] += 1
@@ -77,8 +77,9 @@ def fuse(views, depth_of, bounds, *, grid=GRID, min_views=MIN_VIEWS):
             if depth is not None:
                 list(pool.map(lambda chunk: integrate(chunk, view, depth), chunks))
     # Volume that is only ever hidden counts as solid, which closes the surface like space carving.
+    # One noisy depth map must not create solid volume, nor override a view that saw free space.
     observed = weight >= min_views
-    field = np.where(observed, total / np.maximum(weight, 1), np.where(hidden, -1.0, np.nan)).reshape(shape)
+    field = np.where(observed, total / np.maximum(weight, 1), np.where((hidden >= min_views) & (total <= 0), -1.0, np.nan)).reshape(shape)
     if not observed.any() or not np.nanmin(field) < 0 < np.nanmax(field):
         raise ValueError("No surface inside the bounds. Check the metric bounds and the depth maps.")
     # NaN corners drop their cells: nothing is known there.
