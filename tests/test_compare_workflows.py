@@ -63,3 +63,26 @@ def test_reject_duplicate_and_nested_report(tmp_path):
         compare([a, a], tmp_path / "report")
     with pytest.raises(ValueError, match="separate"):
         compare([a], a / "report")
+
+
+def test_strategies_report_repetitions_criteria_and_missing_measurements(tmp_path):
+    from scripts.reconstruction import compare_strategies as study
+
+    folders = [fixture(tmp_path / name) for name in ("b1", "b2", "b3", "i1", "i2", "i3")]
+    for index, folder in enumerate(folders):
+        analysis = tmp_path / (folder.name + "-source") / "analysis/summary.json"
+        summary = json.loads(analysis.read_text())
+        rmse = [.06, .07, .08, .02, .03, None][index]
+        summary["flight_metrics"] = {"orbit_position_error_m": {"rmse": rmse}}
+        analysis.write_text(json.dumps(summary))
+    output = tmp_path / "study"
+    study.main(["--baseline", *map(str, folders[:3]), "--improved", *map(str, folders[3:]), "--output", str(output)])
+    report = json.loads((output / "strategies.json").read_text())
+    entry = report["metrics"]["orbit_position_rmse_m"]
+    assert entry["baseline"]["mean"] == pytest.approx(.07) and entry["improved"]["n"] == 2
+    assert entry["improved_is_better"] is True and entry["permutation_p"] == pytest.approx(.1)
+    assert entry["accepted"] == {"baseline": False, "improved": False}  # one improved flight has no measurement
+    assert report["metrics"]["chamfer_m"]["accepted"]["improved"] is None
+    assert any("dokončan" in w for w in report["warnings"])
+    assert (output / "strategies.html").is_file() and "RMSE položaja" in (output / "strategies.md").read_text()
+    assert study.permutation_p([1, 2, 3], [4, 5, 6]) == pytest.approx(.1)

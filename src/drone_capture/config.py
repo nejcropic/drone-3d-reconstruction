@@ -114,6 +114,31 @@ def load_offline_orbit_config(path: Path) -> dict:
     return settings
 
 
+RECONSTRUCTION_DEFAULTS = {
+    "mesh_method": "stereo", "colmap": "colmap", "nerfstudio_bin": None, "gsplat_python": None,
+    "surfel_iterations": 30000, "sugar_dir": None, "sugar_python": None, "max_faces": 20000,
+}
+
+
+def load_reconstruction_config(path: Path) -> dict:
+    """Mesh method and locations of external programs; missing keys take their defaults."""
+    section = _read_config(path).get("reconstruction") or {}
+    if not isinstance(section, dict) or set(section) - set(RECONSTRUCTION_DEFAULTS):
+        unknown = ", ".join(sorted(set(section) - set(RECONSTRUCTION_DEFAULTS))) if isinstance(section, dict) else section
+        raise ValueError(f"Neznane nastavitve v razdelku reconstruction: {unknown}")
+    settings = {**RECONSTRUCTION_DEFAULTS, **section}
+    methods = ("2dgs", "sugar", "stereo", "colmap")
+    if settings["mesh_method"] not in methods:
+        raise ValueError(f"reconstruction.mesh_method mora biti ena od vrednosti {', '.join(methods)}.")
+    for name in ("surfel_iterations", "max_faces"):
+        if type(settings[name]) is not int or settings[name] < 1:
+            raise ValueError(f"reconstruction.{name} mora biti pozitivno celo število.")
+    for name in ("colmap", "nerfstudio_bin", "gsplat_python", "sugar_dir", "sugar_python"):
+        if settings[name] is not None and not isinstance(settings[name], str):
+            raise ValueError(f"reconstruction.{name} mora biti pot v narekovajih ali null.")
+    return settings
+
+
 def load_wifi_config(path: Path) -> dict:
     config = _read_config(path)
     settings = config.get("wifi", {})

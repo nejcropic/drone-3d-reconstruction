@@ -52,6 +52,13 @@ def test_every_frame_gets_one_reason_and_the_sharpest_usable_view_wins():
     assert all(item["decision"] for item in items)
 
 
+def test_white_object_is_not_mistaken_for_overexposure():
+    items = [view(a, clipped_fraction=0.45 + 0.05 * (a % 2)) for a in range(0, 360, 5)]
+    items[7]["clipped_fraction"] = 0.9
+    selected, _ = select_views(items)
+    assert len(selected) == 71 and items[7]["decision"] == "bad_exposure"
+
+
 def test_short_arc_is_resampled_until_neighbouring_images_overlap():
     selected, settings = select_views([view(40 + k / 4) for k in range(100)])
     assert len(selected) >= 24 and settings.view_step_deg < 5

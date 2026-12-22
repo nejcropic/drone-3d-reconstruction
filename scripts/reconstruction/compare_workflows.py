@@ -54,6 +54,11 @@ def summarize(work):
     sync, align, export = (quality.get(key, {}) for key in ("sync", "align", "export"))
     validation, failure = quality.get("validate", {}), quality.get("failure", {})
     size = export.get("size_m", [None] * 3)
+    flight, dense = analysis.get("flight_metrics", {}), quality.get("dense", {})
+    orbit = {k: flight.get(k) or {} for k in ("orbit_position_error_m", "orbit_yaw_error_deg", "loop_period_s")}
+    reference = validation.get("reference_m")
+    # Written by scripts.reconstruction.evaluate_mesh against a CAD model.
+    geometry = optional(reconstruction / "export/geometry.json")
     return {
         "workflow": str(work), "source": manifest["input"]["source"],
         "synthetic": analysis.get("synthetic", result.get("synthetic")),
@@ -65,6 +70,14 @@ def summarize(work):
         "tracking_valid_fraction": analysis.get("tracking_valid_fraction"),
         "measured_sweep_deg": analysis.get("measured_sweep_deg"),
         "angular_coverage_deg": analysis.get("angular_coverage_deg"),
+        "orbit_position_rmse_m": orbit["orbit_position_error_m"].get("rmse"),
+        "orbit_yaw_rmse_deg": orbit["orbit_yaw_error_deg"].get("rmse"),
+        "settling_time_s": flight.get("settling_time_s"),
+        "loop_period_p95_s": orbit["loop_period_s"].get("p95"),
+        "longest_tracking_gap_s": flight.get("longest_tracking_gap_s"),
+        "battery_used_percent": flight.get("battery_used_percent"),
+        "median_selected_sharpness": analysis.get("median_selected_sharpness"),
+        "missing_views": len(analysis["missing_views"]) if analysis.get("missing_views") is not None else None,
         "saved_frames": result.get("saved_frames"), "selected_images": len(prepared["image_names"]),
         "registered_images": sparse.get("registered"),
         "registration_fraction": ratio(sparse.get("registered"), sparse.get("input")),
@@ -75,6 +88,13 @@ def summarize(work):
         "test_images": evaluation.get("test_images"),
         "test_set_sha256": test_signature(reconstruction / "dataset") if evaluation else None,
         "mesh_size_x_m": size[0], "mesh_size_y_m": size[1], "mesh_size_z_m": size[2],
+        "size_error_max_m": max(abs(a - b) for a, b in zip(size, reference)) if reference else None,
+        "mesh_method": dense.get("method"), "mesh_duration_s": dense.get("duration_s"),
+        "mesh_object_psnr_db": dense.get("object_psnr"), "mesh_object_ssim": dense.get("object_ssim"),
+        "sparse_duration_s": sparse.get("duration_s"), "train_duration_s": quality.get("train", {}).get("duration_s"),
+        "train_peak_gpu_memory_mb": quality.get("train", {}).get("peak_gpu_memory_mb"),
+        "chamfer_m": geometry.get("chamfer_m"), "f_score_2mm": geometry.get("f_score_2mm"),
+        "f_score_5mm": geometry.get("f_score_5mm"),
         "visual_faces": export.get("visual_faces"), "collision_faces": export.get("collision_faces"),
         "collision_probe": validation.get("collision_probe"),
         "independent_size_reference": validation.get("reference_m") is not None if validation else None,

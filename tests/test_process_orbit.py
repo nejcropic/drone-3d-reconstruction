@@ -174,6 +174,10 @@ def test_metric_preflight_and_exact_inputs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(reconstruct, "run", run)
     kwargs = dict(profile="metric", calibration=cal, bounds=[-1., -1., -1., 1., 1., 1.], size_m=[.12, .07, .04])
+    with pytest.raises(FileNotFoundError, match="COLMAP"):
+        process_orbit.process(source, work, colmap="no-such-colmap", **kwargs)
+    assert not work.exists()
+    kwargs["mesh_method"] = "stereo"
     process_orbit.process(source, work, **kwargs)
     assert calls == ["dataset", "sync", "align", "dense", "export", "validate"]
     (source / "poses.csv").write_text("changed poses")

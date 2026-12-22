@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 CHANNELS = ("lr", "fb", "ud", "yaw")
+TAU_GRID_S = np.arange(1, 51)*0.05  # this aircraft measured 1.3 s on 15 Dec
 FIELDS = tuple(f"rc_{name}" for name in CHANNELS)
 
 
@@ -93,7 +94,7 @@ def _fit(t, observations, start, stop, amplitude):
     """Grid search delay/tau; solve drift, initial position and gain linearly."""
     fits = []
     for delay in np.arange(21)*0.025:
-        for tau in np.arange(1, 21)*0.05:
+        for tau in TAU_GRID_S:
             h = amplitude*(_step_integral(t-start-delay, tau)-_step_integral(t-stop-delay, tau))
             X = np.column_stack((np.ones(len(t)), t, h))
             coef, _, rank, _ = np.linalg.lstsq(X, observations, rcond=None)
@@ -155,7 +156,7 @@ def identify(pose_csv, command_csv, *, source_clock=False):
         warnings.append("response too small relative to baseline noise")
     if result["improvement_over_drift"] < 0.5:
         warnings.append("model does not explain enough beyond constant drift")
-    if result["delay_s"] in (0., 0.5) or result["tau_s"] in (0.05, 1.):
+    if result["delay_s"] in (0., 0.5) or result["tau_s"] in (TAU_GRID_S[0], TAU_GRID_S[-1]):
         warnings.append("optimum on search-grid boundary")
     if result["near_delay_s"][1]-result["near_delay_s"][0] > 0.10 or result["near_tau_s"][1]-result["near_tau_s"][0] > 0.25:
         warnings.append("delay or time constant weakly constrained")

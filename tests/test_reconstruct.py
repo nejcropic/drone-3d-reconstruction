@@ -136,6 +136,7 @@ def test_external_stages(tmp_path, monkeypatch):
 def test_metric_export(tmp_path):
     trimesh = pytest.importorskip("trimesh")
     pytest.importorskip("mujoco")
+    pytest.importorskip("coacd")
     from scripts.reconstruction.offline_mesh import validate
 
     work, camera, _ = inputs(tmp_path)

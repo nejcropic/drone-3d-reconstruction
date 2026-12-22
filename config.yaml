@@ -86,6 +86,26 @@ simulation:
   deadline_seconds: 1800
 
 # ---------------------------------------------------------------------------
+# 3D-rekonstrukcija (analysis.py, scripts.reconstruction.process_orbit)
+# ---------------------------------------------------------------------------
+
+reconstruction:
+  # Metoda za mrežo. Zamenjaj jo in znova poženi isto delovno mapo: COLMAP in poravnava ostaneta,
+  # rezultat prejšnje metode se shrani za primerjavo.
+  #   2dgs    2D Gaussian Splatting (gsplat, GPU s CUDA)
+  #   sugar   SuGaR (ločen repozitorij in okolje, Linux ali WSL2 s CUDA)
+  #   colmap  gosta rekonstrukcija COLMAP (izvedba s CUDA)
+  #   stereo  stereo pari na procesorju, brez GPU
+  mesh_method: stereo
+  colmap: colmap              # ukaz na PATH ali celotna pot
+  nerfstudio_bin: null        # mapa Scripts/bin okolja Nerfstudio; null: PATH
+  gsplat_python: null         # python okolja z gsplat in CUDA, npr. okolja Nerfstudio
+  surfel_iterations: 30000    # iteracije učenja 2dgs
+  sugar_dir: null             # klon https://github.com/Anttwo/SuGaR
+  sugar_python: null          # python okolja sugar
+  max_faces: 20000            # največ trikotnikov vidne mreže
+
+# ---------------------------------------------------------------------------
 # Zajem slik na tleh (examples.capturing)
 # ---------------------------------------------------------------------------
 

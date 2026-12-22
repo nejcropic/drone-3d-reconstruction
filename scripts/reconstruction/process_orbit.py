@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from drone_capture.capture.calibration import EXTRINSIC_KEYS, load_calibration
+from drone_capture.config import load_reconstruction_config
 
 
 PROFILES = {
@@ -110,10 +111,34 @@ def prepare(source, work, *, images_only, delay, stride, strategy="views", calib
             "timestamped_images": count, "reused_sparse": reused}
 
 
+def select_mesh_method(reconstruction, method):
+    """Set the mesh of another method aside, so all methods share the same cameras and alignment."""
+    path = reconstruction / "quality.json"
+    report = load(path) if path.exists() else {}
+    current = report.get("dense", {}).get("method", "colmap" if "dense" in report else "external" if "export" in report else None)
+    if current in (None, method):
+        return
+    others = report.setdefault("other_meshes", {})
+    stages = ("dense", "export", "validate")
+    aside, back = reconstruction / f"mesh-{current}", reconstruction / f"mesh-{method}"
+    aside.mkdir()
+    others[current] = {s: report.pop(s) for s in stages if s in report}
+    for stage in others[current]:
+        (reconstruction / stage).rename(aside / stage)
+    for stage, result in others.pop(method, {}).items():
+        (back / stage).rename(reconstruction / stage)
+        report[stage] = result
+    if back.exists():
+        back.rmdir()
+    save(path, report)
+
+
 def process(source, work, *, profile="basic", images_only=False, selection_delay=None, stride=1,
             calibration=None, camera_csv=None, mesh=None, bounds=None, size_m=None, colmap="colmap",
-            train_iterations=None, nerfstudio_bin=None, strategy="views", holdout=None, dense_cpu=False):
-    from scripts.reconstruction import reconstruct
+            train_iterations=None, nerfstudio_bin=None, strategy="views", holdout=None, mesh_method="colmap",
+            gsplat_python=None, surfel_iterations=30000, sugar_dir=None, sugar_python=None, max_faces=20000,
+            known_height_m=None):
+    from scripts.reconstruction import mesh_methods, reconstruct
 
     source, work = Path(source).resolve(), Path(work).resolve()
     calibration = Path(calibration).resolve() if calibration else None
@@ -146,6 +171,9 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
                    or any(a >= b for a, b in zip(bounds[:3], bounds[3:]))
                    or len(size_m) != 3 or not all(math.isfinite(v) and v > 0 for v in size_m)):
         raise ValueError("Invalid metric crop or reference size.")
+    tools = {"colmap": colmap, "gsplat_python": gsplat_python, "sugar_dir": sugar_dir, "sugar_python": sugar_python}
+    if metric and not mesh:
+        mesh_methods.check(mesh_method, **tools)
     cal_args = calibration_args(calibration, session_body(source)) if metric and calibration else []
     config = {"source": str(source), "images_only": images_only, "selection_delay_seconds": selection_delay,
               "stride": stride, "strategy": strategy,
@@ -198,6 +226,7 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
     if metric:
         options = {"calibration_args": cal_args, "camera_csv": str(Path(camera_csv).resolve()) if camera_csv else None,
                    "mesh": str(Path(mesh).resolve()) if mesh else None, "bounds": list(bounds), "size_m": list(size_m),
+                   "known_height_m": known_height_m, "max_faces": max_faces,
                    "camera_sha256": fingerprint(Path(camera_csv)) if camera_csv else None,
                    "poses_sha256": fingerprint(source / "poses.csv") if not camera_csv else None,
                    "frames_sha256": fingerprint(work / "selected_frames.csv") if not camera_csv else None,
@@ -206,10 +235,13 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
             raise ValueError("Metric inputs changed; use a new work directory.")
         manifest["metric"] = options
         save(manifest_path, manifest)
+        select_mesh_method(reconstruction, "external" if mesh else mesh_method)
     stages = [s for s in PROFILES[profile] if not (s == "sync" and camera_csv or s == "dense" and mesh)]
     for stage in stages:
         report = load(quality) if quality.exists() else {}
         if stage in report:
+            if stage != "sparse" and not (reconstruction / stage).is_dir():
+                raise FileNotFoundError(f"Output of the completed stage {stage} is gone; use a new work directory.")
             print(f"Reuse completed stage: {stage}")
             continue
         args = [str(reconstruction), stage, "--images", str(images), "--stride", str(stride)]
@@ -227,9 +259,15 @@ def process(source, work, *, profile="basic", images_only=False, selection_delay
         if stage == "align" and camera_csv:
             args += ["--camera-csv", str(Path(camera_csv).resolve())]
         if stage == "dense":
-            args += ["--dense-cpu", "--bounds", *map(str, bounds)] if dense_cpu else ["--colmap", colmap]
+            args += ["--mesh-method", mesh_method, "--surfel-iterations", str(surfel_iterations),
+                     "--bounds", *map(str, bounds)]
+            for name, value in tools.items():
+                if value is not None:
+                    args += [f"--{name.replace('_', '-')}", str(value)]
         if stage == "export":
-            args += ["--bounds", *map(str, bounds)]
+            args += ["--bounds", *map(str, bounds), "--max-faces", str(max_faces)]
+            if known_height_m is not None:
+                args += ["--known-height-m", str(known_height_m)]
             if mesh:
                 args += ["--mesh", str(Path(mesh).resolve())]
         if stage == "validate":
@@ -249,14 +287,16 @@ def main(argv=None):
     parser.add_argument("--selection-delay", type=float, help="Default: measured delay from --calibration, else 0.")
     parser.add_argument("--stride", type=int, default=1)
     parser.add_argument("--train-iterations", type=int)
-    parser.add_argument("--nerfstudio-bin", type=Path)
     parser.add_argument("--holdout", type=Path, help="Folder with test images shared by all compared workflows.")
-    parser.add_argument("--dense-cpu", action="store_true", help="Stereo depth on the CPU instead of CUDA COLMAP.")
     for name in ("calibration", "camera-csv", "mesh"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--bounds", type=float, nargs=6)
     parser.add_argument("--size-m", type=float, nargs=3)
-    parser.add_argument("--colmap", default="colmap")
+    parser.add_argument("--known-height-m", type=float, help="Measured object height that corrects the metric scale.")
+    # Defaults come from the reconstruction section of config.yaml.
+    settings = load_reconstruction_config(Path("config.yaml"))
+    for name, value in settings.items():
+        parser.add_argument("--" + name.replace("_", "-"), default=value, type=int if type(value) is int else str)
     process(**vars(parser.parse_args(argv)))
 
 

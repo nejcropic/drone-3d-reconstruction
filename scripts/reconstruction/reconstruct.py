@@ -9,8 +9,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from drone_capture.capture.calibration import load_calibration
-from scripts.reconstruction import offline_colmap
+from scripts.reconstruction import mesh_methods, offline_colmap
 
+SPLATFACTO_ITERATIONS = 30000  # default of ns-train splatfacto
 STAGES = ("sparse", "dataset", "train", "gaussian", "evaluate", "dense", "sync", "align", "export", "validate")
 
 
@@ -52,6 +53,18 @@ def validate_visual_dataset(dataset):
     return counts
 
 
+def resume_training(work, iterations):
+    """Splatfacto options that continue the newest checkpoint of an interrupted training."""
+    total = iterations or SPLATFACTO_ITERATIONS
+    saved = [(int(path.stem.removeprefix("step-")) + 1, path) for path in work.glob("train-failed-*/**/step-*.ckpt")]
+    saved = [item for item in saved if item[0] < total]
+    if not saved:
+        return [] if iterations is None else ["--max-num-iterations", str(iterations)]
+    done, path = max(saved)
+    # Nerfstudio counts the limit from the loaded step.
+    return ["--load-dir", path.parent, "--max-num-iterations", str(total - done)]
+
+
 def run(stage, args, report, out):
     work = out.parent
     if stage == "sparse":
@@ -76,22 +89,24 @@ def run(stage, args, report, out):
         return {"frames": count, "matched": matched}
     if stage in ("dense", "dataset"):
         info = report["sparse"]
-        model = Path(info["model_path"]) if "model_path" in info else work / "sparse/sparse" / str(info["model"])
+        model = model_path(info, work)
         source = Path(info["source"])
         if stage == "dense":
-            return offline_colmap.dense(source, model, out, args.colmap)
+            return mesh_methods.build(args.mesh_method, source, model, work, out, report.get("align"), args.bounds,
+                                      colmap=args.colmap, gsplat_python=args.gsplat_python,
+                                      surfel_iterations=args.surfel_iterations, sugar_dir=args.sugar_dir,
+                                      sugar_python=args.sugar_python)
         return offline_colmap.dataset(source, model, out, holdout=info.get("holdout"))
     if stage == "train":
         require(dataset=report.get("dataset"))
         counts = validate_visual_dataset(work / "dataset")
         command = [nerfstudio_command("ns-train", args.nerfstudio_bin), "splatfacto",
                    "--data", work / "dataset", "--output-dir", out, "--vis", "tensorboard"]
-        if args.train_iterations is not None:
-            command += ["--max-num-iterations", str(args.train_iterations)]
-        subprocess.run(command, check=True)
+        resumed = resume_training(work, args.train_iterations)
+        usage = mesh_methods.run_measured(command + resumed)
         (config,) = out.rglob("config.yml")
         return {"config": str(config.relative_to(work)), "requested_iterations": args.train_iterations,
-                "split_counts": counts}
+                "split_counts": counts, "resumed": bool(resumed), **usage}
     if stage == "gaussian":
         subprocess.run(
             [nerfstudio_command("ns-export", args.nerfstudio_bin), "gaussian-splat", "--load-config", work / report["train"]["config"], "--output-dir", out],
@@ -127,8 +142,15 @@ def run(stage, args, report, out):
         if mesh is None:
             require(dense=report.get("dense"))
             mesh = work / "dense/mesh.ply"
-        return offline_mesh.export(mesh, report["align"], out, args.bounds)
+        info = report.get("sparse", {})
+        return offline_mesh.export(mesh, report["align"], out, args.bounds, faces=args.max_faces,
+                                   known_height=args.known_height_m,
+                                   photos=(Path(info["source"]), model_path(info, work)) if "source" in info else None)
     return offline_mesh.validate(work / "export/model.xml", report["export"], args.size_m, args.tolerance_m)
+
+
+def model_path(info, work):
+    return Path(info["model_path"]) if "model_path" in info else work / "sparse/sparse" / str(info["model"])
 
 
 def main(argv=None):
@@ -142,6 +164,13 @@ def main(argv=None):
     parser.add_argument("--nerfstudio-bin", type=Path)
     parser.add_argument("--session", type=Path, help="Use recorded images, frame times, poses and calibration.")
     parser.add_argument("--colmap", default="colmap")
+    parser.add_argument("--mesh-method", choices=mesh_methods.METHODS, default="colmap")
+    for option in ("gsplat-python", "sugar-dir", "sugar-python"):
+        parser.add_argument("--" + option)
+    parser.add_argument("--surfel-iterations", type=int, default=30000)
+    parser.add_argument("--max-faces", type=int, default=20000, help="Face limit of the visual mesh.")
+    parser.add_argument("--known-height-m", type=float,
+                        help="Measured object height that corrects the metric scale; check the other sides with --size-m.")
     parser.add_argument("--relative-delay-seconds", type=float)
     clock = parser.add_mutually_exclusive_group()
     clock.add_argument("--coalesce-receive-times", action="store_true")

@@ -30,7 +30,8 @@ def analyze(folder, *, step_s=0.5, window_s=0.25, rc_limit=None):
     poses = [r for r in _rows(folder / "poses.csv") if r["tracking_valid"] == "1"]
     t = np.array([float(r["received_monotonic_seconds"]) for r in poses])
     x, z = (np.array([float(r[k]) for r in poses]) for k in ("x_m", "z_m"))
-    flight, rc = _rows(folder / "flight.csv"), _rows(folder / "rc.csv")
+    # Rows without tracking have no yaw.
+    flight, rc = [r for r in _rows(folder / "flight.csv") if r["yaw"]], _rows(folder / "rc.csv")
     if not flight:
         raise ValueError("No closed-loop rows in flight.csv.")
     tf = np.array([float(r["time"]) for r in flight])

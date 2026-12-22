@@ -10,7 +10,7 @@ import pytest
 
 from scripts.reconstruction import offline_colmap
 
-from scripts.reconstruction import offline_mesh
+from scripts.reconstruction import offline_mesh, texture
 
 from scripts.reconstruction import process_orbit
 from scripts.reconstruction.synchronize_video import synchronize
@@ -50,6 +50,7 @@ def synthetic_session(folder):
 
 def test_geometry_pipeline(tmp_path, monkeypatch):
     trimesh = pytest.importorskip("trimesh")
+    pytest.importorskip("coacd")
     source = tmp_path / "session"
     centers = synthetic_session(source)
     cal = tmp_path / "cal.json"
@@ -58,8 +59,9 @@ def test_geometry_pipeline(tmp_path, monkeypatch):
     mesh = tmp_path / "box.ply"
     trimesh.creation.box(extents=[.3, .1, .175]).export(mesh)
     # Known analytic centers replace unavailable COLMAP; geometry downstream is real.
-    monkeypatch.setattr(offline_colmap, "sparse", lambda source, out, stride: {"source": str(source), "model": 0})
-    monkeypatch.setattr(offline_colmap, "dataset", lambda source, model, out: {"centers": centers})
+    monkeypatch.setattr(offline_colmap, "sparse", lambda source, out, stride, **_: {"source": str(source), "model": 0})
+    monkeypatch.setattr(offline_colmap, "dataset", lambda source, model, out, **_: {"centers": centers})
+    monkeypatch.setattr(texture, "bake", lambda *a: None)  # random images have no texture to project
     monkeypatch.setattr(offline_mesh, "validate", lambda *a: {"fixture_only": True})
     work = tmp_path / "work"
     report = process_orbit.process(source, work, profile="metric", calibration=cal, mesh=mesh,
@@ -73,7 +75,7 @@ def test_geometry_pipeline(tmp_path, monkeypatch):
     assert report["align"]["inlier_rmse_m"] < 1e-12
     assert report["export"]["size_m"] == pytest.approx([.12, .07, .04])
     assert report["export"]["center_m"] == pytest.approx([.01, 0., 1.02])
-    for name in ("model.xml", "visual.obj", "collision.obj"):
+    for name in ("model.xml", "visual.obj", "collision_00.obj"):
         assert (work / "reconstruction/export" / name).is_file()
     with (work / "reconstruction/sync/camera.csv").open() as stream:
         rows = {r["filename"]: r for r in csv.DictReader(stream)}

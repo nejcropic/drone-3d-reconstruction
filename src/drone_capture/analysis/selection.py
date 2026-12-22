@@ -16,6 +16,7 @@ SELECTED = "selected"
 NOMINAL_FOCAL_RATIO = 0.96
 MIN_VIEWS = 24
 MIN_STEP_DEG = 0.7  # finer steps only add near duplicates
+CLIPPED_MARGIN = 0.15  # above the median of the session
 
 
 @dataclass(frozen=True)
@@ -65,14 +66,20 @@ def frame_quality(gray, region=None):
     }
 
 
-def _reject(item, settings):
+def _exposure_limit(items, settings):
+    """A white or black object clips in every image; only images well above the session are badly exposed."""
+    clipped = [i["clipped_fraction"] for i in items if not i.get("rejected") and i.get("object_in_view") is not False]
+    return max(settings.max_clipped_fraction, float(np.median(clipped)) + CLIPPED_MARGIN) if clipped else 1.0
+
+
+def _reject(item, settings, max_clipped):
     if item.get("rejected"):
         return item["rejected"]
     if item.get("object_in_view") is False:
         return "object_out_of_view"
     if item["frozen_rows"] > settings.max_frozen_rows:
         return "corrupted"
-    if item["clipped_fraction"] > settings.max_clipped_fraction:
+    if item["clipped_fraction"] > max_clipped:
         return "bad_exposure"
     if item["features_per_mpx"] < settings.min_features_per_mpx:
         return "too_few_features"
@@ -97,8 +104,9 @@ def select_views(items, settings=SelectionSettings()):
 
 def _select_views(items, settings):
     usable = []
+    max_clipped = _exposure_limit(items, settings)
     for item in items:
-        item["decision"] = _reject(item, settings)
+        item["decision"] = _reject(item, settings, max_clipped)
         if item["decision"] is None:
             usable.append(item)
     posed = [i for i in usable if i["angle_deg"] is not None]

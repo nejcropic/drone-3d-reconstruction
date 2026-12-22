@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 from drone_capture.analysis._trajectory_chart import write_trajectory
+from drone_capture.analysis.flight_metrics import flight_metrics
 from drone_capture.analysis.selection import (SELECTED, SelectionSettings, frame_quality, missing_views,
                                                object_region, select_interval, select_views)
 from drone_capture.capture.calibration import load_calibration
@@ -214,7 +215,9 @@ def analyze(folder, output, *, delay=None, select_only=False, strategy="views", 
     output.mkdir(parents=True, exist_ok=False)
     result = {key: session.get(key) for key in ("synthetic", "landing_confirmed", "termination", "reference_completed")}
     try:
-        result.update(_tracking(folder, output, session["settings"]["center_xz_m"]))
+        center = session["settings"]["center_xz_m"]
+        result.update(_tracking(folder, output, center))
+        result["flight_metrics"] = flight_metrics(folder, rc_limit=session.get("rc_limit"), center_xz=center)
     except (OSError, KeyError, ValueError, ImportError) as error:
         result["tracking_error"] = repr(error)
     _select(folder, output, session, result, delay, strategy, intrinsics and intrinsics["fx"], count, source_clock)
