@@ -43,7 +43,7 @@ Med povezavo na Wi-Fi drona interneta ni, zato morajo biti vsi paketi že v pred
 - [ ] **Predmet z vidno, neponavljajočo se teksturo**, ne bel ali bleščeč. Najbolje 3D-natisnjen in polepljen, ker imaš potem
       referenčni CAD. Širina do 0,3 m (`object_radius_m: 0.15`).
 - [ ] **Podstavek**: predmet mora biti v pasu `visible_object_y_m` iz načrta. Pri višini leta 0,85 m in polmeru 0,6 m je to
-      0,43 do 0,93 m nad telesom drona na vzletišču. Predmet, ki stoji na tleh, kamera ne vidi.
+      0,43 do 0,93 m nad telesom drona na vzletišču, za par višin 0,75 in 0,95 m pa 0,53 do 0,83 m na obeh posnetkih. Predmet, ki stoji na tleh, kamera ne vidi.
 - [ ] Mat podlaga z izrazitim nepravilnim vzorcem pod celotnim območjem leta, vsaj 2 × 2 m, na tleh in ne na mizi.
 - [ ] Prost kvader ±1,25 m okoli predmeta in še 0,5 m okrog njega, na isti višini. Opazovalec, ljudje zunaj območja.
 - [ ] Enakomerna svetloba brez utripanja in neposrednega sonca. Za vse lete naj bo enaka.
@@ -62,7 +62,7 @@ Med povezavo na Wi-Fi drona interneta ni, zato morajo biti vsi paketi že v pred
 
 ## 3. Kalibracija kamere (dron v roki, brez vzleta)
 
-- [ ] Tablo postavi mirno v prostor OptiTracka. Zaženi snemanje in dron v roki počasi vodi 0,5 do 1 m pred tablo. Nagibaj ga
+- [ ] Tablo postavi mirno v prostor OptiTracka. Zaženi snemanje, dron drži pri miru, dokler se ne izpiše `Recording`, nato ga počasi vodi 0,5 do 1 m pred tablo. Nagibaj ga
       gor, dol, levo, desno in ga vrti okoli optične osi, vsaj ±15°. Pokrij tudi robove slike. Propelerje prej snemi.
 
   ```powershell

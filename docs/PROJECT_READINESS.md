@@ -5,7 +5,7 @@ Neodvisna revizija, 21. in 22. december 2026, veja `feature/full-project-readine
 | | |
 |---|---|
 | Začetni commit | `9db51cf` (main, 0.2.0): 711 testov uspešnih, 2 preskočena |
-| Končni commit | vrh veje; koda, na kateri so bili pognani spodnji preizkusi, je v `@CODE@` |
+| Končni commit | vrh veje; koda, na kateri so bili pognani spodnji preizkusi, je v `1b56865` |
 | Strojna oprema | ni bila uporabljena, noben ukaz za let ali preverjanje na tleh ni bil pognan |
 
 **Povzetek:** programska oprema za celotno pot od obleta do primerjave rezultatov obstaja in teče od začetka do konca na
@@ -92,7 +92,7 @@ Podrobnosti in ukazi: [kalibracija na letih](lab/2026-12-21_kalibracija_na_letih
 | Preizkus | Podatki | Rezultat |
 |---|---|---|
 | Celoten nabor testov | simulirani SDK in NatNet | 762 uspešnih, 7 preskočenih (manjkajo težki paketi), 46 s |
-| Testi rekonstrukcije s pravimi paketi (tudi torch, gsplat, MuJoCo) | sintetični | @HEAVY@ |
+| Testi rekonstrukcije s pravimi paketi (tudi torch, gsplat, MuJoCo) | sintetični | 69 uspešnih, 26 s |
 | COLMAP | trije leti in 150 Janovih slik | 100 % registriranih, 0,68 do 0,81 px |
 | COLMAP in stereo na vazi | 25 fotografij s telefona | 24/25, 0,54 px, prepoznavna oblika z luknjami |
 | Celotna pot do MuJoCo | izrisan predmet | Chamfer 0,78 mm, mere do 3,6 mm |

@@ -43,16 +43,19 @@ Priporočilo je 0,8 m po diagonali kvadra. Pri driftu nad 8 cm/s najprej odpravi
 
 ## 2. Trajektorije (S, samo geometrija)
 
-`compare_trajectories` z izmerjenim modelom kamere, 0,02 m/s, polmer 0,6 m:
+`compare_trajectories tmp/poti` (višini ±0,12 m) z ocenjenim modelom kamere, 0,02 m/s, polmer 0,6 m:
 
-| Pot | Čas | Slike | Pokrita površina | Razpon višinskih kotov | Najmanjši odmik |
+| Pot | Čas | Slike | Pokrita površina | Razpon višinskih kotov (mediana) | Najmanjši odmik |
 |---|---:|---:|---:|---:|---:|
 | en krog | 196 s | 74 | 71 % | 1,9° | 0,45 m |
 | dva kroga | 396 s | 149 | 93 % | 4,0° | 0,45 m |
 | cikcak | 213 s | 79 | 80 % | 12,1° | 0,45 m |
 
+Razpon kotov je občutljiv na izbiro višin: pri ±0,10 m je 10,8° za dva kroga in 8,1° za cikcak. Zato ne odloča med
+njima. Zanesljiv sklep je, da ena višina pusti slabo tretjino površine nevidno.
+
 Dva kroga ne gresta v en let (meja 300 s). Leti ju ločeno z `--heights` in združi z
-`merge_sessions`. Cikcak je zanimiv, vendar fizično ni podprt, ker navpični odziv ni izmerjen.
+`merge_sessions`. Cikcak bi šel v en let, vendar ga letalna koda ne podpira, ker navpični odziv ni izmerjen.
 
 ## 3. Izbor slik in COLMAP (A)
 
